@@ -82,16 +82,85 @@ function destroyMap() {
   }
 }
 
+const REGIONS = {
+  all: { label: "All India", center: [22.5937, 78.9629], zoom: 5, cities: [] },
+  world: { label: "World View (Max Zoom-Out)", center: [20.0, 40.0], zoom: 2, cities: [] },
+  ncr: { label: "Delhi-NCR / Noida", center: [28.58, 77.33], zoom: 13, cities: ["noida", "delhi", "gurugram", "ghaziabad", "ncr"] },
+  maharashtra: { label: "Maharashtra (Nagpur / Samruddhi)", center: [20.55, 76.6], zoom: 8, cities: ["nagpur", "mumbai", "pune", "samruddhi", "nashik", "maharashtra"] },
+  punjab: { label: "Punjab (Attari Border)", center: [31.604, 74.573], zoom: 13, cities: ["attari", "amritsar", "punjab"] },
+  karnataka: { label: "Karnataka (Bengaluru)", center: [12.9716, 77.5946], zoom: 13, cities: ["bengaluru", "bangalore", "karnataka"] },
+  tamilnadu: { label: "Tamil Nadu (Chennai)", center: [13.0827, 80.2707], zoom: 13, cities: ["chennai", "tamil nadu"] },
+};
+
+state.region = "all";
+
+function matchesRegion(cityOrName) {
+  if (!state.region || state.region === "all" || state.region === "world") return true;
+  const r = REGIONS[state.region];
+  if (!r || !r.cities.length) return true;
+  const hay = String(cityOrName || "").toLowerCase();
+  return r.cities.some((c) => hay.includes(c));
+}
+
+function setRegion(regionKey) {
+  state.region = regionKey;
+  render();
+}
+
+function regionBarHtml() {
+  return `
+    <div class="card" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px;">
+      <strong style="font-size:13px;">Regional Live Feed &amp; Map Scope:</strong>
+      <select onchange="setRegion(this.value)" style="max-width:280px;padding:6px 10px;border-radius:8px;border:1px solid #cbd5e1;font-size:13px;">
+        ${Object.keys(REGIONS).map((k) => `<option value="${k}" ${state.region === k ? "selected" : ""}>${escapeHtml(REGIONS[k].label)}</option>`).join("")}
+      </select>
+      <span style="font-size:12px;color:#64748b;">Zoom: World (2) to Ultra-HD Street/Lane Magnification (22)</span>
+    </div>
+  `;
+}
+
 function initLeaflet(elId, center, markers) {
   const el = document.getElementById(elId);
   if (!el || typeof L === "undefined") return;
   destroyMap();
-  const map = L.map(elId).setView(center, 11);
-  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-    maxZoom: 18,
+  const r = REGIONS[state.region] || REGIONS.all;
+  const viewCenter = state.region && state.region !== "all" ? r.center : (center || r.center);
+  const viewZoom = state.region && state.region !== "all" ? r.zoom : 11;
+
+  const map = L.map(elId, {
+    minZoom: 2,
+    maxZoom: 22,
+    worldCopyJump: true,
+    maxBounds: [[-85, -180], [85, 180]],
+    maxBoundsViscosity: 1.0,
+  }).setView(viewCenter, viewZoom);
+
+  const esriSat = L.layerGroup([
+    L.tileLayer("https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
+      maxNativeZoom: 19,
+      maxZoom: 22,
+      noWrap: true,
+      attribution: "Tiles &copy; Esri World Imagery",
+    }),
+    L.tileLayer("https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}", {
+      maxNativeZoom: 19,
+      maxZoom: 22,
+      noWrap: true,
+    }),
+  ]);
+
+  const osmStreet = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxNativeZoom: 19,
+    maxZoom: 22,
+    noWrap: true,
     attribution: "&copy; OpenStreetMap contributors",
-  }).addTo(map);
-  markers.forEach((m) => {
+  });
+
+  esriSat.addTo(map);
+  L.control.layers({ "Satellite Hybrid (HD)": esriSat, "Street Detail (OSM)": osmStreet }, null, { position: "topright" }).addTo(map);
+
+  const filtered = markers.filter((m) => matchesRegion(`${m.city || ""} ${m.title || ""} ${m.sub || ""}`));
+  filtered.forEach((m) => {
     L.marker([m.lat, m.lon]).addTo(map).bindPopup(`<strong>${escapeHtml(m.title)}</strong><br/>${escapeHtml(m.sub || "")}`);
   });
   state.mapInstance = map;
@@ -138,7 +207,7 @@ async function renderCitizen() {
     main.innerHTML = `
       <h1 class="page-title">Live Safe-Route &amp; Hazard Map</h1>
       <p class="page-sub">Verified public incidents, hospitals, and shelters only. Raw CCTV is never exposed.</p>
-      <div class="card"><div id="citizen-map" class="map-box"></div></div>
+      ${regionBarHtml()}<div class="card"><div id="citizen-map" class="map-box"></div></div>
     `;
     try {
       const data = await apiFetch("/api/citizen/map");
@@ -333,7 +402,7 @@ async function renderAdmin() {
 
     if (state.tab === "map") {
       const m = await apiFetch("/api/admin/map");
-      main.innerHTML = `<h1 class="page-title">God's Eye Multi-Sensor Tactical Map</h1><p class="page-sub">Authorized camera nodes, X-ray/LWIR/ETD checkpoints, and critical infrastructure.</p><div class="card"><div id="admin-map" class="map-box"></div></div>`;
+      main.innerHTML = `<h1 class="page-title">God's Eye Multi-Sensor Tactical Map</h1><p class="page-sub">Authorized camera nodes, X-ray/LWIR/ETD checkpoints, and critical infrastructure.</p>${regionBarHtml()}<div class="card"><div id="admin-map" class="map-box"></div></div>`;
       const markers = [
         ...m.cameras.map((c) => ({ lat: c.lat, lon: c.lon, title: c.name, sub: c.adapter_status })),
         ...m.sensors.map((s) => ({ lat: s.lat, lon: s.lon, title: s.name, sub: `${s.sensor_type} (${s.adapter_status})` })),
@@ -407,10 +476,12 @@ async function renderAdmin() {
 
     if (state.tab === "cameras") {
       const data = await apiFetch("/api/admin/cameras");
+      const regionalCams = data.cameras.filter((c) => matchesRegion(`${c.city} ${c.name}`));
       main.innerHTML = `
-        <h1 class="page-title">Authorized Live Video &amp; RTSP Wall</h1>
-        <div class="card"><table><thead><tr><th>Camera</th><th>City</th><th>Legal Ref</th><th>Adapter Status</th></tr></thead><tbody>
-        ${data.cameras.map((c) => `<tr><td>${escapeHtml(c.name)}</td><td>${escapeHtml(c.city)}</td><td><code>${escapeHtml(c.legal_auth_ref)}</code></td><td><span class="badge badge-warn">${escapeHtml(c.adapter_status)}</span></td></tr>`).join("")}
+        <h1 class="page-title">Authorized Regional Live Video &amp; RTSP Wall</h1>
+        ${regionBarHtml()}
+        <div class="card"><table><thead><tr><th>Camera</th><th>City / Region</th><th>Legal Ref</th><th>Adapter Status</th></tr></thead><tbody>
+        ${regionalCams.length ? regionalCams.map((c) => `<tr><td>${escapeHtml(c.name)}</td><td>${escapeHtml(c.city)}</td><td><code>${escapeHtml(c.legal_auth_ref)}</code></td><td><span class="badge badge-warn">${escapeHtml(c.adapter_status)}</span></td></tr>`).join("") : `<tr><td colspan="4">No authorized cameras registered in this region yet.</td></tr>`}
         </tbody></table></div>
       `;
       return;
