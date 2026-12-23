@@ -1,0 +1,101 @@
+"""Auth routes for Make India Safe."""
+
+import uuid
+
+from fastapi import APIRouter, Depends, HTTPException, status
+
+from ..auth import create_access_token, get_current_user, hash_password, verify_password
+from ..db import append_audit, get_connection, utc_now
+from ..schemas import LoginRequest, RegisterCitizenRequest
+
+router = APIRouter(prefix="/api/auth", tags=["auth"])
+
+
+@router.post("/login")
+def login(body: LoginRequest):
+    conn = get_connection()
+    try:
+        row = conn.execute(
+            "SELECT id, email, full_name, password_hash, role, jurisdiction, language, location_radius_km, alerts_enabled FROM users WHERE lower(email) = lower(?)",
+            (body.email.strip(),),
+        ).fetchone()
+        if not row or not verify_password(body.password, row["password_hash"]):
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password")
+        token = create_access_token(row["id"], row["email"], row["role"], row["jurisdiction"])
+        append_audit(conn, row["id"], row["role"], "login", "user", row["id"], {"email": row["email"]})
+        conn.commit()
+        return {
+            "access_token": token,
+            "token_type": "bearer",
+            "user": {
+                "id": row["id"],
+                "email": row["email"],
+                "full_name": row["full_name"],
+                "role": row["role"],
+                "jurisdiction": row["jurisdiction"],
+                "language": row["language"],
+                "location_radius_km": row["location_radius_km"],
+                "alerts_enabled": bool(row["alerts_enabled"]),
+            },
+        }
+    finally:
+        conn.close()
+
+
+@router.post("/register-citizen", status_code=201)
+def register_citizen(body: RegisterCitizenRequest):
+    conn = get_connection()
+    try:
+        existing = conn.execute("SELECT id FROM users WHERE lower(email) = lower(?)", (body.email.strip(),)).fetchone()
+        if existing:
+            raise HTTPException(status_code=409, detail="Account with this email already exists")
+        uid = f"usr_{uuid.uuid4().hex[:10]}"
+        now = utc_now()
+        conn.execute(
+            """
+            INSERT INTO users (id, email, full_name, password_hash, role, jurisdiction, language, created_at)
+            VALUES (?, ?, ?, ?, 'citizen', ?, ?, ?)
+            """,
+            (uid, body.email.strip().lower(), body.full_name.strip(), hash_password(body.password), body.jurisdiction, body.language, now),
+        )
+        append_audit(conn, uid, "citizen", "register_citizen", "user", uid, {"jurisdiction": body.jurisdiction})
+        conn.commit()
+        token = create_access_token(uid, body.email.strip().lower(), "citizen", body.jurisdiction)
+        return {
+            "access_token": token,
+            "token_type": "bearer",
+            "user": {
+                "id": uid,
+                "email": body.email.strip().lower(),
+                "full_name": body.full_name.strip(),
+                "role": "citizen",
+                "jurisdiction": body.jurisdiction,
+                "language": body.language,
+            },
+        }
+    finally:
+        conn.close()
+
+
+@router.get("/me")
+def me(user=Depends(get_current_user)):
+    conn = get_connection()
+    try:
+        row = conn.execute(
+            "SELECT id, email, full_name, role, jurisdiction, language, location_radius_km, alerts_enabled FROM users WHERE id = ?",
+            (user["sub"],),
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="User not found")
+        return {
+            "id": row["id"],
+            "email": row["email"],
+            "full_name": row["full_name"],
+            "role": row["role"],
+            "jurisdiction": row["jurisdiction"],
+            "language": row["language"],
+            "location_radius_km": row["location_radius_km"],
+            "alerts_enabled": bool(row["alerts_enabled"]),
+        }
+    finally:
+        conn.close()

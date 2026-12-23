@@ -1,0 +1,480 @@
+/* Make India Safe - Desktop Web & Mobile PWA Client */
+
+const API_BASE = window.MIS_API_BASE || (window.location.hostname.includes("pages.dev") || window.location.hostname === "make-india-safe.anchit-tandon.com"
+  ? "https://api-make-india-safe.anchit-tandon.com"
+  : "");
+
+const state = {
+  portal: "citizen",
+  tab: "home",
+  token: localStorage.getItem("mis_token") || "",
+  user: JSON.parse(localStorage.getItem("mis_user") || "null"),
+  mapInstance: null,
+};
+
+const CITIZEN_TABS = [
+  { id: "home", label: "Safety Feed" },
+  { id: "map", label: "Safe Map" },
+  { id: "sos", label: "SOS & Report" },
+  { id: "alerts", label: "Alerts & Guides" },
+  { id: "settings", label: "Settings" },
+];
+
+const ADMIN_TABS = [
+  { id: "overview", label: "Overview" },
+  { id: "map", label: "Tactical Map" },
+  { id: "cameras", label: "Cameras" },
+  { id: "incidents", label: "Verification Desk" },
+  { id: "public-controls", label: "Public Controls" },
+  { id: "road-safety", label: "Road Safety" },
+  { id: "taxonomy", label: "Taxonomy" },
+  { id: "sensors", label: "X-Ray & Sensors" },
+  { id: "civil-defense", label: "Civil Defense" },
+  { id: "dispatch", label: "Dispatch" },
+  { id: "evidence", label: "Evidence & Audit" },
+];
+
+async function apiFetch(path, opts = {}) {
+  const headers = Object.assign({ "Content-Type": "application/json" }, opts.headers || {});
+  if (state.token) headers["Authorization"] = `Bearer ${state.token}`;
+  const res = await fetch(`${API_BASE}${path}`, Object.assign({}, opts, { headers }));
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || `Request failed (${res.status})`);
+  return data;
+}
+
+function escapeHtml(s) {
+  return String(s == null ? "" : s)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function switchPortal(portal) {
+  state.portal = portal;
+  state.tab = portal === "citizen" ? "home" : "overview";
+  document.getElementById("btn-mode-citizen").classList.toggle("active", portal === "citizen");
+  document.getElementById("btn-mode-admin").classList.toggle("active", portal === "admin");
+  render();
+}
+
+function switchTab(tabId) {
+  state.tab = tabId;
+  render();
+}
+
+function renderNav() {
+  const tabs = state.portal === "citizen" ? CITIZEN_TABS : ADMIN_TABS;
+  document.getElementById("sidebar").innerHTML = tabs
+    .map((t) => `<button class="nav-item ${state.tab === t.id ? "active" : ""}" onclick="switchTab('${t.id}')">${escapeHtml(t.label)}</button>`)
+    .join("");
+  document.getElementById("mobile-nav").innerHTML = tabs
+    .slice(0, 5)
+    .map((t) => `<button class="${state.tab === t.id ? "active" : ""}" onclick="switchTab('${t.id}')">${escapeHtml(t.label.split(" ")[0])}</button>`)
+    .join("");
+}
+
+function destroyMap() {
+  if (state.mapInstance) {
+    state.mapInstance.remove();
+    state.mapInstance = null;
+  }
+}
+
+function initLeaflet(elId, center, markers) {
+  const el = document.getElementById(elId);
+  if (!el || typeof L === "undefined") return;
+  destroyMap();
+  const map = L.map(elId).setView(center, 11);
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 18,
+    attribution: "&copy; OpenStreetMap contributors",
+  }).addTo(map);
+  markers.forEach((m) => {
+    L.marker([m.lat, m.lon]).addTo(map).bindPopup(`<strong>${escapeHtml(m.title)}</strong><br/>${escapeHtml(m.sub || "")}`);
+  });
+  state.mapInstance = map;
+}
+
+async function renderCitizen() {
+  const main = document.getElementById("main-content");
+  if (state.tab === "home") {
+    try {
+      const feed = await apiFetch("/api/citizen/feed");
+      const badgeCls = feed.banner_status === "emergency" ? "badge-danger" : (feed.banner_status === "advisory" ? "badge-warn" : "badge-ok");
+      main.innerHTML = `
+        <h1 class="page-title">Public Safety Feed</h1>
+        <p class="page-sub">Showing only government-approved public advisories and emergency contacts.</p>
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <strong>Local Status</strong>
+            <span class="badge ${badgeCls}">${escapeHtml(feed.banner_status)}</span>
+          </div>
+        </div>
+        ${feed.advisories.map((a) => `
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;gap:8px;">
+              <strong>${escapeHtml(a.title)}</strong>
+              <span class="badge badge-info">${escapeHtml(a.city)}</span>
+            </div>
+            <p style="margin:8px 0 0;color:#334155;font-size:13.5px;">${escapeHtml(a.body)}</p>
+          </div>
+        `).join("")}
+        <div class="card">
+          <strong>Emergency Helplines (India)</strong>
+          <div class="grid-kpi" style="margin-top:10px;margin-bottom:0;">
+            ${feed.helplines.map((h) => `<div class="card" style="margin:0;padding:10px;"><div class="kpi-val" style="font-size:20px;">${escapeHtml(h.number)}</div><div class="kpi-label">${escapeHtml(h.label)}</div></div>`).join("")}
+          </div>
+        </div>
+      `;
+    } catch (e) {
+      main.innerHTML = `<div class="card"><strong>Offline or API unreachable.</strong><p>${escapeHtml(e.message)}. Emergency helplines: 112, 100, 101, 102, 108, 1098.</p></div>`;
+    }
+    return;
+  }
+
+  if (state.tab === "map") {
+    main.innerHTML = `
+      <h1 class="page-title">Live Safe-Route &amp; Hazard Map</h1>
+      <p class="page-sub">Verified public incidents, hospitals, and shelters only. Raw CCTV is never exposed.</p>
+      <div class="card"><div id="citizen-map" class="map-box"></div></div>
+    `;
+    try {
+      const data = await apiFetch("/api/citizen/map");
+      const markers = [
+        ...data.verified_public_incidents.map((i) => ({ lat: i.lat, lon: i.lon, title: i.title, sub: i.severity })),
+        ...data.public_services.map((s) => ({ lat: s.lat, lon: s.lon, title: s.name, sub: s.asset_type })),
+      ];
+      initLeaflet("citizen-map", [28.58, 77.33], markers);
+    } catch (e) {
+      document.getElementById("citizen-map").innerHTML = `<p style="padding:16px;">${escapeHtml(e.message)}</p>`;
+    }
+    return;
+  }
+
+  if (state.tab === "sos") {
+    main.innerHTML = `
+      <h1 class="page-title">One-Tap SOS &amp; Incident Report</h1>
+      <p class="page-sub">For immediate life-threatening emergencies, dial 112 directly.</p>
+      <div class="card">
+        <button class="btn btn-danger" onclick="sendCitizenSos()">Send Emergency SOS Signal</button>
+        <div id="sos-status" style="margin-top:10px;font-size:13px;"></div>
+      </div>
+      <div class="card">
+        <strong>Report Road Hazard / Non-Emergency Tip</strong>
+        <form class="form-grid" onsubmit="submitHazardReport(event)" style="margin-top:10px;">
+          <div><label>Type</label><select id="rep-type"><option value="road_hazard">Road Hazard</option><option value="waterlogging">Waterlogging</option><option value="public_safety_tip">Public Safety Tip</option></select></div>
+          <div><label>City</label><input id="rep-city" value="Noida" required /></div>
+          <div><label>Description</label><textarea id="rep-desc" rows="3" required placeholder="Describe what you observed"></textarea></div>
+          <button class="btn btn-primary" type="submit">Submit Report</button>
+        </form>
+        <div id="rep-status" style="margin-top:10px;font-size:13px;"></div>
+      </div>
+    `;
+    return;
+  }
+
+  if (state.tab === "alerts") {
+    try {
+      const data = await apiFetch("/api/citizen/alerts");
+      main.innerHTML = `
+        <h1 class="page-title">Civil-Defense Alerts &amp; Safety Guides</h1>
+        <p class="page-sub">Cached offline by the service worker for low-connectivity resilience.</p>
+        ${data.offline_guides.map((g) => `
+          <div class="card">
+            <strong>${escapeHtml(g.title)}</strong>
+            <ol style="margin:8px 0 0;padding-left:18px;font-size:13.5px;">
+              ${g.steps.map((s) => `<li>${escapeHtml(s)}</li>`).join("")}
+            </ol>
+          </div>
+        `).join("")}
+      `;
+    } catch (e) {
+      main.innerHTML = `<div class="card">${escapeHtml(e.message)}</div>`;
+    }
+    return;
+  }
+
+  main.innerHTML = `
+    <h1 class="page-title">Profile, Privacy &amp; Settings</h1>
+    <div class="card">
+      <p style="font-size:13.5px;">Citizens see only government-approved public layers. Location is opt-in and never shared with third-party family apps.</p>
+      <div class="form-grid">
+        <div><label>Language</label><select id="set-lang"><option value="en">English</option><option value="hi">Hindi</option></select></div>
+        <div><label>Alert Radius (km)</label><input id="set-radius" type="number" value="10" min="1" max="100" /></div>
+      </div>
+    </div>
+  `;
+}
+
+async function sendCitizenSos() {
+  const out = document.getElementById("sos-status");
+  out.textContent = "Sending SOS...";
+  try {
+    const res = await apiFetch("/api/citizen/reports", {
+      method: "POST",
+      headers: { "Idempotency-Key": `sos_${Date.now()}` },
+      body: JSON.stringify({
+        report_type: "sos",
+        is_sos: true,
+        description: "Citizen triggered one-tap SOS button",
+        city: "Noida",
+        lat: 28.5355,
+        lon: 77.3910,
+      }),
+    });
+    out.innerHTML = `<span class="badge badge-danger">Received</span> Ticket: <code>${escapeHtml(res.id)}</code>. Please also call <strong>112</strong>.`;
+  } catch (e) {
+    out.textContent = e.message;
+  }
+}
+
+async function submitHazardReport(ev) {
+  ev.preventDefault();
+  const out = document.getElementById("rep-status");
+  try {
+    const res = await apiFetch("/api/citizen/reports", {
+      method: "POST",
+      body: JSON.stringify({
+        report_type: document.getElementById("rep-type").value,
+        is_sos: false,
+        description: document.getElementById("rep-desc").value,
+        city: document.getElementById("rep-city").value,
+        lat: 28.58,
+        lon: 77.33,
+      }),
+    });
+    out.innerHTML = `<span class="badge badge-ok">Submitted</span> Ticket: <code>${escapeHtml(res.id)}</code> (SHA-256: <code>${escapeHtml(res.evidence_sha256.slice(0, 12))}...</code>)`;
+  } catch (e) {
+    out.textContent = e.message;
+  }
+}
+
+async function adminLogin(ev) {
+  ev.preventDefault();
+  const out = document.getElementById("login-err");
+  try {
+    const data = await apiFetch("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({
+        email: document.getElementById("adm-email").value,
+        password: document.getElementById("adm-pass").value,
+      }),
+    });
+    state.token = data.access_token;
+    state.user = data.user;
+    localStorage.setItem("mis_token", state.token);
+    localStorage.setItem("mis_user", JSON.stringify(state.user));
+    render();
+  } catch (e) {
+    out.textContent = e.message;
+  }
+}
+
+function adminLogout() {
+  state.token = "";
+  state.user = null;
+  localStorage.removeItem("mis_token");
+  localStorage.removeItem("mis_user");
+  render();
+}
+
+async function renderAdmin() {
+  const main = document.getElementById("main-content");
+  if (!state.token || !state.user || state.user.role === "citizen") {
+    main.innerHTML = `
+      <h1 class="page-title">Government Command Admin Sign In</h1>
+      <p class="page-sub">Role-based access required. Raw CCTV and tactical layers are never exposed publicly.</p>
+      <div class="card">
+        <form class="form-grid" onsubmit="adminLogin(event)">
+          <div><label>Email</label><input id="adm-email" type="email" value="commander@make-india-safe.local" required /></div>
+          <div><label>Password</label><input id="adm-pass" type="password" value="MisAdmin#2026!" required /></div>
+          <button class="btn btn-primary" type="submit">Sign In</button>
+          <div id="login-err" style="color:#b91c1c;font-size:13px;"></div>
+        </form>
+        <p style="font-size:12px;color:#64748b;margin-top:12px;">Sandbox demo credentials seeded for local verification only. Rotate secrets before production deployment.</p>
+      </div>
+    `;
+    return;
+  }
+
+  try {
+    if (state.tab === "overview") {
+      const ov = await apiFetch("/api/admin/overview");
+      const k = ov.kpis;
+      main.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <div>
+            <h1 class="page-title">Command Overview</h1>
+            <p class="page-sub">Signed in as ${escapeHtml(state.user.full_name)} (${escapeHtml(state.user.role)})</p>
+          </div>
+          <button class="btn btn-sm" onclick="adminLogout()">Sign Out</button>
+        </div>
+        <div class="grid-kpi">
+          <div class="card" style="margin:0;"><div class="kpi-label">Active Incidents</div><div class="kpi-val">${k.active_incidents}</div></div>
+          <div class="card" style="margin:0;"><div class="kpi-label">Pending Verification</div><div class="kpi-val">${k.pending_human_verification}</div></div>
+          <div class="card" style="margin:0;"><div class="kpi-label">Dispatched Units</div><div class="kpi-val">${k.dispatched_units}</div></div>
+          <div class="card" style="margin:0;"><div class="kpi-label">Open Citizen SOS</div><div class="kpi-val">${k.open_citizen_sos}</div></div>
+          <div class="card" style="margin:0;"><div class="kpi-label">Cameras Registered</div><div class="kpi-val">${k.cameras_registered}</div></div>
+          <div class="card" style="margin:0;"><div class="kpi-label">Multi-Sensor Nodes</div><div class="kpi-val">${k.sensors_registered}</div></div>
+        </div>
+        <div class="card">
+          <strong>Priority Triage Queue</strong>
+          <table><thead><tr><th>Title</th><th>Category</th><th>AI Score</th><th>Verification</th></tr></thead><tbody>
+          ${ov.priority_triage_queue.length ? ov.priority_triage_queue.map((i) => `
+            <tr><td>${escapeHtml(i.title)}</td><td>${escapeHtml(i.category_code)}</td><td>${escapeHtml(i.ai_triage_score)}</td><td><span class="badge ${i.verification_status === 'verified' ? 'badge-ok' : 'badge-warn'}">${escapeHtml(i.verification_status)}</span></td></tr>
+          `).join("") : `<tr><td colspan="4">No incidents queued. Ingest a sensor cue from the Verification Desk or X-Ray &amp; Sensors console.</td></tr>`}
+          </tbody></table>
+        </div>
+      `;
+      return;
+    }
+
+    if (state.tab === "map") {
+      const m = await apiFetch("/api/admin/map");
+      main.innerHTML = `<h1 class="page-title">God's Eye Multi-Sensor Tactical Map</h1><p class="page-sub">Authorized camera nodes, X-ray/LWIR/ETD checkpoints, and critical infrastructure.</p><div class="card"><div id="admin-map" class="map-box"></div></div>`;
+      const markers = [
+        ...m.cameras.map((c) => ({ lat: c.lat, lon: c.lon, title: c.name, sub: c.adapter_status })),
+        ...m.sensors.map((s) => ({ lat: s.lat, lon: s.lon, title: s.name, sub: `${s.sensor_type} (${s.adapter_status})` })),
+        ...m.civil_defense_assets.map((a) => ({ lat: a.lat, lon: a.lon, title: a.name, sub: a.asset_type })),
+      ];
+      initLeaflet("admin-map", [28.59, 77.32], markers);
+      return;
+    }
+
+    if (state.tab === "public-controls") {
+      const data = await apiFetch("/api/admin/public-controls");
+      main.innerHTML = `
+        <h1 class="page-title">Public Visibility Controller</h1>
+        <p class="page-sub">Control exactly what citizens see. Raw CCTV, tactical ops, suspect IDs, and unverified sensor hits are hard-locked private.</p>
+        <div class="card">
+          <table><thead><tr><th>Layer</th><th>Status</th><th>Action</th></tr></thead><tbody>
+          ${data.controls.map((c) => `
+            <tr>
+              <td><strong>${escapeHtml(c.label)}</strong><div style="font-size:12px;color:#64748b;">${escapeHtml(c.description)}</div></td>
+              <td>${c.locked_private ? `<span class="badge badge-danger">Locked Private</span>` : (c.enabled ? `<span class="badge badge-ok">Visible</span>` : `<span class="badge badge-warn">Hidden</span>`)}</td>
+              <td>${c.locked_private ? "-" : `<button class="btn btn-sm" onclick="toggleLayer('${escapeHtml(c.layer_key)}', ${!c.enabled})">${c.enabled ? "Hide" : "Show"}</button>`}</td>
+            </tr>
+          `).join("")}
+          </tbody></table>
+        </div>
+      `;
+      return;
+    }
+
+    if (state.tab === "incidents") {
+      const data = await apiFetch("/api/admin/incidents");
+      main.innerHTML = `
+        <h1 class="page-title">Incident Triage &amp; Human Verification Desk</h1>
+        <p class="page-sub">Dispatch is blocked (409 Conflict) until a human verifies the observed sensor cue.</p>
+        <div class="card">
+          <table><thead><tr><th>Incident</th><th>Observed Cue</th><th>AI Score</th><th>SHA-256</th><th>Decision</th></tr></thead><tbody>
+          ${data.incidents.length ? data.incidents.map((i) => `
+            <tr>
+              <td><strong>${escapeHtml(i.title)}</strong><div>${escapeHtml(i.city)}</div></td>
+              <td>${escapeHtml(i.observed_sensor_cue)}</td>
+              <td>${escapeHtml(i.ai_triage_score)}</td>
+              <td><code>${escapeHtml(i.evidence_sha256.slice(0, 12))}...</code></td>
+              <td>${i.verification_status === "pending_human_verification"
+                ? `<button class="btn btn-primary btn-sm" onclick="verifyIncident('${escapeHtml(i.id)}','verify')">Verify</button> <button class="btn btn-sm" onclick="verifyIncident('${escapeHtml(i.id)}','dismiss')">Dismiss</button>`
+                : `<span class="badge badge-ok">${escapeHtml(i.verification_status)}</span>`}</td>
+            </tr>
+          `).join("") : `<tr><td colspan="5">No incidents yet.</td></tr>`}
+          </tbody></table>
+        </div>
+      `;
+      return;
+    }
+
+    if (state.tab === "sensors") {
+      const data = await apiFetch("/api/admin/sensors");
+      main.innerHTML = `
+        <h1 class="page-title">Checkpoint X-Ray, Thermal &amp; Counter-Terror Sensors</h1>
+        <p class="page-sub">Physical hardware adapters clearly labeled awaiting_authorized_credentials.</p>
+        ${data.adapters.map((a) => `
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <strong>${escapeHtml(a.name)}</strong>
+              <span class="badge badge-warn">${escapeHtml(a.status)}</span>
+            </div>
+            <p style="font-size:12.5px;color:#475569;margin:6px 0 0;">Required env: <code>${escapeHtml(a.required_env_vars.join(", "))}</code></p>
+          </div>
+        `).join("")}
+      `;
+      return;
+    }
+
+    if (state.tab === "cameras") {
+      const data = await apiFetch("/api/admin/cameras");
+      main.innerHTML = `
+        <h1 class="page-title">Authorized Live Video &amp; RTSP Wall</h1>
+        <div class="card"><table><thead><tr><th>Camera</th><th>City</th><th>Legal Ref</th><th>Adapter Status</th></tr></thead><tbody>
+        ${data.cameras.map((c) => `<tr><td>${escapeHtml(c.name)}</td><td>${escapeHtml(c.city)}</td><td><code>${escapeHtml(c.legal_auth_ref)}</code></td><td><span class="badge badge-warn">${escapeHtml(c.adapter_status)}</span></td></tr>`).join("")}
+        </tbody></table></div>
+      `;
+      return;
+    }
+
+    if (state.tab === "taxonomy") {
+      const data = await apiFetch("/api/admin/taxonomy");
+      main.innerHTML = `<h1 class="page-title">Crime &amp; Public Safety Taxonomy</h1><div class="card"><table><thead><tr><th>Code</th><th>Label</th><th>Observable Cues</th><th>Severity</th></tr></thead><tbody>${data.categories.map((c) => `<tr><td><code>${escapeHtml(c.code)}</code></td><td>${escapeHtml(c.label)}</td><td>${escapeHtml(c.observable_cues)}</td><td>${escapeHtml(c.default_severity)}</td></tr>`).join("")}</tbody></table></div>`;
+      return;
+    }
+
+    if (state.tab === "road-safety") {
+      const data = await apiFetch("/api/admin/road-safety");
+      main.innerHTML = `<h1 class="page-title">Road Safety &amp; Engineering Analytics</h1><p class="page-sub">${escapeHtml(data.data_source_note)}</p><div class="card">${data.engineering_fixes.map((f) => `<div><strong>${escapeHtml(f.corridor_name)}</strong> (${escapeHtml(f.status)}) - ${escapeHtml(f.intervention)}</div>`).join("")}</div>`;
+      return;
+    }
+
+    if (state.tab === "civil-defense") {
+      const data = await apiFetch("/api/admin/civil-defense");
+      main.innerHTML = `<h1 class="page-title">Civil-Defense Readiness</h1><p class="page-sub">Mesh/SMS fallback status: ${escapeHtml(data.mesh_sms_fallback_status)}</p><div class="card"><table><thead><tr><th>Asset</th><th>Type</th><th>City</th><th>Status</th></tr></thead><tbody>${data.assets.map((a) => `<tr><td>${escapeHtml(a.name)}</td><td>${escapeHtml(a.asset_type)}</td><td>${escapeHtml(a.city)}</td><td>${escapeHtml(a.status)}</td></tr>`).join("")}</tbody></table></div>`;
+      return;
+    }
+
+    if (state.tab === "dispatch") {
+      const data = await apiFetch("/api/admin/dispatch");
+      main.innerHTML = `<h1 class="page-title">Responder Dispatch &amp; Fleet Console</h1><div class="card">${data.dispatches.length ? data.dispatches.map((d) => `<div>${escapeHtml(d.unit_callsign)} (${escapeHtml(d.unit_type)}) - ${escapeHtml(d.status)}</div>`).join("") : "No active dispatches."}</div>`;
+      return;
+    }
+
+    if (state.tab === "evidence") {
+      const [ev, aud] = await Promise.all([apiFetch("/api/admin/evidence"), apiFetch("/api/admin/audit")]);
+      main.innerHTML = `
+        <h1 class="page-title">Forensic Evidence Vault &amp; Audit Trail</h1>
+        <div class="card"><strong>Evidence Vault (SHA-256)</strong><table><thead><tr><th>ID</th><th>Incident</th><th>SHA-256</th></tr></thead><tbody>${ev.evidence.map((x) => `<tr><td>${escapeHtml(x.id)}</td><td>${escapeHtml(x.incident_id)}</td><td><code>${escapeHtml(x.sha256_hash.slice(0, 18))}...</code></td></tr>`).join("") || '<tr><td colspan="3">Empty</td></tr>'}</tbody></table></div>
+        <div class="card"><strong>Immutable Hash-Chained Audit Log</strong><table><thead><tr><th>Action</th><th>Actor</th><th>Entry Hash</th></tr></thead><tbody>${aud.audit_logs.slice(0, 15).map((x) => `<tr><td>${escapeHtml(x.action)}</td><td>${escapeHtml(x.actor_role)}</td><td><code>${escapeHtml(x.entry_hash.slice(0, 16))}...</code></td></tr>`).join("")}</tbody></table></div>
+      `;
+    }
+  } catch (e) {
+    main.innerHTML = `<div class="card">${escapeHtml(e.message)}</div>`;
+  }
+}
+
+async function toggleLayer(key, enabled) {
+  await apiFetch(`/api/admin/public-controls/${key}`, { method: "PUT", body: JSON.stringify({ enabled }) });
+  render();
+}
+
+async function verifyIncident(id, decision) {
+  await apiFetch(`/api/admin/incidents/${id}/verify`, {
+    method: "POST",
+    body: JSON.stringify({ decision, note: "Verified by operator", approve_public: decision === "verify" }),
+  });
+  render();
+}
+
+function render() {
+  destroyMap();
+  renderNav();
+  if (state.portal === "citizen") renderCitizen();
+  else renderAdmin();
+}
+
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("sw.js").catch(() => {});
+}
+
+render();

@@ -1,0 +1,10 @@
+{
+  "name": "Make India Safe",
+  "short_name": "MakeIndiaSafe",
+  "description": "Public safety and road-safety platform showing government-approved public alerts and offline emergency helplines.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "icons": []
+}
