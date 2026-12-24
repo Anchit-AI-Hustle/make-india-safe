@@ -1,5 +1,5 @@
-const CACHE_NAME = "make-india-safe-v1";
-const CORE_ASSETS = ["/", "/index.html", "/styles.css", "/app.js", "/manifest.json"];
+const CACHE_NAME = "make-india-safe-v3";
+const CORE_ASSETS = ["/", "/index.html", "/styles.css?v=3", "/app.js?v=3", "/manifest.json"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
