@@ -39,7 +39,7 @@ async function apiFetch(path, opts = {}) {
   if (state.token) headers["Authorization"] = `Bearer ${state.token}`;
   const res = await fetch(`${API_BASE}${path}`, Object.assign({}, opts, { headers }));
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.detail || `Request failed (${res.status})`);
+  if (!res.ok) { const err = new Error(data.detail || `Request failed (${res.status})`); err.status = res.status; throw err; }
   return data;
 }
 
@@ -198,7 +198,24 @@ async function renderCitizen() {
         </div>
       `;
     } catch (e) {
-      main.innerHTML = `<div class="card"><strong>Offline or API unreachable.</strong><p>${escapeHtml(e.message)}. Emergency helplines: 112, 100, 101, 102, 108, 1098.</p></div>`;
+      main.innerHTML = `
+        <h1 class="page-title">Public Safety Feed (Offline Resilient Mode)</h1>
+        <p class="page-sub">Live API unreachable right now. Official India emergency helplines and offline guides remain active.</p>
+        <div class="card">
+          <strong>Emergency Helplines (India - Tap to Dial)</strong>
+          <div class="grid-kpi" style="margin-top:10px;margin-bottom:0;">
+            ${[
+              { n: "112", l: "National Emergency" },
+              { n: "100", l: "Police" },
+              { n: "101", l: "Fire & Rescue" },
+              { n: "102", l: "Ambulance" },
+              { n: "108", l: "Disaster / Trauma" },
+              { n: "1098", l: "Childline India" },
+              { n: "1930", l: "Cyber Crime" },
+            ].map((h) => `<a href="tel:${h.n}" class="card" style="margin:0;padding:10px;text-decoration:none;color:inherit;display:block;"><div class="kpi-val" style="font-size:20px;">${h.n}</div><div class="kpi-label">${h.l}</div></a>`).join("")}
+          </div>
+        </div>
+      `;
     }
     return;
   }
@@ -217,7 +234,7 @@ async function renderCitizen() {
       ];
       initLeaflet("citizen-map", [28.58, 77.33], markers);
     } catch (e) {
-      document.getElementById("citizen-map").innerHTML = `<p style="padding:16px;">${escapeHtml(e.message)}</p>`;
+      initLeaflet("citizen-map", [28.58, 77.33], [{ lat: 28.58, lon: 77.33, city: "Noida", title: "Noida Sector 18 Civic Hub", sub: "Offline reference point (API offline)" }]);
     }
     return;
   }
@@ -260,7 +277,13 @@ async function renderCitizen() {
         `).join("")}
       `;
     } catch (e) {
-      main.innerHTML = `<div class="card">${escapeHtml(e.message)}</div>`;
+      main.innerHTML = `
+        <h1 class="page-title">Civil-Defense Guides (Offline Ready)</h1>
+        <p class="page-sub">Cached survival steps available without internet connectivity.</p>
+        <div class="card"><strong>Fire / Smoke Evacuation</strong><ol style="margin:8px 0 0;padding-left:18px;font-size:13.5px;"><li>Stay low beneath smoke.</li><li>Use stairs, never lifts.</li><li>Dial 101 or 112 once outside.</li></ol></div>
+        <div class="card"><strong>Road Crash First Aid</strong><ol style="margin:8px 0 0;padding-left:18px;font-size:13.5px;"><li>Move to a safe shoulder if able.</li><li>Dial 112 or 108 immediately.</li><li>Do not move seriously injured people unless fire threatens.</li></ol></div>
+        <div class="card"><strong>Waterlogging / Flash Flood</strong><ol style="margin:8px 0 0;padding-left:18px;font-size:13.5px;"><li>Avoid driving or walking through moving water.</li><li>Move to higher ground and follow NDMA SACHET alerts.</li></ol></div>
+      `;
     }
     return;
   }
@@ -270,18 +293,22 @@ async function renderCitizen() {
     ${renderPhoneAuthCard("citizen")}
     <div class="card">
       <p style="font-size:13.5px;">Citizens see only government-approved public layers. Location is opt-in and never shared with third-party family apps.</p>
-      <div class="form-grid">
+      <form class="form-grid" onsubmit="saveCitizenSettings(event)">
         <div><label>Language</label><select id="set-lang"><option value="en">English</option><option value="hi">Hindi</option></select></div>
-        <div><label>Alert Radius (km)</label><input id="set-radius" type="number" value="10" min="1" max="100" /></div>
-      </div>
+        <div><label>Alert Radius (km)</label><input id="set-radius" type="number" value="${escapeHtml((state.user && state.user.location_radius_km) || 10)}" min="1" max="100" /></div>
+        <button class="btn btn-primary" type="submit">Save Preferences</button>
+        <div id="set-status" style="font-size:13px;color:#0f766e;"></div>
+      </form>
     </div>
   `;
 }
 
 state.authMode = "login";
+state.pendingSignup = null;
 
 function setAuthMode(mode) {
   state.authMode = mode;
+  if (mode === "login") state.pendingSignup = null;
   render();
 }
 
@@ -315,38 +342,45 @@ function renderPhoneAuthCard(defaultRole) {
       <div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
         <div>
           <strong>Signed in as ${escapeHtml(state.user.full_name || "User")}</strong>
-          <div style="font-size:12.5px;color:#475569;">Mobile: ${escapeHtml(state.user.phone || state.user.email || "-")} | Role: ${escapeHtml(state.user.role)}${state.user.local_only ? " (Local PIN session)" : ""}</div>
+          <div style="font-size:12.5px;color:#475569;">Mobile: +91 ${escapeHtml(state.user.phone || state.user.email || "-")} | Role: ${escapeHtml(state.user.role)}${state.user.local_only ? " (Local PIN session)" : ""}</div>
         </div>
         <button class="btn btn-sm" onclick="adminLogout()">Sign Out</button>
       </div>
     `;
   }
   const isSignup = state.authMode === "signup";
+  const pending = state.pendingSignup;
+  const prePhone = pending ? pending.phone : "";
+  const prePin = pending ? pending.pin : "";
   return `
     <div class="card">
       <div style="display:flex;gap:8px;margin-bottom:14px;">
         <button type="button" class="btn btn-sm ${!isSignup ? "btn-primary" : ""}" onclick="setAuthMode('login')">Sign In</button>
         <button type="button" class="btn btn-sm ${isSignup ? "btn-primary" : ""}" onclick="setAuthMode('signup')">New User? Set 4-Digit PIN</button>
       </div>
+      ${pending ? `<div style="background:#eff6ff;border:1px solid #bfdbfe;color:#1e40af;padding:10px 12px;border-radius:8px;font-size:13px;margin-bottom:12px;">No account found for <strong>+91 ${escapeHtml(prePhone)}</strong>. We kept your mobile number and 4-digit PIN ready - just add your name and city below to sign up and sign in immediately.</div>` : ""}
       <form class="form-grid" onsubmit="phoneAuthSubmit(event, '${escapeHtml(defaultRole)}')">
-        ${isSignup ? `<div><label>Full Name</label><input id="ph-name" type="text" placeholder="Your name" required /></div>` : ""}
         <div>
           <label>Mobile Number (10 digits)</label>
-          <input id="ph-num" type="tel" inputmode="numeric" maxlength="14" placeholder="9876543210" required />
+          <input id="ph-num" type="tel" inputmode="numeric" maxlength="14" value="${escapeHtml(prePhone)}" placeholder="9876543210" ${pending ? "readonly" : ""} required />
         </div>
         <div>
-          <label>${isSignup ? "Set 4-Digit PIN" : "4-Digit PIN"}</label>
-          <input id="ph-pin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="4 digits (e.g. 1234)" required />
+          <label>${isSignup ? "4-Digit PIN" : "4-Digit PIN"}</label>
+          <input id="ph-pin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" value="${escapeHtml(prePin)}" placeholder="4 digits (e.g. 1234)" ${pending ? "readonly" : ""} required />
         </div>
         ${isSignup ? `
+        <div><label>Full Name</label><input id="ph-name" type="text" placeholder="Enter your full name" autofocus required /></div>
+        <div><label>City / Jurisdiction</label><input id="ph-city" type="text" value="Noida" required /></div>` : ""}
+        ${isSignup && !pending ? `
         <div>
           <label>Confirm 4-Digit PIN</label>
           <input id="ph-pin2" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="Re-enter 4-digit PIN" required />
         </div>` : ""}
-        <button class="btn btn-primary" type="submit">${isSignup ? "Create Account & Set PIN" : "Sign In with Mobile + PIN"}</button>
+        <button class="btn btn-primary" type="submit">${pending ? "Complete Quick Sign-Up & Sign In" : isSignup ? "Create Account & Set PIN" : "Sign In with Mobile + PIN"}</button>
+        ${pending ? `<button type="button" class="btn btn-sm" onclick="setAuthMode('login')">Use a Different Number</button>` : ""}
         <div id="login-err" style="color:#b91c1c;font-size:13px;"></div>
       </form>
-      <p style="font-size:12px;color:#64748b;margin-top:10px;">Simple mobile number + user-set 4-digit PIN sign-in. No OTP required for now.</p>
+      <p style="font-size:12px;color:#64748b;margin-top:10px;">Simple mobile number + user-set 4-digit PIN. If your number is new, we automatically carry your details into quick sign-up.</p>
     </div>
   `;
 }
@@ -356,10 +390,13 @@ async function phoneAuthSubmit(ev, defaultRole) {
   const out = document.getElementById("login-err");
   out.textContent = "";
   const isSignup = state.authMode === "signup";
+  const pending = state.pendingSignup;
   const phone = normalizePhoneInput(document.getElementById("ph-num").value);
   const pin = String(document.getElementById("ph-pin").value || "").trim();
   const fullNameEl = document.getElementById("ph-name");
   const fullName = fullNameEl ? fullNameEl.value.trim() : "";
+  const cityEl = document.getElementById("ph-city");
+  const jurisdiction = cityEl ? cityEl.value.trim() || "Noida" : "Noida";
 
   if (phone.length !== 10) {
     out.textContent = "Please enter a valid 10-digit mobile number.";
@@ -369,7 +406,7 @@ async function phoneAuthSubmit(ev, defaultRole) {
     out.textContent = "PIN must be exactly 4 digits.";
     return;
   }
-  if (isSignup) {
+  if (isSignup && !pending) {
     const pin2 = String((document.getElementById("ph-pin2") || {}).value || "").trim();
     if (pin !== pin2) {
       out.textContent = "Both 4-digit PIN entries must match.";
@@ -379,19 +416,27 @@ async function phoneAuthSubmit(ev, defaultRole) {
 
   const endpoint = isSignup ? "/api/auth/phone-signup" : "/api/auth/phone-login";
   const payload = isSignup
-    ? { phone, pin, full_name: fullName || `User ${phone.slice(-4)}`, role: defaultRole }
+    ? { phone, pin, full_name: fullName || `User ${phone.slice(-4)}`, role: defaultRole, jurisdiction }
     : { phone, pin };
 
   try {
     const data = await apiFetch(endpoint, { method: "POST", body: JSON.stringify(payload) });
     state.token = data.access_token;
     state.user = data.user;
+    state.pendingSignup = null;
+    state.authMode = "login";
     localStorage.setItem("mis_token", state.token);
     localStorage.setItem("mis_user", JSON.stringify(state.user));
     render();
     return;
   } catch (e) {
     const msg = String(e.message || "");
+    if (!isSignup && (e.status === 404 || msg === "USER_NOT_FOUND")) {
+      state.pendingSignup = { phone, pin };
+      state.authMode = "signup";
+      render();
+      return;
+    }
     const isNetworkErr = e instanceof TypeError || msg.toLowerCase().includes("failed to fetch") || msg.toLowerCase().includes("network");
     if (!isNetworkErr) {
       out.textContent = msg;
@@ -399,7 +444,19 @@ async function phoneAuthSubmit(ev, defaultRole) {
     }
     const store = getLocalPinStore();
     const pinHash = await hashLocalPin(phone, pin);
-    if (isSignup) {
+    if (!isSignup) {
+      const rec = store[phone];
+      if (!rec) {
+        state.pendingSignup = { phone, pin };
+        state.authMode = "signup";
+        render();
+        return;
+      }
+      if (rec.pin_hash !== pinHash) {
+        out.textContent = "Incorrect 4-digit PIN for this mobile number.";
+        return;
+      }
+    } else {
       if (store[phone]) {
         out.textContent = "This mobile number already has a PIN on this device. Switch to Sign In.";
         return;
@@ -409,23 +466,38 @@ async function phoneAuthSubmit(ev, defaultRole) {
         phone,
         full_name: fullName || `User ${phone.slice(-4)}`,
         role: defaultRole,
+        jurisdiction,
         pin_hash: pinHash,
         local_only: true,
       };
       saveLocalPinStore(store);
-    } else {
-      const rec = store[phone];
-      if (!rec || rec.pin_hash !== pinHash) {
-        out.textContent = "Invalid mobile number or 4-digit PIN. New user? Tap 'New User? Set 4-Digit PIN'.";
-        return;
-      }
     }
     const rec = store[phone];
     state.token = `local_pin_${phone}`;
-    state.user = { id: rec.id, phone: rec.phone, full_name: rec.full_name, role: rec.role, local_only: true };
+    state.user = { id: rec.id, phone: rec.phone, full_name: rec.full_name, role: rec.role, jurisdiction: rec.jurisdiction || "Noida", local_only: true };
+    state.pendingSignup = null;
+    state.authMode = "login";
     localStorage.setItem("mis_token", state.token);
     localStorage.setItem("mis_user", JSON.stringify(state.user));
     render();
+  }
+}
+
+async function saveCitizenSettings(ev) {
+  ev.preventDefault();
+  const statusEl = document.getElementById("set-status");
+  const language = document.getElementById("set-lang").value;
+  const location_radius_km = Number(document.getElementById("set-radius").value || 10);
+  if (!state.token || (state.user && state.user.local_only)) {
+    localStorage.setItem("mis_prefs", JSON.stringify({ language, location_radius_km }));
+    statusEl.textContent = "Preferences saved locally on this device.";
+    return;
+  }
+  try {
+    await apiFetch("/api/citizen/settings", { method: "PUT", body: JSON.stringify({ language, location_radius_km }) });
+    statusEl.textContent = "Preferences saved to your account.";
+  } catch (e) {
+    statusEl.textContent = e.message;
   }
 }
 
@@ -654,7 +726,7 @@ async function renderAdmin() {
     if (state.tab === "evidence") {
       const [ev, aud] = await Promise.all([apiFetch("/api/admin/evidence"), apiFetch("/api/admin/audit")]);
       main.innerHTML = `
-        <h1 class="page-title">Forensic Evidence Vault &amp; Audit Trail</h1>
+        <h1 class="page-title">Forensic Evidence Vault (BSA 2023 Sec. 63) &amp; Audit Trail</h1>
         <div class="card"><strong>Evidence Vault (SHA-256)</strong><table><thead><tr><th>ID</th><th>Incident</th><th>SHA-256</th></tr></thead><tbody>${ev.evidence.map((x) => `<tr><td>${escapeHtml(x.id)}</td><td>${escapeHtml(x.incident_id)}</td><td><code>${escapeHtml(x.sha256_hash.slice(0, 18))}...</code></td></tr>`).join("") || '<tr><td colspan="3">Empty</td></tr>'}</tbody></table></div>
         <div class="card"><strong>Immutable Hash-Chained Audit Log</strong><table><thead><tr><th>Action</th><th>Actor</th><th>Entry Hash</th></tr></thead><tbody>${aud.audit_logs.slice(0, 15).map((x) => `<tr><td>${escapeHtml(x.action)}</td><td>${escapeHtml(x.actor_role)}</td><td><code>${escapeHtml(x.entry_hash.slice(0, 16))}...</code></td></tr>`).join("")}</tbody></table></div>
       `;

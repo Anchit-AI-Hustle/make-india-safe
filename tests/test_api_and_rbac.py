@@ -141,5 +141,24 @@ class TestMakeIndiaSafe(unittest.TestCase):
         self.assertEqual(res.json()["verification_status"], "pending_human_verification")
 
 
+    def test_phone_pin_not_found_then_signup_and_login(self):
+        nf = self.client.post("/api/auth/phone-login", json={"phone": "9876543210", "pin": "2468"})
+        self.assertEqual(nf.status_code, 404)
+        self.assertEqual(nf.json()["detail"], "USER_NOT_FOUND")
+
+        su = self.client.post(
+            "/api/auth/phone-signup",
+            json={"phone": "+91 9876543210", "pin": "2468", "full_name": "Aarav Sharma", "role": "citizen"},
+        )
+        self.assertEqual(su.status_code, 201, su.text)
+        self.assertEqual(su.json()["user"]["phone"], "9876543210")
+
+        ok = self.client.post("/api/auth/phone-login", json={"phone": "9876543210", "pin": "2468"})
+        self.assertEqual(ok.status_code, 200)
+
+        bad = self.client.post("/api/auth/phone-login", json={"phone": "9876543210", "pin": "1111"})
+        self.assertEqual(bad.status_code, 401)
+
+
 if __name__ == "__main__":
     unittest.main()

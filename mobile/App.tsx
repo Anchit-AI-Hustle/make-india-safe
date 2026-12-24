@@ -91,6 +91,10 @@ export default function App() {
       const data = await res.json();
       if (res.ok && data.access_token) {
         setAuthMsg(`Signed in as ${data.user?.full_name || cleanPhone} (+91 ${cleanPhone})`);
+        setAuthMode("login");
+      } else if (res.status === 404 || data.detail === "USER_NOT_FOUND") {
+        setAuthMode("signup");
+        setAuthMsg(`No account found for +91 ${cleanPhone}. Enter your Full Name above and tap Create Account to sign in right away.`);
       } else {
         setAuthMsg(data.detail || "Sign-in failed.");
       }
