@@ -266,7 +266,8 @@ async function renderCitizen() {
   }
 
   main.innerHTML = `
-    <h1 class="page-title">Profile, Privacy &amp; Settings</h1>
+    <h1 class="page-title">Profile, Sign In &amp; Settings</h1>
+    ${renderPhoneAuthCard("citizen")}
     <div class="card">
       <p style="font-size:13.5px;">Citizens see only government-approved public layers. Location is opt-in and never shared with third-party family apps.</p>
       <div class="form-grid">
@@ -275,6 +276,157 @@ async function renderCitizen() {
       </div>
     </div>
   `;
+}
+
+state.authMode = "login";
+
+function setAuthMode(mode) {
+  state.authMode = mode;
+  render();
+}
+
+function normalizePhoneInput(raw) {
+  let digits = String(raw || "").replace(/\D+/g, "");
+  if (digits.length === 12 && digits.startsWith("91")) digits = digits.slice(2);
+  else if (digits.length === 11 && digits.startsWith("0")) digits = digits.slice(1);
+  return digits;
+}
+
+async function hashLocalPin(phone, pin) {
+  if (window.crypto && window.crypto.subtle) {
+    const buf = new TextEncoder().encode(`mis_pin_v1:${phone}:${pin}`);
+    const digest = await window.crypto.subtle.digest("SHA-256", buf);
+    return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, "0")).join("");
+  }
+  return `pin_${phone}_${pin}`;
+}
+
+function getLocalPinStore() {
+  try { return JSON.parse(localStorage.getItem("mis_local_pin_users") || "{}"); } catch { return {}; }
+}
+
+function saveLocalPinStore(store) {
+  localStorage.setItem("mis_local_pin_users", JSON.stringify(store));
+}
+
+function renderPhoneAuthCard(defaultRole) {
+  if (state.user && state.token) {
+    return `
+      <div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+        <div>
+          <strong>Signed in as ${escapeHtml(state.user.full_name || "User")}</strong>
+          <div style="font-size:12.5px;color:#475569;">Mobile: ${escapeHtml(state.user.phone || state.user.email || "-")} | Role: ${escapeHtml(state.user.role)}${state.user.local_only ? " (Local PIN session)" : ""}</div>
+        </div>
+        <button class="btn btn-sm" onclick="adminLogout()">Sign Out</button>
+      </div>
+    `;
+  }
+  const isSignup = state.authMode === "signup";
+  return `
+    <div class="card">
+      <div style="display:flex;gap:8px;margin-bottom:14px;">
+        <button type="button" class="btn btn-sm ${!isSignup ? "btn-primary" : ""}" onclick="setAuthMode('login')">Sign In</button>
+        <button type="button" class="btn btn-sm ${isSignup ? "btn-primary" : ""}" onclick="setAuthMode('signup')">New User? Set 4-Digit PIN</button>
+      </div>
+      <form class="form-grid" onsubmit="phoneAuthSubmit(event, '${escapeHtml(defaultRole)}')">
+        ${isSignup ? `<div><label>Full Name</label><input id="ph-name" type="text" placeholder="Your name" required /></div>` : ""}
+        <div>
+          <label>Mobile Number (10 digits)</label>
+          <input id="ph-num" type="tel" inputmode="numeric" maxlength="14" placeholder="9876543210" required />
+        </div>
+        <div>
+          <label>${isSignup ? "Set 4-Digit PIN" : "4-Digit PIN"}</label>
+          <input id="ph-pin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="4 digits (e.g. 1234)" required />
+        </div>
+        ${isSignup ? `
+        <div>
+          <label>Confirm 4-Digit PIN</label>
+          <input id="ph-pin2" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="Re-enter 4-digit PIN" required />
+        </div>` : ""}
+        <button class="btn btn-primary" type="submit">${isSignup ? "Create Account & Set PIN" : "Sign In with Mobile + PIN"}</button>
+        <div id="login-err" style="color:#b91c1c;font-size:13px;"></div>
+      </form>
+      <p style="font-size:12px;color:#64748b;margin-top:10px;">Simple mobile number + user-set 4-digit PIN sign-in. No OTP required for now.</p>
+    </div>
+  `;
+}
+
+async function phoneAuthSubmit(ev, defaultRole) {
+  ev.preventDefault();
+  const out = document.getElementById("login-err");
+  out.textContent = "";
+  const isSignup = state.authMode === "signup";
+  const phone = normalizePhoneInput(document.getElementById("ph-num").value);
+  const pin = String(document.getElementById("ph-pin").value || "").trim();
+  const fullNameEl = document.getElementById("ph-name");
+  const fullName = fullNameEl ? fullNameEl.value.trim() : "";
+
+  if (phone.length !== 10) {
+    out.textContent = "Please enter a valid 10-digit mobile number.";
+    return;
+  }
+  if (!/^\d{4}$/.test(pin)) {
+    out.textContent = "PIN must be exactly 4 digits.";
+    return;
+  }
+  if (isSignup) {
+    const pin2 = String((document.getElementById("ph-pin2") || {}).value || "").trim();
+    if (pin !== pin2) {
+      out.textContent = "Both 4-digit PIN entries must match.";
+      return;
+    }
+  }
+
+  const endpoint = isSignup ? "/api/auth/phone-signup" : "/api/auth/phone-login";
+  const payload = isSignup
+    ? { phone, pin, full_name: fullName || `User ${phone.slice(-4)}`, role: defaultRole }
+    : { phone, pin };
+
+  try {
+    const data = await apiFetch(endpoint, { method: "POST", body: JSON.stringify(payload) });
+    state.token = data.access_token;
+    state.user = data.user;
+    localStorage.setItem("mis_token", state.token);
+    localStorage.setItem("mis_user", JSON.stringify(state.user));
+    render();
+    return;
+  } catch (e) {
+    const msg = String(e.message || "");
+    const isNetworkErr = e instanceof TypeError || msg.toLowerCase().includes("failed to fetch") || msg.toLowerCase().includes("network");
+    if (!isNetworkErr) {
+      out.textContent = msg;
+      return;
+    }
+    const store = getLocalPinStore();
+    const pinHash = await hashLocalPin(phone, pin);
+    if (isSignup) {
+      if (store[phone]) {
+        out.textContent = "This mobile number already has a PIN on this device. Switch to Sign In.";
+        return;
+      }
+      store[phone] = {
+        id: `local_${phone}`,
+        phone,
+        full_name: fullName || `User ${phone.slice(-4)}`,
+        role: defaultRole,
+        pin_hash: pinHash,
+        local_only: true,
+      };
+      saveLocalPinStore(store);
+    } else {
+      const rec = store[phone];
+      if (!rec || rec.pin_hash !== pinHash) {
+        out.textContent = "Invalid mobile number or 4-digit PIN. New user? Tap 'New User? Set 4-Digit PIN'.";
+        return;
+      }
+    }
+    const rec = store[phone];
+    state.token = `local_pin_${phone}`;
+    state.user = { id: rec.id, phone: rec.phone, full_name: rec.full_name, role: rec.role, local_only: true };
+    localStorage.setItem("mis_token", state.token);
+    localStorage.setItem("mis_user", JSON.stringify(state.user));
+    render();
+  }
 }
 
 async function sendCitizenSos() {
@@ -320,27 +472,6 @@ async function submitHazardReport(ev) {
   }
 }
 
-async function adminLogin(ev) {
-  ev.preventDefault();
-  const out = document.getElementById("login-err");
-  try {
-    const data = await apiFetch("/api/auth/login", {
-      method: "POST",
-      body: JSON.stringify({
-        email: document.getElementById("adm-email").value,
-        password: document.getElementById("adm-pass").value,
-      }),
-    });
-    state.token = data.access_token;
-    state.user = data.user;
-    localStorage.setItem("mis_token", state.token);
-    localStorage.setItem("mis_user", JSON.stringify(state.user));
-    render();
-  } catch (e) {
-    out.textContent = e.message;
-  }
-}
-
 function adminLogout() {
   state.token = "";
   state.user = null;
@@ -354,15 +485,24 @@ async function renderAdmin() {
   if (!state.token || !state.user || state.user.role === "citizen") {
     main.innerHTML = `
       <h1 class="page-title">Government Command Admin Sign In</h1>
-      <p class="page-sub">Role-based access required. Raw CCTV and tactical layers are never exposed publicly.</p>
+      <p class="page-sub">Sign in with your 10-digit mobile number and 4-digit PIN. Raw CCTV and tactical layers are never exposed publicly.</p>
+      ${renderPhoneAuthCard("national_commander")}
+    `;
+    return;
+  }
+
+  if (state.user.local_only) {
+    main.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <div>
+          <h1 class="page-title">Command Admin (Local PIN Session)</h1>
+          <p class="page-sub">Signed in as ${escapeHtml(state.user.full_name)} (+91 ${escapeHtml(state.user.phone)}).</p>
+        </div>
+        <button class="btn btn-sm" onclick="adminLogout()">Sign Out</button>
+      </div>
       <div class="card">
-        <form class="form-grid" onsubmit="adminLogin(event)">
-          <div><label>Email</label><input id="adm-email" type="email" value="commander@make-india-safe.local" required /></div>
-          <div><label>Password</label><input id="adm-pass" type="password" value="MisAdmin#2026!" required /></div>
-          <button class="btn btn-primary" type="submit">Sign In</button>
-          <div id="login-err" style="color:#b91c1c;font-size:13px;"></div>
-        </form>
-        <p style="font-size:12px;color:#64748b;margin-top:12px;">Sandbox demo credentials seeded for local verification only. Rotate secrets before production deployment.</p>
+        <strong>Backend API is currently offline</strong>
+        <p style="margin:8px 0 0;color:#475569;font-size:13.5px;">Your 4-digit PIN sign-in succeeded locally on this device. Connect the FastAPI backend to load live command tables, audit logs, and verification queues.</p>
       </div>
     `;
     return;

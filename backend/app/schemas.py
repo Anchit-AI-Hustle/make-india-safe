@@ -9,6 +9,20 @@ class LoginRequest(BaseModel):
     password: str
 
 
+class PhonePinSignupRequest(BaseModel):
+    phone: str = Field(min_length=10, max_length=20)
+    pin: str = Field(pattern=r"^\d{4}$")
+    full_name: str = Field(default="Citizen User", min_length=1, max_length=120)
+    role: str = Field(default="citizen", pattern="^(citizen|national_commander|state_ops_admin|dispatcher)$")
+    jurisdiction: str = "Noida"
+    language: str = "en"
+
+
+class PhonePinLoginRequest(BaseModel):
+    phone: str = Field(min_length=10, max_length=20)
+    pin: str = Field(pattern=r"^\d{4}$")
+
+
 class RegisterCitizenRequest(BaseModel):
     email: str
     full_name: str = Field(min_length=2, max_length=120)

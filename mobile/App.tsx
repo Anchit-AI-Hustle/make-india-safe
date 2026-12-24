@@ -60,6 +60,44 @@ export default function App() {
   const [reportType, setReportType] = useState<"road_hazard" | "public_safety_tip">("road_hazard");
   const [reportDesc, setReportDesc] = useState<string>("");
   const [sosMsg, setSosMsg] = useState<string>("");
+  const [authMode, setAuthMode] = useState<"login" | "signup">("login");
+  const [fullName, setFullName] = useState<string>("");
+  const [phone, setPhone] = useState<string>("");
+  const [pin, setPin] = useState<string>("");
+  const [authMsg, setAuthMsg] = useState<string>("");
+
+  const submitPhoneAuth = async () => {
+    const cleanPhone = phone.replace(/\D+/g, "").slice(-10);
+    if (cleanPhone.length !== 10) {
+      setAuthMsg("Enter a valid 10-digit mobile number.");
+      return;
+    }
+    if (!/^\d{4}$/.test(pin.trim())) {
+      setAuthMsg("PIN must be exactly 4 digits.");
+      return;
+    }
+    setAuthMsg(authMode === "signup" ? "Creating account..." : "Signing in...");
+    try {
+      const endpoint = authMode === "signup" ? "/api/auth/phone-signup" : "/api/auth/phone-login";
+      const payload =
+        authMode === "signup"
+          ? { phone: cleanPhone, pin: pin.trim(), full_name: fullName.trim() || `User ${cleanPhone.slice(-4)}`, role: "citizen", jurisdiction: city }
+          : { phone: cleanPhone, pin: pin.trim() };
+      const res = await fetch(`${apiBase}${endpoint}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (res.ok && data.access_token) {
+        setAuthMsg(`Signed in as ${data.user?.full_name || cleanPhone} (+91 ${cleanPhone})`);
+      } else {
+        setAuthMsg(data.detail || "Sign-in failed.");
+      }
+    } catch {
+      setAuthMsg("Network unavailable. Offline helplines remain active.");
+    }
+  };
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -252,18 +290,56 @@ export default function App() {
         )}
 
         {tab === "Settings" && (
-          <View style={styles.card}>
-            <Text style={styles.cardTitle}>City, API &amp; Privacy Controls</Text>
-            <Text style={styles.label}>City / Jurisdiction</Text>
-            <TextInput style={styles.input} value={city} onChangeText={setCity} />
-            <Text style={styles.label}>Backend API URL</Text>
-            <TextInput style={styles.input} value={apiBase} onChangeText={setApiBase} autoCapitalize="none" />
-            <TouchableOpacity style={styles.primaryBtn} onPress={fetchData}>
-              <Text style={styles.primaryBtnText}>Save &amp; Sync Feed</Text>
-            </TouchableOpacity>
-            <Text style={[styles.muted, { marginTop: 12 }]}>
-              Hard-isolated from Look After Your Kids. Location is used only when checking local advisories or sending SOS.
-            </Text>
+          <View>
+            <View style={styles.card}>
+              <Text style={styles.cardTitle}>Mobile Number &amp; 4-Digit PIN Sign In</Text>
+              <View style={styles.row}>
+                <TouchableOpacity style={[styles.chip, authMode === "login" && styles.chipActive]} onPress={() => setAuthMode("login")}>
+                  <Text style={[styles.chipText, authMode === "login" && styles.chipTextActive]}>Sign In</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={[styles.chip, authMode === "signup" && styles.chipActive]} onPress={() => setAuthMode("signup")}>
+                  <Text style={[styles.chipText, authMode === "signup" && styles.chipTextActive]}>Set 4-Digit PIN</Text>
+                </TouchableOpacity>
+              </View>
+              {authMode === "signup" && (
+                <TextInput style={[styles.input, { marginBottom: 8 }]} value={fullName} onChangeText={setFullName} placeholder="Full Name" />
+              )}
+              <TextInput
+                style={[styles.input, { marginBottom: 8 }]}
+                value={phone}
+                onChangeText={setPhone}
+                keyboardType="phone-pad"
+                maxLength={14}
+                placeholder="10-digit Mobile Number"
+              />
+              <TextInput
+                style={styles.input}
+                value={pin}
+                onChangeText={setPin}
+                keyboardType="number-pad"
+                maxLength={4}
+                secureTextEntry
+                placeholder="4-Digit PIN"
+              />
+              <TouchableOpacity style={styles.primaryBtn} onPress={submitPhoneAuth}>
+                <Text style={styles.primaryBtnText}>{authMode === "signup" ? "Create Account & Set PIN" : "Sign In with Mobile + PIN"}</Text>
+              </TouchableOpacity>
+              {!!authMsg && <Text style={styles.statusBox}>{authMsg}</Text>}
+            </View>
+
+            <View style={[styles.card, { marginTop: 12 }]}>
+              <Text style={styles.cardTitle}>City, API &amp; Privacy Controls</Text>
+              <Text style={styles.label}>City / Jurisdiction</Text>
+              <TextInput style={styles.input} value={city} onChangeText={setCity} />
+              <Text style={styles.label}>Backend API URL</Text>
+              <TextInput style={styles.input} value={apiBase} onChangeText={setApiBase} autoCapitalize="none" />
+              <TouchableOpacity style={styles.primaryBtn} onPress={fetchData}>
+                <Text style={styles.primaryBtnText}>Save &amp; Sync Feed</Text>
+              </TouchableOpacity>
+              <Text style={[styles.muted, { marginTop: 12 }]}>
+                Hard-isolated from Look After Your Kids. Location is used only when checking local advisories or sending SOS.
+              </Text>
+            </View>
           </View>
         )}
       </ScrollView>
