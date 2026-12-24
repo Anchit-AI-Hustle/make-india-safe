@@ -292,9 +292,78 @@ function toggleMapLayer(key) {
   render();
 }
 
-function zoomToStreet(lat, lon) {
+const INDIA_SHORTHAND_MAP = [
+  [/\bgk\s*-?\s*2\b|\bgk\s*ii\b/gi, "Greater Kailash Part 2, New Delhi"],
+  [/\bgk\s*-?\s*1\b|\bgk\s*i\b/gi, "Greater Kailash Part 1, New Delhi"],
+  [/\bcr\s*park\b/gi, "Chittaranjan Park, New Delhi"],
+  [/\bcp\b/gi, "Connaught Place, New Delhi"],
+  [/\bbkc\b/gi, "Bandra Kurla Complex, Mumbai"],
+  [/\bhsr\b/gi, "HSR Layout, Bengaluru"],
+  [/\bdlf\s*cyber\s*city\b/gi, "DLF Cyber City, Gurugram"],
+  [/\bndls\b/gi, "New Delhi Railway Station, New Delhi"],
+  [/\bigi\b/gi, "Indira Gandhi International Airport, New Delhi"],
+  [/\bsec(?:tor)?\.?\s*(\d+[a-z]?)\b/gi, "Sector $1"],
+];
+
+const LOCAL_INDIA_PLACES = [
+  { keys: ["gk2", "gk-2", "gk 2", "gk ii", "greater kailash 2", "greater kailash ii", "greater kailash part 2"], name: "Greater Kailash Part 2 (GK2), New Delhi, India", lat: 28.5343, lon: 77.2435, zoom: 18 },
+  { keys: ["gk1", "gk-1", "gk 1", "gk i", "greater kailash 1", "greater kailash i", "greater kailash part 1"], name: "Greater Kailash Part 1 (GK1), New Delhi, India", lat: 28.5504, lon: 77.2345, zoom: 18 },
+  { keys: ["connaught place", "cp new delhi", "cp delhi"], name: "Connaught Place (CP), New Delhi, India", lat: 28.6315, lon: 77.2167, zoom: 18 },
+  { keys: ["cr park", "chittaranjan park"], name: "Chittaranjan Park, New Delhi, India", lat: 28.5396, lon: 77.2493, zoom: 18 },
+  { keys: ["sector 18 noida", "sec 18 noida", "noida sector 18"], name: "Sector 18, Noida, Uttar Pradesh, India", lat: 28.5708, lon: 77.3261, zoom: 19 },
+  { keys: ["sector 50 noida", "sec 50 noida", "noida sector 50"], name: "Sector 50, Noida, Uttar Pradesh, India", lat: 28.5721, lon: 77.3622, zoom: 18 },
+  { keys: ["sector 62 noida", "sec 62 noida", "noida sector 62"], name: "Sector 62, Noida, Uttar Pradesh, India", lat: 28.6279, lon: 77.3649, zoom: 18 },
+  { keys: ["saket", "select citywalk"], name: "Saket, New Delhi, India", lat: 28.5245, lon: 77.2066, zoom: 18 },
+  { keys: ["hauz khas"], name: "Hauz Khas, New Delhi, India", lat: 28.5494, lon: 77.2001, zoom: 18 },
+  { keys: ["india gate"], name: "India Gate, New Delhi, India", lat: 28.6129, lon: 77.2295, zoom: 18 },
+  { keys: ["dlf cyber city", "cyber hub", "cyberhub"], name: "DLF Cyber City, Gurugram, Haryana, India", lat: 28.4949, lon: 77.0895, zoom: 18 },
+  { keys: ["bkc", "bandra kurla"], name: "Bandra Kurla Complex (BKC), Mumbai, Maharashtra, India", lat: 19.0653, lon: 72.8687, zoom: 18 },
+  { keys: ["hsr layout", "hsr"], name: "HSR Layout, Bengaluru, Karnataka, India", lat: 12.9121, lon: 77.6446, zoom: 18 },
+  { keys: ["koramangala"], name: "Koramangala, Bengaluru, Karnataka, India", lat: 12.9352, lon: 77.6245, zoom: 18 },
+  { keys: ["marina beach"], name: "Marina Beach, Chennai, Tamil Nadu, India", lat: 13.0500, lon: 80.2824, zoom: 18 },
+  { keys: ["attari", "wagah"], name: "Attari ICP Border, Amritsar, Punjab, India", lat: 31.6048, lon: 74.5732, zoom: 18 },
+];
+
+function expandIndianLocalityQuery(raw) {
+  let q = String(raw || "").trim().replace(/\s+/g, " ");
+  INDIA_SHORTHAND_MAP.forEach(([re, rep]) => { q = q.replace(re, rep); });
+  return q.replace(/(New Delhi)(?:,\s*New Delhi)+/gi, "New Delhi").replace(/New Delhi\s+New Delhi/gi, "New Delhi").trim();
+}
+
+function matchLocalIndiaPlace(raw) {
+  const low = String(raw || "").trim().toLowerCase().replace(/\s+/g, " ");
+  if (!low) return null;
+  for (let i = 0; i < LOCAL_INDIA_PLACES.length; i++) {
+    const p = LOCAL_INDIA_PLACES[i];
+    if (p.keys.some((k) => low === k || low.includes(k))) return p;
+  }
+  return null;
+}
+
+function updateMapZoomBadge() {
+  const badge = document.getElementById("map-zoom-badge");
+  if (!badge || !state.mapInstance) return;
+  const z = Math.round(state.mapInstance.getZoom() * 10) / 10;
+  badge.textContent = `Zoom ${z} / 22`;
+}
+
+function setMapZoom(targetZoom) {
   if (!state.mapInstance) return;
-  state.mapInstance.flyTo([Number(lat), Number(lon)], 19, { duration: 1.0 });
+  const z = Math.max(2, Math.min(22, Number(targetZoom)));
+  if (z <= 3) { state.mapInstance.flyTo([20.0, 40.0], z, { duration: 0.9 }); return; }
+  if (z === 5) { state.mapInstance.flyTo([22.5937, 78.9629], 5, { duration: 0.9 }); return; }
+  if (z >= 18 && state.mapInstance.getZoom() < 11) {
+    const r = REGIONS[state.region] || REGIONS.ncr;
+    const target = (state.region && state.region !== "all" && state.region !== "world") ? r.center : [28.5708, 77.3261];
+    state.mapInstance.flyTo(target, z, { duration: 1.0 });
+    return;
+  }
+  state.mapInstance.setZoom(z);
+}
+
+function zoomToStreet(lat, lon, zoomLevel) {
+  if (!state.mapInstance) return;
+  state.mapInstance.flyTo([Number(lat), Number(lon)], Number(zoomLevel || 19), { duration: 0.95 });
 }
 
 function openCameraLiveView(camId) {
@@ -316,24 +385,59 @@ async function searchMapLocation(ev) {
   if (!inp || !state.mapInstance) return;
   const q = inp.value.trim();
   if (!q) return;
-  if (st) st.textContent = "Searching...";
+  const expanded = expandIndianLocalityQuery(q);
+  if (st) st.textContent = "Searching India...";
   try {
-    const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(q)}`);
-    const rows = await res.json();
-    if (!rows || !rows.length) {
-      if (st) st.textContent = "Place not found";
-      return;
+    let lat, lon, displayName, targetZoom = 19, sourceLabel = "OSM India";
+    const localFirst = matchLocalIndiaPlace(q);
+    if (localFirst && q.length <= 14) {
+      lat = localFirst.lat; lon = localFirst.lon; displayName = localFirst.name; targetZoom = localFirst.zoom || 18; sourceLabel = "India Locality Index";
+    } else {
+      const qEnc = encodeURIComponent(expanded) + "&countrycodes=in";
+      const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${qEnc}`);
+      const rows = await res.json();
+      if (rows && rows.length) {
+        lat = Number(rows[0].lat);
+        lon = Number(rows[0].lon);
+        displayName = rows[0].display_name;
+      } else {
+        const fb = matchLocalIndiaPlace(q) || matchLocalIndiaPlace(expanded);
+        if (fb) {
+          lat = fb.lat; lon = fb.lon; displayName = fb.name; targetZoom = fb.zoom || 18; sourceLabel = "India Locality Index";
+        } else {
+          if (st) st.textContent = "Place not found in India (try adding city, e.g. New Delhi)";
+          return;
+        }
+      }
     }
-    const lat = Number(rows[0].lat);
-    const lon = Number(rows[0].lon);
-    state.mapInstance.flyTo([lat, lon], 19, { duration: 1.1 });
+    if (state.searchMarker) {
+      state.mapInstance.removeLayer(state.searchMarker);
+      state.searchMarker = null;
+    }
+    state.mapInstance.flyTo([lat, lon], targetZoom, { duration: 1.0 });
     const sv = `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${lat},${lon}`;
-    L.marker([lat, lon]).addTo(state.mapInstance)
-      .bindPopup(`<strong>${escapeHtml(rows[0].display_name)}</strong><div style="margin-top:6px;"><a class="btn btn-sm" href="${sv}" target="_blank" rel="noopener" style="text-decoration:none;">Street View 360</a></div>`)
+    state.searchMarker = L.marker([lat, lon]).addTo(state.mapInstance)
+      .bindPopup(
+        `<strong>${escapeHtml(displayName)}</strong>` +
+        `<div style="font-size:11px;color:#64748b;margin-top:2px;">Matched via ${escapeHtml(sourceLabel)} (${lat.toFixed(5)}, ${lon.toFixed(5)})</div>` +
+        `<div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px;">` +
+        `<button class="btn btn-primary btn-sm" onclick="zoomToStreet(${lat},${lon},21)">House Max (z21)</button>` +
+        `<button class="btn btn-sm" onclick="zoomToStreet(${lat},${lon},19)">Street (z19)</button>` +
+        `<button class="btn btn-sm" onclick="zoomToStreet(${lat},${lon},16)">Area (z16)</button>` +
+        `<a class="btn btn-sm" href="${sv}" target="_blank" rel="noopener" style="text-decoration:none;">Street View 360</a></div>`
+      )
       .openPopup();
-    if (st) st.textContent = "Zoomed to Street (z19)";
+    if (st) st.textContent = `Zoomed to ${sourceLabel} (z${targetZoom})`;
   } catch {
-    if (st) st.textContent = "Search offline";
+    const fb = matchLocalIndiaPlace(q) || matchLocalIndiaPlace(expanded);
+    if (fb) {
+      if (state.searchMarker) { state.mapInstance.removeLayer(state.searchMarker); state.searchMarker = null; }
+      state.mapInstance.flyTo([fb.lat, fb.lon], fb.zoom || 18, { duration: 1.0 });
+      state.searchMarker = L.marker([fb.lat, fb.lon]).addTo(state.mapInstance).bindPopup(`<strong>${escapeHtml(fb.name)}</strong>`).openPopup();
+      if (st) st.textContent = `Zoomed to India Locality Index (z${fb.zoom || 18})`;
+    } else if (st) {
+      st.textContent = "Search offline";
+    }
   }
 }
 
@@ -352,17 +456,22 @@ function tacticalPillBarHtml(showLayerToggles) {
           <button class="layer-pill ${state.mapLayers.shelters ? "active" : ""}" onclick="toggleMapLayer('shelters')"><span class="dot" style="background:#10b981;"></span>Shelters &amp; Trauma</button>
         ` : `<strong style="font-size:12.5px;">Regional Live Feed &amp; Map Scope:</strong>`}
       </div>
-      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
         <form onsubmit="searchMapLocation(event)" style="display:flex;align-items:center;gap:6px;">
-          <input id="map-search-q" type="text" placeholder="Search street, shop, house (e.g. Sector 18 Noida)" style="width:230px;padding:6px 9px;font-size:12px;" />
+          <input id="map-search-q" type="text" placeholder="Search India street/area (e.g. GK2 New Delhi, Sec 18 Noida)" style="width:270px;padding:6px 9px;font-size:12px;" />
           <button type="submit" class="btn btn-primary btn-sm">Zoom Street</button>
         </form>
         <span id="map-search-status" style="font-size:11px;color:var(--primary);"></span>
-        <select onchange="setRegion(this.value)" style="width:auto;min-width:200px;padding:6px 10px;">
+        <select onchange="setRegion(this.value)" style="width:auto;min-width:190px;padding:6px 10px;">
           ${Object.keys(REGIONS).map((k) => `<option value="${k}" ${state.region === k ? "selected" : ""}>${escapeHtml(REGIONS[k].label)}</option>`).join("")}
         </select>
         <button type="button" class="btn btn-sm" onclick="fitAllMapMarkers()">Fit All Points</button>
-        <span style="font-size:11px;color:var(--muted);">Zoom 2-22 HD</span>
+        <button type="button" class="btn btn-sm" onclick="setMapZoom(2)">World</button>
+        <button type="button" class="btn btn-sm" onclick="setMapZoom(5)">India</button>
+        <button type="button" class="btn btn-sm" onclick="setMapZoom(13)">City</button>
+        <button type="button" class="btn btn-sm" onclick="setMapZoom(19)">Street z19</button>
+        <button type="button" class="btn btn-sm" onclick="setMapZoom(21)">House z21</button>
+        <span id="map-zoom-badge" class="badge badge-info" style="font-size:11px;">Zoom 5 / 22</span>
       </div>
     </div>
   `;
@@ -394,7 +503,15 @@ function initLeaflet(elId, center, markers) {
     maxZoom: 22,
     worldCopyJump: true,
     zoomSnap: 0.5,
+    zoomDelta: 1,
+    scrollWheelZoom: true,
+    doubleClickZoom: true,
+    boxZoom: true,
+    touchZoom: true,
+    wheelPxPerZoomLevel: 85,
   }).setView(viewCenter, viewZoom);
+  L.control.scale({ imperial: false }).addTo(map);
+  state.searchMarker = null;
 
   const osmStreet = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
     maxNativeZoom: 19,
@@ -465,6 +582,14 @@ function initLeaflet(elId, center, markers) {
   }
   state.mapBoundsPoints = pts;
   state.mapInstance = map;
+  map.on("zoomend", updateMapZoomBadge);
+  updateMapZoomBadge();
+  setTimeout(() => {
+    if (state.mapInstance === map) {
+      map.invalidateSize();
+      updateMapZoomBadge();
+    }
+  }, 150);
 }
 
 function telemetrySvgChart(kpis) {
