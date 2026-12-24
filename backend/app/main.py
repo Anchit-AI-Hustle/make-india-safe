@@ -12,7 +12,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from .db import init_db
-from .routers import admin, auth, citizen
+from .routers import admin, auth, citizen, drishti_integration
 
 app = FastAPI(
     title="Make India Safe API",
@@ -79,6 +79,7 @@ def health():
 app.include_router(auth.router)
 app.include_router(admin.router)
 app.include_router(citizen.router)
+app.include_router(drishti_integration.router)
 
 web_dir = Path(__file__).resolve().parent.parent.parent / "web"
 if web_dir.exists():
