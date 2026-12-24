@@ -854,12 +854,24 @@ async function renderAdmin() {
     }
     const k = ov.kpis;
     main.innerHTML = `
-      <div class="page-header">
-        <div>
-          <h1 class="page-title">National Situational Awareness Command Room</h1>
-          <p class="page-sub">Duty Officer: ${escapeHtml((state.user && state.user.full_name) || "Duty Commander (Preview)")} (${escapeHtml((state.user && state.user.role) || "national_commander")}) | Jurisdiction: ${escapeHtml((state.user && state.user.jurisdiction) || "All India")}</p>
+      <div class="card" style="padding:0;overflow:hidden;border-color:#1e3252;margin-bottom:14px;">
+        <div style="display:grid;grid-template-columns:minmax(0,1.4fr) minmax(260px,1fr);align-items:center;background:linear-gradient(135deg,#040a17,#0d1d38);">
+          <div style="padding:18px 20px;">
+            <span class="badge badge-info" style="margin-bottom:8px;">NATIONAL PUBLIC SAFETY COMMAND &amp; CONTROL</span>
+            <h1 class="page-title" style="margin:4px 0 6px;">National Situational Awareness Command Room</h1>
+            <p class="page-sub" style="margin:0 0 12px;">Duty Officer: ${escapeHtml((state.user && state.user.full_name) || "Duty Commander (Preview)")} (${escapeHtml((state.user && state.user.role) || "national_commander")}) | Jurisdiction: ${escapeHtml((state.user && state.user.jurisdiction) || "All India")}</p>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="btn btn-primary btn-sm" onclick="switchTab('map')">Open God's Eye Map</button>
+              <button class="btn btn-sm" onclick="switchTab('crash-studio')">Crash Report Studio</button>
+              <button class="btn btn-sm" onclick="switchTab('sensors')">X-Ray &amp; Thermal Lab</button>
+              ${state.token ? `<button class="btn btn-sm" onclick="adminLogout()">Sign Out</button>` : ""}
+            </div>
+          </div>
+          <div style="position:relative;height:185px;">
+            <img src="assets/command-center-wall.webp" alt="National Command Center visual" style="width:100%;height:100%;object-fit:cover;display:block;" />
+            <span style="position:absolute;bottom:8px;right:8px;background:rgba(3,7,18,0.84);color:#94a3b8;font-size:10px;padding:3px 7px;border-radius:5px;">Reference Visual - Live Feeds Require Agency Auth</span>
+          </div>
         </div>
-        <button class="btn btn-sm" onclick="adminLogout()">Sign Out</button>
       </div>
       ${localBannerHtml()}
       <div class="kpi-strip">
