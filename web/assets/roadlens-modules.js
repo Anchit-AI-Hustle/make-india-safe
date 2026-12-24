@@ -75,36 +75,57 @@
       if (n.kind === "camera") {
         var poly = fovPolygon(n.lat, n.lng, n.bearing || 90, 0.45, 35);
         L.polygon(poly, { color: "#38bdf8", weight: 1, fillColor: "#38bdf8", fillOpacity: 0.16 }).addTo(map);
+        var svUrl = "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=" + n.lat + "," + n.lng;
         L.circleMarker([n.lat, n.lng], { radius: 6, color: "#ffffff", weight: 1.5, fillColor: "#38bdf8", fillOpacity: 0.95 })
           .addTo(map)
           .bindPopup(
             "<strong>" + esc(n.name) + "</strong> (<code>" + esc(n.id) + "</code>)<br/>" +
             "Sensor: " + esc(n.sensor) + "<br/>" +
             "Simulated Risk Score: <strong>" + esc(n.risk) + "/100</strong> | Speed Limit: " + esc(n.limit) + " km/h<br/>" +
-            "<button class='btn btn-primary btn-sm' style='margin-top:6px;' onclick=\"window.RLModules.openScenario('" + esc(n.scenario || "cutin") + "')\">Replay Crash Scenario</button>"
+            "<div style='display:flex;gap:5px;flex-wrap:wrap;margin-top:6px;'>" +
+            "<button class='btn btn-primary btn-sm' onclick=\"openCameraLiveView('" + esc(n.id) + "')\">Live CCTV View</button>" +
+            "<button class='btn btn-sm' onclick='zoomToStreet(" + n.lat + "," + n.lng + ")'>Zoom Street (z19)</button>" +
+            "<a class='btn btn-sm' href='" + svUrl + "' target='_blank' rel='noopener' style='text-decoration:none;'>Street View 360</a>" +
+            "<button class='btn btn-sm' onclick=\"window.RLModules.openScenario('" + esc(n.scenario || "cutin") + "')\">Crash Replay</button>" +
+            "</div>"
           );
       } else if (n.kind === "greyspot") {
+        var gSv = "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=" + n.lat + "," + n.lng;
         L.circleMarker([n.lat, n.lng], { radius: 8, color: "#fef3c7", weight: 2, fillColor: "#f59e0b", fillOpacity: 0.92 })
           .addTo(map)
           .bindPopup(
             "<strong>Greyspot: " + esc(n.name) + "</strong> (<code>" + esc(n.id) + "</code>)<br/>" +
             "Near-misses/mo (sim): <strong>" + esc(n.near) + "</strong> | Risk: " + esc(n.risk) + "/100<br/>" +
             "Pattern: " + esc(n.pattern) + "<br/>" +
-            "Recommended Fix: <em>" + esc(n.fix) + "</em>"
+            "Recommended Fix: <em>" + esc(n.fix) + "</em><br/>" +
+            "<div style='display:flex;gap:5px;flex-wrap:wrap;margin-top:6px;'>" +
+            "<button class='btn btn-sm' onclick='zoomToStreet(" + n.lat + "," + n.lng + ")'>Zoom Street (z19)</button>" +
+            "<a class='btn btn-sm' href='" + gSv + "' target='_blank' rel='noopener' style='text-decoration:none;'>Street View 360</a>" +
+            "</div>"
           );
       } else if (n.kind === "bay") {
+        var bSv = "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=" + n.lat + "," + n.lng;
         L.circleMarker([n.lat, n.lng], { radius: 7, color: "#ffe4e6", weight: 2, fillColor: "#f43f5e", fillOpacity: 0.92 })
           .addTo(map)
           .bindPopup(
             "<strong>Targeted Screening Bay: " + esc(n.name) + "</strong><br/>" +
-            esc(n.sensor) + "<br/>" + esc(n.note || "")
+            esc(n.sensor) + "<br/>" + esc(n.note || "") + "<br/>" +
+            "<div style='display:flex;gap:5px;flex-wrap:wrap;margin-top:6px;'>" +
+            "<button class='btn btn-sm' onclick='zoomToStreet(" + n.lat + "," + n.lng + ")'>Zoom Street (z19)</button>" +
+            "<a class='btn btn-sm' href='" + bSv + "' target='_blank' rel='noopener' style='text-decoration:none;'>Street View 360</a>" +
+            "</div>"
           );
       } else if (n.kind === "benchmark") {
+        var rSv = "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=" + n.lat + "," + n.lng;
         L.circleMarker([n.lat, n.lng], { radius: 8, color: "#dcfce7", weight: 2, fillColor: "#10b981", fillOpacity: 0.95 })
           .addTo(map)
           .bindPopup(
             "<strong>Verified Benchmark: " + esc(n.name) + "</strong> (" + esc(n.date) + ")<br/>" +
-            esc(n.fact)
+            esc(n.fact) + "<br/>" +
+            "<div style='display:flex;gap:5px;flex-wrap:wrap;margin-top:6px;'>" +
+            "<button class='btn btn-sm' onclick='zoomToStreet(" + n.lat + "," + n.lng + ")'>Zoom Street (z19)</button>" +
+            "<a class='btn btn-sm' href='" + rSv + "' target='_blank' rel='noopener' style='text-decoration:none;'>Street View 360</a>" +
+            "</div>"
           );
       }
     });

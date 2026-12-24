@@ -245,7 +245,24 @@ function renderNav() {
     .join("");
 }
 
+function stopCctvWallLoop() {
+  if (state.cctvRaf) {
+    cancelAnimationFrame(state.cctvRaf);
+    state.cctvRaf = null;
+  }
+  if (state.cctvHlsInstances && state.cctvHlsInstances.length) {
+    state.cctvHlsInstances.forEach((h) => { try { h.destroy(); } catch {} });
+    state.cctvHlsInstances = [];
+  }
+  if (state.cctvWebcamStream) {
+    state.cctvWebcamStream.getTracks().forEach((t) => t.stop());
+    state.cctvWebcamStream = null;
+    state.cctvWebcamCamId = null;
+  }
+}
+
 function destroyMap() {
+  stopCctvWallLoop();
   if (window.RLModules) window.RLModules.destroyCharts();
   if (state.mapInstance) {
     state.mapInstance.remove();
@@ -271,6 +288,51 @@ function toggleMapLayer(key) {
   render();
 }
 
+function zoomToStreet(lat, lon) {
+  if (!state.mapInstance) return;
+  state.mapInstance.flyTo([Number(lat), Number(lon)], 19, { duration: 1.0 });
+}
+
+function openCameraLiveView(camId) {
+  state.focusCamId = camId;
+  state.tab = "cameras";
+  render();
+}
+
+function jumpMapToCamera(lat, lon) {
+  state.pendingMapFocus = { lat: Number(lat), lon: Number(lon), zoom: 19 };
+  state.tab = "map";
+  render();
+}
+
+async function searchMapLocation(ev) {
+  if (ev) ev.preventDefault();
+  const inp = document.getElementById("map-search-q");
+  const st = document.getElementById("map-search-status");
+  if (!inp || !state.mapInstance) return;
+  const q = inp.value.trim();
+  if (!q) return;
+  if (st) st.textContent = "Searching...";
+  try {
+    const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(q)}`);
+    const rows = await res.json();
+    if (!rows || !rows.length) {
+      if (st) st.textContent = "Place not found";
+      return;
+    }
+    const lat = Number(rows[0].lat);
+    const lon = Number(rows[0].lon);
+    state.mapInstance.flyTo([lat, lon], 19, { duration: 1.1 });
+    const sv = `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${lat},${lon}`;
+    L.marker([lat, lon]).addTo(state.mapInstance)
+      .bindPopup(`<strong>${escapeHtml(rows[0].display_name)}</strong><div style="margin-top:6px;"><a class="btn btn-sm" href="${sv}" target="_blank" rel="noopener" style="text-decoration:none;">Street View 360</a></div>`)
+      .openPopup();
+    if (st) st.textContent = "Zoomed to Street (z19)";
+  } catch {
+    if (st) st.textContent = "Search offline";
+  }
+}
+
 function tacticalPillBarHtml(showLayerToggles) {
   return `
     <div class="pill-bar">
@@ -287,7 +349,12 @@ function tacticalPillBarHtml(showLayerToggles) {
         ` : `<strong style="font-size:12.5px;">Regional Live Feed &amp; Map Scope:</strong>`}
       </div>
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-        <select onchange="setRegion(this.value)" style="width:auto;min-width:220px;padding:6px 10px;">
+        <form onsubmit="searchMapLocation(event)" style="display:flex;align-items:center;gap:6px;">
+          <input id="map-search-q" type="text" placeholder="Search street, shop, house (e.g. Sector 18 Noida)" style="width:230px;padding:6px 9px;font-size:12px;" />
+          <button type="submit" class="btn btn-primary btn-sm">Zoom Street</button>
+        </form>
+        <span id="map-search-status" style="font-size:11px;color:var(--primary);"></span>
+        <select onchange="setRegion(this.value)" style="width:auto;min-width:200px;padding:6px 10px;">
           ${Object.keys(REGIONS).map((k) => `<option value="${k}" ${state.region === k ? "selected" : ""}>${escapeHtml(REGIONS[k].label)}</option>`).join("")}
         </select>
         <button type="button" class="btn btn-sm" onclick="fitAllMapMarkers()">Fit All Points</button>
@@ -305,7 +372,7 @@ function localBannerHtml() {
 function fitAllMapMarkers() {
   if (!state.mapInstance || !state.mapBoundsPoints || !state.mapBoundsPoints.length) return;
   const bounds = L.latLngBounds(state.mapBoundsPoints);
-  if (bounds.isValid()) state.mapInstance.fitBounds(bounds.pad(0.18), { maxZoom: 15 });
+  if (bounds.isValid()) state.mapInstance.fitBounds(bounds.pad(0.18), { maxZoom: 16 });
 }
 
 function initLeaflet(elId, center, markers) {
@@ -313,8 +380,10 @@ function initLeaflet(elId, center, markers) {
   if (!el || typeof L === "undefined") return;
   destroyMap();
   const r = REGIONS[state.region] || REGIONS.all;
-  const viewCenter = state.region && state.region !== "all" ? r.center : (center || r.center);
-  const viewZoom = state.region && state.region !== "all" ? r.zoom : 5;
+  const pending = state.pendingMapFocus;
+  const viewCenter = pending ? [pending.lat, pending.lon] : (state.region && state.region !== "all" ? r.center : (center || r.center));
+  const viewZoom = pending ? pending.zoom : (state.region && state.region !== "all" ? r.zoom : 5);
+  state.pendingMapFocus = null;
 
   const map = L.map(elId, {
     minZoom: 2,
@@ -322,6 +391,19 @@ function initLeaflet(elId, center, markers) {
     worldCopyJump: true,
     zoomSnap: 0.5,
   }).setView(viewCenter, viewZoom);
+
+  const osmStreet = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxNativeZoom: 19,
+    maxZoom: 22,
+    attribution: "&copy; OpenStreetMap contributors",
+  });
+
+  const voyagerHD = L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
+    maxNativeZoom: 20,
+    maxZoom: 22,
+    subdomains: "abcd",
+    attribution: "&copy; OpenStreetMap &copy; CARTO",
+  });
 
   const esriSat = L.layerGroup([
     L.tileLayer("https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
@@ -335,23 +417,18 @@ function initLeaflet(elId, center, markers) {
     }),
   ]);
 
-  const osmStreet = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-    maxNativeZoom: 18,
-    maxZoom: 22,
-    attribution: "&copy; OpenStreetMap contributors",
-  });
-
   const cartoDark = L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
-    maxNativeZoom: 18,
+    maxNativeZoom: 20,
     maxZoom: 22,
     subdomains: "abcd",
     attribution: "&copy; OpenStreetMap &copy; CARTO",
   });
 
-  esriSat.addTo(map);
+  osmStreet.addTo(map);
   L.control.layers({
-    "Satellite Hybrid (HD 2-22)": esriSat,
-    "Street Detail (OSM 2-22)": osmStreet,
+    "Houses, Streets & Shops (OSM 2-22)": osmStreet,
+    "HD Streets & Landmarks (CARTO 2-22)": voyagerHD,
+    "Satellite Hybrid (Aerial 2-22)": esriSat,
     "Tactical Dark (Carto 2-22)": cartoDark,
   }, null, { position: "topright" }).addTo(map);
 
@@ -361,19 +438,25 @@ function initLeaflet(elId, center, markers) {
   filtered.forEach((m) => {
     const col = colorMap[m.kind] || "#38bdf8";
     pts.push([m.lat, m.lon]);
+    const sv = `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${m.lat},${m.lon}`;
+    const camBtn = m.kind === "camera" && m.id ? `<button class="btn btn-primary btn-sm" onclick="openCameraLiveView('${escapeHtml(m.id)}')">Live CCTV View</button>` : "";
     L.circleMarker([m.lat, m.lon], {
       radius: m.kind === "incident" ? 9 : 7,
       color: "#ffffff",
       weight: 2,
       fillColor: col,
       fillOpacity: 0.9,
-    }).addTo(map).bindPopup(`<strong>${escapeHtml(m.title)}</strong><br/>${escapeHtml(m.sub || "")}`);
+    }).addTo(map).bindPopup(
+      `<strong>${escapeHtml(m.title)}</strong><br/>${escapeHtml(m.sub || "")}` +
+      `<div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px;">` +
+      `${camBtn}<button class="btn btn-sm" onclick="zoomToStreet(${m.lat},${m.lon})">Zoom Street (z19)</button>` +
+      `<a class="btn btn-sm" href="${sv}" target="_blank" rel="noopener" style="text-decoration:none;">Street View 360</a></div>`
+    );
   });
   if (state.portal === "admin" && window.RLModules) {
     window.RLModules.renderMapOverlays(map, state);
-    if (window.ROADLENS_DATA) {
-      (window.ROADLENS_DATA.cameras || []).forEach((c) => pts.push([c.lat, c.lng]));
-      (window.ROADLENS_DATA.greyspots || []).forEach((g) => pts.push([g.lat, g.lng]));
+    if (window.RL && window.RL.NODES) {
+      window.RL.NODES.forEach((n) => pts.push([n.lat, n.lng]));
     }
   }
   state.mapBoundsPoints = pts;
@@ -802,7 +885,7 @@ function adminLogout() {
 
 function buildAdminMarkers(data) {
   const markers = [];
-  if (state.mapLayers.cameras) (data.cameras || []).forEach((c) => markers.push({ lat: c.lat, lon: c.lon, city: c.city, kind: "camera", title: `CAM: ${c.name}`, sub: `${c.legal_auth_ref || ""} (${c.adapter_status})` }));
+  if (state.mapLayers.cameras) (data.cameras || []).forEach((c) => markers.push({ id: c.id, lat: c.lat, lon: c.lon, city: c.city, kind: "camera", title: `CAM: ${c.name}`, sub: `${c.legal_auth_ref || ""} (${c.adapter_status})` }));
   if (state.mapLayers.sensors) (data.sensors || []).forEach((s) => markers.push({ lat: s.lat, lon: s.lon, city: s.city, kind: "sensor", title: `SENSOR: ${s.name}`, sub: `${s.sensor_type} (${s.status || s.adapter_status})` }));
   if (state.mapLayers.incidents) (data.incidents || []).forEach((i) => markers.push({ lat: i.lat, lon: i.lon, city: i.city, kind: "incident", title: `INCIDENT: ${i.title}`, sub: `${i.verification_status} (AI ${i.ai_triage_score})` }));
   if (state.mapLayers.shelters) (data.civil_assets || data.civil_defense_assets || []).forEach((a) => markers.push({ lat: a.lat, lon: a.lon, city: a.city, kind: "shelter", title: a.name, sub: a.asset_type }));
@@ -930,59 +1013,97 @@ async function renderAdmin() {
   }
 
   if (state.tab === "cameras") {
-    let cameras = demo.cameras;
+    let cameras = demo.cameras.slice();
     if (!useLocal) {
-      try { const d = await apiFetch("/api/admin/cameras"); cameras = d.cameras || cameras; } catch { updateConnPill(false); }
+      try { const d = await apiFetch("/api/admin/cameras"); if (d.cameras && d.cameras.length) cameras = d.cameras.slice(); } catch { updateConnPill(false); }
     }
-    const regionalCams = cameras.filter((c) => matchesRegion(`${c.city} ${c.name}`));
+    const existingIds = new Set(cameras.map((c) => c.id));
+    if (window.RL && window.RL.NODES) {
+      const regCity = { ncr: "Noida / Delhi-NCR", nagpur: "Nagpur", sam: "Maharashtra (Samruddhi)", attari: "Attari / Punjab" };
+      window.RL.NODES.filter((n) => n.kind === "camera").forEach((n) => {
+        if (existingIds.has(n.id)) return;
+        cameras.push({
+          id: n.id,
+          name: n.name,
+          city: regCity[n.region] || n.region,
+          lat: n.lat,
+          lon: n.lng,
+          legal_auth_ref: `ROADLENS-${n.id}`,
+          adapter_status: "awaiting_authorized_credentials",
+          stream_protocol: "HLS/WebRTC/RTSP",
+          speed_limit: n.limit || 60,
+          lanes: n.lanes || 4,
+          bearing: n.bearing || 90,
+        });
+      });
+    }
+    const streamMap = getAttachedStreams();
+    const filterQ = (state.camFilter || "").trim().toLowerCase();
+    let regionalCams = cameras.filter((c) => matchesRegion(`${c.city} ${c.name}`));
+    if (filterQ) regionalCams = regionalCams.filter((c) => `${c.name} ${c.city} ${c.id}`.toLowerCase().includes(filterQ));
+    if (state.focusCamId) {
+      regionalCams.sort((a, b) => (a.id === state.focusCamId ? -1 : b.id === state.focusCamId ? 1 : 0));
+    }
+    const liveCount = regionalCams.filter((c) => Boolean(streamMap[c.id])).length;
     main.innerHTML = `
       <div class="page-header">
-        <div><h1 class="page-title">Authorized Regional Multi-Camera Video Wall</h1><p class="page-sub">Tactical HUD with DPDP privacy-mask polygon overlays. Real RTSP streams require official agency credentials.</p></div>
-        <button class="btn btn-sm" onclick="togglePrivacyMask()">${state.showPrivacyMask ? "Hide" : "Show"} Privacy-Mask Zones</button>
+        <div>
+          <h1 class="page-title">Complete Street &amp; Road CCTV Live Video Wall (${regionalCams.length} Streets / Roads)</h1>
+          <p class="page-sub">Every available corridor street camera with real-time road telemetry HUD, DPDP privacy mask, HLS/MJPEG/MP4 live stream attachment, local webcam test, and 360 Street View. Attached live streams: <strong>${liveCount}</strong>.</p>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <input id="cam-search-inp" type="text" value="${escapeHtml(state.camFilter || "")}" placeholder="Filter street or road..." oninput="setCamFilter(this.value)" style="width:200px;padding:6px 10px;" />
+          <button class="btn btn-sm" onclick="togglePrivacyMask()">${state.showPrivacyMask ? "Hide" : "Show"} Privacy Mask</button>
+        </div>
       </div>
       ${localBannerHtml()}
       ${tacticalPillBarHtml(false)}
       <div class="cam-grid">
-        ${regionalCams.length ? regionalCams.map((c) => `
-          <div class="cam-tile">
-            <div class="cam-hud">
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
-                <span class="badge badge-warn">${escapeHtml(c.adapter_status)}</span>
-                <code style="background:rgba(3,7,18,0.85);color:#38bdf8;">${escapeHtml(c.stream_protocol || "RTSP/WebRTC")}</code>
+        ${regionalCams.length ? regionalCams.map((c) => {
+          const liveUrl = streamMap[c.id] || "";
+          const isFocused = state.focusCamId === c.id;
+          const svUrl = `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${c.lat},${c.lon}`;
+          return `
+          <div class="cam-tile" style="${isFocused ? "border-color:#38bdf8;box-shadow:0 0 0 2px rgba(56,189,248,0.35);" : ""}">
+            <div class="cam-hud" style="position:relative;padding:0;overflow:hidden;min-height:195px;background:#030916;">
+              ${liveUrl ? renderLiveStreamSlot(c.id, liveUrl) : `<canvas class="cctv-sim-canvas" data-cam-id="${escapeHtml(c.id)}" data-cam-name="${escapeHtml(c.name)}" data-cam-lanes="${escapeHtml(c.lanes || 4)}" data-cam-limit="${escapeHtml(c.speed_limit || 60)}" width="420" height="210" style="width:100%;height:195px;display:block;"></canvas>`}
+              <div style="position:absolute;top:8px;left:8px;right:8px;display:flex;justify-content:space-between;align-items:center;gap:6px;pointer-events:none;">
+                <span class="badge ${liveUrl ? "badge-ok" : "badge-warn"}">${liveUrl ? "LIVE STREAM" : "DEMO TELEMETRY | CONNECT STREAM"}</span>
+                <code style="background:rgba(3,7,18,0.86);color:#38bdf8;font-size:10px;">${escapeHtml(c.id)}</code>
               </div>
-              <div style="text-align:center;">
-                <svg width="70" height="36" viewBox="0 0 70 36" fill="none" stroke="#38bdf8" stroke-opacity="0.55" stroke-width="1.2">
-                  <path d="M5 12V5h7M65 12V5h-7M5 24v7h7M65 24v7h-7"></path>
-                  <circle cx="35" cy="18" r="7" stroke-dasharray="3 2"></circle>
-                  <line x1="23" y1="18" x2="47" y2="18"></line>
-                  <line x1="35" y1="8" x2="35" y2="28"></line>
-                </svg>
-                <div style="font-size:11px;color:#94a3b8;font-family:monospace;">FEED SLOT STANDBY (NO SIMULATED STREAM FAKED)</div>
-              </div>
-              ${state.showPrivacyMask ? `<div class="cam-mask-box">PRIVACY MASK</div>` : ""}
-              <div style="font-size:11px;color:#cbd5e1;display:flex;justify-content:space-between;font-family:monospace;">
+              ${state.showPrivacyMask ? `<div class="cam-mask-box" style="pointer-events:none;">DPDP PRIVACY MASK</div>` : ""}
+              <div style="position:absolute;bottom:6px;left:8px;right:8px;font-size:10.5px;color:#e2e8f0;display:flex;justify-content:space-between;font-family:monospace;background:rgba(3,7,18,0.72);padding:3px 6px;border-radius:4px;pointer-events:none;">
                 <span>${escapeHtml(c.city)}</span>
-                <span>${escapeHtml(c.legal_auth_ref)}</span>
+                <span>${Number(c.lat).toFixed(4)}, ${Number(c.lon).toFixed(4)}</span>
               </div>
             </div>
             <div class="cam-meta">
               <strong>${escapeHtml(c.name)}</strong>
-              <div style="font-size:11.5px;color:var(--muted);margin-top:2px;">Coords: ${Number(c.lat).toFixed(4)}, ${Number(c.lon).toFixed(4)}</div>
+              <div style="font-size:11px;color:var(--muted);margin-top:2px;">${escapeHtml(c.legal_auth_ref || "")} | ${escapeHtml(c.stream_protocol || "HLS/RTSP")}</div>
+              <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:8px;">
+                <button class="btn btn-primary btn-sm" onclick="promptAttachStream('${escapeHtml(c.id)}', '${escapeHtml(c.name)}')">${liveUrl ? "Change Stream" : "Attach Live URL"}</button>
+                <button class="btn btn-sm" onclick="attachLocalWebcamToCam('${escapeHtml(c.id)}')">Local Webcam</button>
+                <button class="btn btn-sm" onclick="jumpMapToCamera(${c.lat}, ${c.lon})">Zoom Map (z19)</button>
+                <a class="btn btn-sm" href="${svUrl}" target="_blank" rel="noopener" style="text-decoration:none;">Street View 360</a>
+                ${liveUrl ? `<button class="btn btn-sm" onclick="detachCameraStream('${escapeHtml(c.id)}')">Disconnect</button>` : ""}
+              </div>
             </div>
-          </div>
-        `).join("") : `<div class="card">No authorized cameras registered in this region yet.</div>`}
+          </div>`;
+        }).join("") : `<div class="card">No street/road cameras match this filter.</div>`}
       </div>
       <div class="card">
-        <div class="card-title"><span>Register Authorized Camera Node (POST /api/admin/cameras)</span></div>
+        <div class="card-title"><span>Register Authorized Street / Road Camera Node (POST /api/admin/cameras)</span></div>
         <form class="form-grid" onsubmit="registerCameraNode(event)">
-          <div><label>Camera Name</label><input id="cam-name" placeholder="e.g. Noida Expressway Sector 94 Gantry" required /></div>
+          <div><label>Street / Road Camera Name</label><input id="cam-name" placeholder="e.g. Noida Expressway Sector 94 Gantry" required /></div>
           <div><label>City / Region</label><input id="cam-city" value="Noida" required /></div>
-          <div><label>RTSP Endpoint URI</label><input id="cam-rtsp" value="rtsp://awaiting-authorized-gateway/cam01" required /></div>
+          <div><label>RTSP / HLS Stream URI</label><input id="cam-rtsp" value="rtsp://awaiting-authorized-gateway/cam01" required /></div>
           <div><label>Legal Authorization Reference</label><input id="cam-ref" placeholder="e.g. UP-ICCC-2026-099" required /></div>
           <button class="btn btn-primary" type="submit">Register Camera Node</button>
         </form>
       </div>
     `;
+    initAttachedHlsPlayers(regionalCams, streamMap);
+    startCctvWallLoop();
     return;
   }
 
@@ -1181,6 +1302,168 @@ async function renderAdmin() {
 }
 
 function togglePrivacyMask() { state.showPrivacyMask = !state.showPrivacyMask; render(); }
+
+function setCamFilter(val) {
+  state.camFilter = val;
+  render();
+  const inp = document.getElementById("cam-search-inp");
+  if (inp) { inp.focus(); inp.setSelectionRange(val.length, val.length); }
+}
+
+function getAttachedStreams() {
+  try { return JSON.parse(localStorage.getItem("mis_attached_cctv_streams") || "{}"); } catch { return {}; }
+}
+
+function saveAttachedStreams(map) {
+  localStorage.setItem("mis_attached_cctv_streams", JSON.stringify(map));
+}
+
+function promptAttachStream(camId, camName) {
+  const existing = getAttachedStreams()[camId] || "";
+  const url = window.prompt(`Attach Authorized Live Stream URL for ${camName} (supports HLS .m3u8, MJPEG, MP4/WebM, or HTTPS embed URL):`, existing);
+  if (url === null) return;
+  const trimmed = url.trim();
+  const map = getAttachedStreams();
+  if (!trimmed) delete map[camId];
+  else map[camId] = trimmed;
+  saveAttachedStreams(map);
+  render();
+}
+
+function detachCameraStream(camId) {
+  const map = getAttachedStreams();
+  delete map[camId];
+  saveAttachedStreams(map);
+  render();
+}
+
+function renderLiveStreamSlot(camId, url) {
+  const safeId = escapeHtml(camId);
+  const safeUrl = escapeHtml(url);
+  if (url === "__LOCAL_WEBCAM__") {
+    return `<video id="cctv-vid-${safeId}" autoplay playsinline muted style="width:100%;height:195px;object-fit:cover;display:block;background:#000;"></video>`;
+  }
+  const low = url.toLowerCase();
+  if (low.includes(".m3u8") || low.includes(".mp4") || low.includes(".webm")) {
+    return `<video id="cctv-vid-${safeId}" autoplay playsinline muted controls style="width:100%;height:195px;object-fit:cover;display:block;background:#000;"></video>`;
+  }
+  if (low.includes("mjpg") || low.includes("mjpeg") || low.endsWith(".jpg") || low.endsWith(".png")) {
+    return `<img src="${safeUrl}" alt="Live street stream" style="width:100%;height:195px;object-fit:cover;display:block;" />`;
+  }
+  return `<iframe src="${safeUrl}" style="width:100%;height:195px;border:0;display:block;" allow="autoplay; fullscreen"></iframe>`;
+}
+
+function initAttachedHlsPlayers(cameras, streamMap) {
+  state.cctvHlsInstances = [];
+  cameras.forEach((c) => {
+    const url = streamMap[c.id];
+    if (!url || url === "__LOCAL_WEBCAM__") return;
+    const vid = document.getElementById(`cctv-vid-${c.id}`);
+    if (!vid) return;
+    if (url.toLowerCase().includes(".m3u8")) {
+      if (window.Hls && window.Hls.isSupported()) {
+        const hls = new window.Hls({ enableWorker: true });
+        hls.loadSource(url);
+        hls.attachMedia(vid);
+        state.cctvHlsInstances.push(hls);
+      } else if (vid.canPlayType("application/vnd.apple.mpegurl")) {
+        vid.src = url;
+      }
+    } else {
+      vid.src = url;
+    }
+  });
+}
+
+async function attachLocalWebcamToCam(camId) {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    window.alert("Browser webcam API is not available in this context.");
+    return;
+  }
+  try {
+    stopCctvWallLoop();
+    const map = getAttachedStreams();
+    map[camId] = "__LOCAL_WEBCAM__";
+    saveAttachedStreams(map);
+    state.focusCamId = camId;
+    render();
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 360 }, audio: false });
+    state.cctvWebcamStream = stream;
+    state.cctvWebcamCamId = camId;
+    const vid = document.getElementById(`cctv-vid-${camId}`);
+    if (vid) vid.srcObject = stream;
+  } catch (err) {
+    const map = getAttachedStreams();
+    delete map[camId];
+    saveAttachedStreams(map);
+    window.alert("Could not start local webcam: " + (err && err.message ? err.message : "permission denied"));
+    render();
+  }
+}
+
+function startCctvWallLoop() {
+  const canvases = Array.from(document.querySelectorAll(".cctv-sim-canvas"));
+  if (!canvases.length) return;
+  const startMs = performance.now();
+  function drawFrame(now) {
+    const t = (now - startMs) / 1000;
+    const clockStr = new Date().toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour12: false }) + " IST";
+    canvases.forEach((cv, idx) => {
+      const ctx = cv.getContext("2d");
+      if (!ctx) return;
+      const w = cv.width, h = cv.height;
+      const limit = Number(cv.getAttribute("data-cam-limit") || 60);
+      ctx.fillStyle = "#060e1f";
+      ctx.fillRect(0, 0, w, h);
+      // Perspective road trapezoid
+      ctx.fillStyle = "#111e35";
+      ctx.beginPath();
+      ctx.moveTo(w * 0.34, 34);
+      ctx.lineTo(w * 0.66, 34);
+      ctx.lineTo(w * 0.96, h);
+      ctx.lineTo(w * 0.04, h);
+      ctx.closePath();
+      ctx.fill();
+      // Lane dividers
+      ctx.strokeStyle = "rgba(148,163,184,0.45)";
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([8, 8]);
+      ctx.lineDashOffset = -(t * 28) % 16;
+      [0.45, 0.55].forEach((rx) => {
+        ctx.beginPath();
+        ctx.moveTo(w * rx, 34);
+        ctx.lineTo(w * (rx + (rx - 0.5) * 2.8), h);
+        ctx.stroke();
+      });
+      ctx.setLineDash([]);
+      // Animated vehicles with AI tracking boxes
+      for (let v = 0; v < 3; v++) {
+        const phase = (t * (0.22 + v * 0.07) + idx * 0.31 + v * 0.37) % 1;
+        const y = 44 + phase * (h - 62);
+        const laneOff = v === 0 ? -0.14 : (v === 1 ? 0.02 : 0.16);
+        const spread = 0.25 + phase * 0.75;
+        const x = w * 0.5 + laneOff * w * spread;
+        const bw = 16 + phase * 26;
+        const bh = 10 + phase * 16;
+        const spd = Math.round(limit * (0.68 + ((idx + v) % 3) * 0.14));
+        ctx.fillStyle = v === 2 ? "rgba(245,158,11,0.35)" : "rgba(56,189,248,0.3)";
+        ctx.fillRect(x - bw / 2, y - bh / 2, bw, bh);
+        ctx.strokeStyle = v === 2 ? "#f59e0b" : "#38bdf8";
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(x - bw / 2 - 2, y - bh / 2 - 2, bw + 4, bh + 4);
+        ctx.fillStyle = "#e2e8f0";
+        ctx.font = "9px monospace";
+        ctx.fillText(`VEH-${v + 1} ${spd}km/h`, x - bw / 2 - 2, y - bh / 2 - 5);
+      }
+      // Subtle scanline & live telemetry timestamp
+      ctx.fillStyle = "rgba(56,189,248,0.75)";
+      ctx.font = "10px monospace";
+      ctx.fillText(`TELEMETRY HUD | ${clockStr} | 24 FPS SIM`, 10, h - 26);
+    });
+    state.cctvRaf = requestAnimationFrame(drawFrame);
+  }
+  state.cctvRaf = requestAnimationFrame(drawFrame);
+}
 
 async function registerCameraNode(ev) {
   ev.preventDefault();
