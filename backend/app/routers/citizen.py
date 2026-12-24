@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query
 
 from ..auth import get_current_user, get_optional_user
 from ..db import append_audit, get_connection, utc_now
-from ..schemas import CitizenReportRequest, CitizenSettingsUpdateRequest
+from ..schemas import CitizenReportRequest, CitizenSettingsUpdateRequest, FineCitizenRespondRequest
 from ..security import compute_sha256, sanitize_incident_for_public
 
 router = APIRouter(prefix="/api/citizen", tags=["citizen"])
@@ -212,6 +212,63 @@ def update_settings(body: CitizenSettingsUpdateRequest, user: Dict = Depends(get
         )
         conn.commit()
         return {"updated": True}
+    finally:
+        conn.close()
+
+
+@router.get("/notices")
+def citizen_notices(city: Optional[str] = Query(default=None)):
+    """Returns direct deliveries to people: help dispatched, alerts, e-Challan fines, and e-FIR case notices."""
+    conn = get_connection()
+    try:
+        if city:
+            notifs = [dict(r) for r in conn.execute("SELECT id, incident_id, notif_type, title, message, city, recipient_label, delivery_channel, reference_id, status, created_at FROM citizen_notifications WHERE lower(city) = lower(?) ORDER BY created_at DESC LIMIT 50", (city,)).fetchall()]
+            fines = [dict(r) for r in conn.execute("SELECT id, incident_id, challan_number, offense_section, offense_label, amount_inr, recipient_label, city, delivery_channel, status, citizen_note, evidence_sha256, created_at, updated_at FROM enforcement_fines WHERE lower(city) = lower(?) ORDER BY created_at DESC LIMIT 50", (city,)).fetchall()]
+            cases = [dict(r) for r in conn.execute("SELECT id, incident_id, case_number, legal_sections, case_title, police_station, investigating_officer, recipient_label, city, bsa_sec63_hash, status, acknowledged_at, created_at, updated_at FROM legal_cases WHERE lower(city) = lower(?) ORDER BY created_at DESC LIMIT 50", (city,)).fetchall()]
+        else:
+            notifs = [dict(r) for r in conn.execute("SELECT id, incident_id, notif_type, title, message, city, recipient_label, delivery_channel, reference_id, status, created_at FROM citizen_notifications ORDER BY created_at DESC LIMIT 50").fetchall()]
+            fines = [dict(r) for r in conn.execute("SELECT id, incident_id, challan_number, offense_section, offense_label, amount_inr, recipient_label, city, delivery_channel, status, citizen_note, evidence_sha256, created_at, updated_at FROM enforcement_fines ORDER BY created_at DESC LIMIT 50").fetchall()]
+            cases = [dict(r) for r in conn.execute("SELECT id, incident_id, case_number, legal_sections, case_title, police_station, investigating_officer, recipient_label, city, bsa_sec63_hash, status, acknowledged_at, created_at, updated_at FROM legal_cases ORDER BY created_at DESC LIMIT 50").fetchall()]
+        return {"notifications": notifs, "fines": fines, "cases": cases}
+    finally:
+        conn.close()
+
+
+@router.post("/fines/{fine_id}/respond")
+def respond_to_fine(fine_id: str, body: FineCitizenRespondRequest, user: Optional[Dict] = Depends(get_optional_user)):
+    conn = get_connection()
+    try:
+        row = conn.execute("SELECT * FROM enforcement_fines WHERE id = ?", (fine_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Fine / e-Challan not found")
+        now = utc_now()
+        new_status = "paid" if body.action == "pay" else "contested"
+        conn.execute(
+            "UPDATE enforcement_fines SET status = ?, citizen_note = ?, updated_at = ? WHERE id = ?",
+            (new_status, body.note, now, fine_id),
+        )
+        append_audit(conn, user["sub"] if user else "citizen_portal", user["role"] if user else "citizen", f"fine_{new_status}", "fine", fine_id, {"challan_number": row["challan_number"], "note": body.note})
+        conn.commit()
+        return {"id": fine_id, "challan_number": row["challan_number"], "status": new_status, "updated_at": now}
+    finally:
+        conn.close()
+
+
+@router.post("/cases/{case_id}/acknowledge")
+def acknowledge_case(case_id: str, user: Optional[Dict] = Depends(get_optional_user)):
+    conn = get_connection()
+    try:
+        row = conn.execute("SELECT * FROM legal_cases WHERE id = ?", (case_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Case / e-FIR not found")
+        now = utc_now()
+        conn.execute(
+            "UPDATE legal_cases SET status = 'under_investigation', acknowledged_at = ?, updated_at = ? WHERE id = ?",
+            (now, now, case_id),
+        )
+        append_audit(conn, user["sub"] if user else "citizen_portal", user["role"] if user else "citizen", "case_acknowledged", "legal_case", case_id, {"case_number": row["case_number"]})
+        conn.commit()
+        return {"id": case_id, "case_number": row["case_number"], "status": "under_investigation", "acknowledged_at": now}
     finally:
         conn.close()
 

@@ -18,9 +18,11 @@ const state = {
   mapLayers: { cameras: true, greyspots: true, bays: true, benchmarks: true, corridors: true, incidents: true, sensors: true, shelters: true },
   mapInstance: null,
 };
+window.state = state;
 
 const CITIZEN_TABS = [
   { id: "home", label: "Safety Feed", icon: "SF" },
+  { id: "notices", label: "My Notices & Cases", icon: "NC" },
   { id: "map", label: "Safe Map", icon: "MP" },
   { id: "sos", label: "SOS & Report", icon: "SO" },
   { id: "alerts", label: "Alerts & Guides", icon: "GD" },
@@ -29,6 +31,7 @@ const CITIZEN_TABS = [
 
 const ADMIN_TABS = [
   { id: "overview", label: "Command Room", icon: "CR" },
+  { id: "crime-ops", label: "Crime & Action Hub", icon: "CA" },
   { id: "map", label: "God's Eye Map", icon: "GM" },
   { id: "cameras", label: "CCTV Video Wall", icon: "CV" },
   { id: "incidents", label: "Verification Desk", icon: "VD" },
@@ -263,6 +266,7 @@ function stopCctvWallLoop() {
 
 function destroyMap() {
   stopCctvWallLoop();
+  if (window.CrimeHub) window.CrimeHub.stopCrimeLoop();
   if (window.RLModules) window.RLModules.destroyCharts();
   if (state.mapInstance) {
     state.mapInstance.remove();
@@ -646,6 +650,11 @@ async function renderCitizen() {
     return;
   }
 
+  if (state.tab === "notices") {
+    if (window.CrimeHub) await window.CrimeHub.renderCitizenNotices(main);
+    return;
+  }
+
   if (state.tab === "alerts") {
     let guides = [
       { title: "Fire / Smoke Evacuation", steps: ["Stay low beneath smoke where air is clearer.", "Use stairwells, never lifts or escalators.", "Dial 101 or 112 once safely outside."] },
@@ -944,9 +953,10 @@ async function renderAdmin() {
             <h1 class="page-title" style="margin:4px 0 6px;">National Situational Awareness Command Room</h1>
             <p class="page-sub" style="margin:0 0 12px;">Duty Officer: ${escapeHtml((state.user && state.user.full_name) || "Duty Commander (Preview)")} (${escapeHtml((state.user && state.user.role) || "national_commander")}) | Jurisdiction: ${escapeHtml((state.user && state.user.jurisdiction) || "All India")}</p>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="btn btn-danger btn-sm" onclick="switchTab('crime-ops')">Crime &amp; Action Hub (Help / Fines / e-FIR)</button>
               <button class="btn btn-primary btn-sm" onclick="switchTab('map')">Open God's Eye Map</button>
+              <button class="btn btn-sm" onclick="switchTab('cameras')">Street CCTV Wall</button>
               <button class="btn btn-sm" onclick="switchTab('crash-studio')">Crash Report Studio</button>
-              <button class="btn btn-sm" onclick="switchTab('sensors')">X-Ray &amp; Thermal Lab</button>
               ${state.token ? `<button class="btn btn-sm" onclick="adminLogout()">Sign Out</button>` : ""}
             </div>
           </div>
@@ -991,6 +1001,11 @@ async function renderAdmin() {
       </div>
     `;
     initLeaflet("overview-map", [22.5937, 78.9629], buildAdminMarkers(mapData));
+    return;
+  }
+
+  if (state.tab === "crime-ops") {
+    if (window.CrimeHub) await window.CrimeHub.renderAdminCrimeHub(main);
     return;
   }
 

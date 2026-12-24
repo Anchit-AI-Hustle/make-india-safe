@@ -13,8 +13,10 @@ from ..schemas import (
     AdvisoryCreateRequest,
     CameraCreateRequest,
     DispatchRequest,
+    FineIssueRequest,
     IncidentCreateRequest,
     IncidentVerifyRequest,
+    LegalCaseCreateRequest,
     PublicToggleRequest,
     SensorIngestRequest,
     TaxonomyUpdateRequest,
@@ -287,6 +289,23 @@ def create_dispatch(body: DispatchRequest, user: Dict = Depends(admin_operator))
             (did, body.incident_id, body.unit_type, body.unit_callsign, user["sub"], body.notes, now),
         )
         conn.execute("UPDATE incidents SET status = 'dispatched', updated_at = ? WHERE id = ?", (now, body.incident_id))
+        nid = f"ntf_{uuid.uuid4().hex[:10]}"
+        conn.execute(
+            """
+            INSERT INTO citizen_notifications
+                (id, incident_id, notif_type, title, message, city, recipient_label, delivery_channel, reference_id, status, created_at)
+            VALUES (?, ?, 'help_dispatched', ?, ?, ?, 'Affected Citizens & Reporter', 'sms_push_portal', ?, 'delivered', ?)
+            """,
+            (
+                nid,
+                body.incident_id,
+                f"Help Dispatched: {body.unit_callsign} ({body.unit_type})",
+                f"Verified emergency response unit {body.unit_callsign} is en route to {inc['title']} in {inc['city']}.",
+                inc["city"],
+                did,
+                now,
+            ),
+        )
         append_audit(
             conn,
             user["sub"],
@@ -294,10 +313,10 @@ def create_dispatch(body: DispatchRequest, user: Dict = Depends(admin_operator))
             "dispatch_unit",
             "dispatch",
             did,
-            {"incident_id": body.incident_id, "unit_type": body.unit_type, "callsign": body.unit_callsign},
+            {"incident_id": body.incident_id, "unit_type": body.unit_type, "callsign": body.unit_callsign, "notification_id": nid},
         )
         conn.commit()
-        return {"id": did, "incident_id": body.incident_id, "status": "dispatched", "unit_callsign": body.unit_callsign}
+        return {"id": did, "incident_id": body.incident_id, "status": "dispatched", "unit_callsign": body.unit_callsign, "notification_id": nid}
     finally:
         conn.close()
 
@@ -363,9 +382,18 @@ def publish_advisory(body: AdvisoryCreateRequest, user: Dict = Depends(admin_ope
             """,
             (aid, body.title, body.body, body.advisory_type, body.severity, body.city, body.lat, body.lon, body.radius_km, user["sub"], now),
         )
-        append_audit(conn, user["sub"], user["role"], "publish_advisory", "advisory", aid, {"city": body.city, "severity": body.severity})
+        nid = f"ntf_{uuid.uuid4().hex[:10]}"
+        conn.execute(
+            """
+            INSERT INTO citizen_notifications
+                (id, incident_id, notif_type, title, message, city, recipient_label, delivery_channel, reference_id, status, created_at)
+            VALUES (?, NULL, 'public_alert', ?, ?, ?, ?, 'cell_broadcast_and_portal', ?, 'delivered', ?)
+            """,
+            (nid, body.title, body.body, body.city, f"Citizens in {body.city} ({body.radius_km} km)", aid, now),
+        )
+        append_audit(conn, user["sub"], user["role"], "publish_advisory", "advisory", aid, {"city": body.city, "severity": body.severity, "notification_id": nid})
         conn.commit()
-        return {"id": aid, "published": True, "created_at": now}
+        return {"id": aid, "published": True, "notification_id": nid, "created_at": now}
     finally:
         conn.close()
 
@@ -525,6 +553,156 @@ def list_evidence(user: Dict = Depends(admin_reader)):
     try:
         rows = [dict(r) for r in conn.execute("SELECT * FROM evidence_vault ORDER BY created_at DESC").fetchall()]
         return {"evidence": rows}
+    finally:
+        conn.close()
+
+
+@router.get("/fines")
+def list_fines(user: Dict = Depends(admin_reader)):
+    conn = get_connection()
+    try:
+        rows = [dict(r) for r in conn.execute("SELECT * FROM enforcement_fines ORDER BY created_at DESC").fetchall()]
+        return {"fines": rows}
+    finally:
+        conn.close()
+
+
+@router.post("/fines", status_code=201)
+def issue_fine(body: FineIssueRequest, user: Dict = Depends(admin_operator)):
+    """Issues an official e-Challan fine directly to the citizen after mandatory human verification."""
+    conn = get_connection()
+    try:
+        inc = conn.execute("SELECT * FROM incidents WHERE id = ?", (body.incident_id,)).fetchone()
+        if not inc:
+            raise HTTPException(status_code=404, detail="Incident not found")
+        if inc["verification_status"] != "verified":
+            append_audit(conn, user["sub"], user["role"], "fine_blocked_unverified", "incident", body.incident_id, {"verification_status": inc["verification_status"]})
+            conn.commit()
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Human verification is mandatory before issuing an e-Challan fine")
+        fid = f"fin_{uuid.uuid4().hex[:10]}"
+        challan_no = f"ECH-2026-{uuid.uuid4().hex[:6].upper()}"
+        now = utc_now()
+        digest = compute_sha256({
+            "incident_id": body.incident_id,
+            "challan_number": challan_no,
+            "offense_section": body.offense_section,
+            "amount_inr": body.amount_inr,
+            "incident_hash": inc["evidence_sha256"],
+            "issued_at": now,
+        })
+        conn.execute(
+            """
+            INSERT INTO enforcement_fines
+                (id, incident_id, challan_number, offense_section, offense_label, amount_inr, recipient_label, recipient_phone, city, delivery_channel, status, evidence_sha256, issued_by, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'issued', ?, ?, ?, ?)
+            """,
+            (fid, body.incident_id, challan_no, body.offense_section, body.offense_label, body.amount_inr, body.recipient_label, body.recipient_phone, inc["city"], body.delivery_channel, digest, user["sub"], now, now),
+        )
+        nid = f"ntf_{uuid.uuid4().hex[:10]}"
+        conn.execute(
+            """
+            INSERT INTO citizen_notifications
+                (id, incident_id, notif_type, title, message, city, recipient_label, delivery_channel, reference_id, status, created_at)
+            VALUES (?, ?, 'fine_challan', ?, ?, ?, ?, ?, ?, 'delivered', ?)
+            """,
+            (
+                nid,
+                body.incident_id,
+                f"e-Challan {challan_no}: INR {body.amount_inr} ({body.offense_section})",
+                f"Official fine notice issued for {body.offense_label} in {inc['city']}. Pay or contest directly in the Citizen Portal.",
+                inc["city"],
+                body.recipient_label,
+                body.delivery_channel,
+                fid,
+                now,
+            ),
+        )
+        append_audit(conn, user["sub"], user["role"], "issue_fine", "fine", fid, {"challan_number": challan_no, "amount_inr": body.amount_inr, "incident_id": body.incident_id})
+        conn.commit()
+        return {"id": fid, "challan_number": challan_no, "incident_id": body.incident_id, "amount_inr": body.amount_inr, "status": "issued", "evidence_sha256": digest, "notification_id": nid}
+    finally:
+        conn.close()
+
+
+@router.get("/cases")
+def list_cases(user: Dict = Depends(admin_reader)):
+    conn = get_connection()
+    try:
+        rows = [dict(r) for r in conn.execute("SELECT * FROM legal_cases ORDER BY created_at DESC").fetchall()]
+        return {"cases": rows}
+    finally:
+        conn.close()
+
+
+@router.post("/cases", status_code=201)
+def file_legal_case(body: LegalCaseCreateRequest, user: Dict = Depends(admin_operator)):
+    """Files an official e-FIR / legal case with BSA 2023 Sec. 63 hash and delivers notice directly to people."""
+    conn = get_connection()
+    try:
+        inc = conn.execute("SELECT * FROM incidents WHERE id = ?", (body.incident_id,)).fetchone()
+        if not inc:
+            raise HTTPException(status_code=404, detail="Incident not found")
+        if inc["verification_status"] != "verified":
+            append_audit(conn, user["sub"], user["role"], "case_blocked_unverified", "incident", body.incident_id, {"verification_status": inc["verification_status"]})
+            conn.commit()
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Human verification is mandatory before filing an official case / e-FIR")
+        cid = f"cas_{uuid.uuid4().hex[:10]}"
+        case_no = f"EFIR-2026-{uuid.uuid4().hex[:6].upper()}"
+        now = utc_now()
+        bsa_hash = compute_sha256({
+            "incident_id": body.incident_id,
+            "case_number": case_no,
+            "legal_sections": body.legal_sections,
+            "police_station": body.police_station,
+            "incident_evidence_sha256": inc["evidence_sha256"],
+            "filed_at": now,
+        })
+        conn.execute(
+            """
+            INSERT INTO legal_cases
+                (id, incident_id, case_number, legal_sections, case_title, police_station, investigating_officer, recipient_label, recipient_phone, city, bsa_sec63_hash, status, filed_by, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'served_to_citizen', ?, ?, ?)
+            """,
+            (cid, body.incident_id, case_no, body.legal_sections, body.case_title, body.police_station, body.investigating_officer, body.recipient_label, body.recipient_phone, inc["city"], bsa_hash, user["sub"], now, now),
+        )
+        conn.execute(
+            """
+            INSERT INTO evidence_vault (id, incident_id, artifact_type, sha256_hash, retention_days, custody_state, created_by, created_at)
+            VALUES (?, ?, 'bsa_sec63_case_packet', ?, 3650, 'sealed', ?, ?)
+            """,
+            (f"ev_{uuid.uuid4().hex[:10]}", body.incident_id, bsa_hash, user["sub"], now),
+        )
+        nid = f"ntf_{uuid.uuid4().hex[:10]}"
+        conn.execute(
+            """
+            INSERT INTO citizen_notifications
+                (id, incident_id, notif_type, title, message, city, recipient_label, delivery_channel, reference_id, status, created_at)
+            VALUES (?, ?, 'case_efir', ?, ?, ?, ?, 'sms_email_and_citizen_portal', ?, 'delivered', ?)
+            """,
+            (
+                nid,
+                body.incident_id,
+                f"Official Case {case_no} Filed ({body.legal_sections})",
+                f"Case '{body.case_title}' registered at {body.police_station} (IO: {body.investigating_officer}). BSA 2023 Sec. 63 evidence sealed and served.",
+                inc["city"],
+                body.recipient_label,
+                cid,
+                now,
+            ),
+        )
+        append_audit(conn, user["sub"], user["role"], "file_legal_case", "legal_case", cid, {"case_number": case_no, "legal_sections": body.legal_sections, "bsa_sec63_hash": bsa_hash})
+        conn.commit()
+        return {"id": cid, "case_number": case_no, "incident_id": body.incident_id, "status": "served_to_citizen", "bsa_sec63_hash": bsa_hash, "notification_id": nid}
+    finally:
+        conn.close()
+
+
+@router.get("/notifications")
+def list_citizen_notifications(limit: int = Query(default=50, ge=1, le=200), user: Dict = Depends(admin_reader)):
+    conn = get_connection()
+    try:
+        rows = [dict(r) for r in conn.execute("SELECT * FROM citizen_notifications ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()]
+        return {"notifications": rows}
     finally:
         conn.close()
 

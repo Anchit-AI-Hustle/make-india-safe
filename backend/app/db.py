@@ -232,6 +232,62 @@ CREATE TABLE IF NOT EXISTS audit_logs (
 );
 
 CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at DESC);
+
+CREATE TABLE IF NOT EXISTS enforcement_fines (
+    id TEXT PRIMARY KEY,
+    incident_id TEXT NOT NULL,
+    challan_number TEXT UNIQUE NOT NULL,
+    offense_section TEXT NOT NULL,
+    offense_label TEXT NOT NULL,
+    amount_inr INTEGER NOT NULL,
+    recipient_label TEXT NOT NULL,
+    recipient_phone TEXT,
+    city TEXT NOT NULL,
+    delivery_channel TEXT NOT NULL DEFAULT 'sms_and_citizen_portal',
+    status TEXT NOT NULL DEFAULT 'issued',
+    citizen_note TEXT,
+    evidence_sha256 TEXT NOT NULL,
+    issued_by TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (incident_id) REFERENCES incidents(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS legal_cases (
+    id TEXT PRIMARY KEY,
+    incident_id TEXT NOT NULL,
+    case_number TEXT UNIQUE NOT NULL,
+    legal_sections TEXT NOT NULL,
+    case_title TEXT NOT NULL,
+    police_station TEXT NOT NULL,
+    investigating_officer TEXT NOT NULL,
+    recipient_label TEXT NOT NULL,
+    recipient_phone TEXT,
+    city TEXT NOT NULL,
+    bsa_sec63_hash TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'filed',
+    acknowledged_at TEXT,
+    filed_by TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (incident_id) REFERENCES incidents(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS citizen_notifications (
+    id TEXT PRIMARY KEY,
+    incident_id TEXT,
+    notif_type TEXT NOT NULL,
+    title TEXT NOT NULL,
+    message TEXT NOT NULL,
+    city TEXT NOT NULL,
+    recipient_label TEXT NOT NULL DEFAULT 'Nearby Citizens',
+    delivery_channel TEXT NOT NULL DEFAULT 'sms_push_portal',
+    reference_id TEXT,
+    status TEXT NOT NULL DEFAULT 'delivered',
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_notif_created ON citizen_notifications(created_at DESC);
 """
 
 

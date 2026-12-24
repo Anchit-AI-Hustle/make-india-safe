@@ -117,3 +117,29 @@ class TaxonomyUpdateRequest(BaseModel):
     label: Optional[str] = None
     observable_cues: Optional[str] = None
     default_severity: Optional[str] = None
+
+
+class FineIssueRequest(BaseModel):
+    incident_id: str
+    offense_section: str = Field(min_length=2, max_length=120)
+    offense_label: str = Field(min_length=3, max_length=180)
+    amount_inr: int = Field(ge=100, le=500000)
+    recipient_label: str = Field(min_length=2, max_length=140)
+    recipient_phone: Optional[str] = None
+    delivery_channel: str = "sms_and_citizen_portal"
+
+
+class LegalCaseCreateRequest(BaseModel):
+    incident_id: str
+    legal_sections: str = Field(min_length=2, max_length=160)
+    case_title: str = Field(min_length=3, max_length=180)
+    police_station: str = Field(min_length=2, max_length=140)
+    investigating_officer: str = Field(default="Duty Investigating Officer", min_length=2, max_length=120)
+    recipient_label: str = Field(min_length=2, max_length=140)
+    recipient_phone: Optional[str] = None
+
+
+class FineCitizenRespondRequest(BaseModel):
+    action: str = Field(pattern="^(pay|contest)$")
+    note: str = ""
+
