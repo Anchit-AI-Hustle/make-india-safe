@@ -290,6 +290,7 @@ function tacticalPillBarHtml(showLayerToggles) {
         <select onchange="setRegion(this.value)" style="width:auto;min-width:220px;padding:6px 10px;">
           ${Object.keys(REGIONS).map((k) => `<option value="${k}" ${state.region === k ? "selected" : ""}>${escapeHtml(REGIONS[k].label)}</option>`).join("")}
         </select>
+        <button type="button" class="btn btn-sm" onclick="fitAllMapMarkers()">Fit All Points</button>
         <span style="font-size:11px;color:var(--muted);">Zoom 2-22 HD</span>
       </div>
     </div>
@@ -299,6 +300,12 @@ function tacticalPillBarHtml(showLayerToggles) {
 function localBannerHtml() {
   if (!isLocalMode()) return "";
   return `<div class="card" style="border-color:var(--warn);background:var(--warn-soft);padding:10px 14px;font-size:12.5px;"><strong>Local Interactive Preview (Backend Offline - Demo Data, Not Live Feeds):</strong> All command screens, maps, camera wall, sensors, and verification workflows work interactively in browser storage until the live FastAPI backend is reachable.</div>`;
+}
+
+function fitAllMapMarkers() {
+  if (!state.mapInstance || !state.mapBoundsPoints || !state.mapBoundsPoints.length) return;
+  const bounds = L.latLngBounds(state.mapBoundsPoints);
+  if (bounds.isValid()) state.mapInstance.fitBounds(bounds.pad(0.18), { maxZoom: 15 });
 }
 
 function initLeaflet(elId, center, markers) {
@@ -313,38 +320,47 @@ function initLeaflet(elId, center, markers) {
     minZoom: 2,
     maxZoom: 22,
     worldCopyJump: true,
-    maxBounds: [[-85, -180], [85, 180]],
-    maxBoundsViscosity: 1.0,
+    zoomSnap: 0.5,
   }).setView(viewCenter, viewZoom);
 
   const esriSat = L.layerGroup([
     L.tileLayer("https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
-      maxNativeZoom: 19,
+      maxNativeZoom: 16,
       maxZoom: 22,
-      noWrap: true,
       attribution: "Tiles &copy; Esri World Imagery",
     }),
     L.tileLayer("https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}", {
-      maxNativeZoom: 19,
+      maxNativeZoom: 15,
       maxZoom: 22,
-      noWrap: true,
     }),
   ]);
 
   const osmStreet = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-    maxNativeZoom: 19,
+    maxNativeZoom: 18,
     maxZoom: 22,
-    noWrap: true,
     attribution: "&copy; OpenStreetMap contributors",
   });
 
+  const cartoDark = L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
+    maxNativeZoom: 18,
+    maxZoom: 22,
+    subdomains: "abcd",
+    attribution: "&copy; OpenStreetMap &copy; CARTO",
+  });
+
   esriSat.addTo(map);
-  L.control.layers({ "Satellite Hybrid (HD)": esriSat, "Street Detail (OSM)": osmStreet }, null, { position: "topright" }).addTo(map);
+  L.control.layers({
+    "Satellite Hybrid (HD 2-22)": esriSat,
+    "Street Detail (OSM 2-22)": osmStreet,
+    "Tactical Dark (Carto 2-22)": cartoDark,
+  }, null, { position: "topright" }).addTo(map);
 
   const colorMap = { camera: "#38bdf8", incident: "#f43f5e", sensor: "#f59e0b", shelter: "#10b981" };
   const filtered = markers.filter((m) => matchesRegion(`${m.city || ""} ${m.title || ""} ${m.sub || ""}`));
+  const pts = [];
   filtered.forEach((m) => {
     const col = colorMap[m.kind] || "#38bdf8";
+    pts.push([m.lat, m.lon]);
     L.circleMarker([m.lat, m.lon], {
       radius: m.kind === "incident" ? 9 : 7,
       color: "#ffffff",
@@ -353,7 +369,14 @@ function initLeaflet(elId, center, markers) {
       fillOpacity: 0.9,
     }).addTo(map).bindPopup(`<strong>${escapeHtml(m.title)}</strong><br/>${escapeHtml(m.sub || "")}`);
   });
-  if (state.portal === "admin" && window.RLModules) window.RLModules.renderMapOverlays(map, state);
+  if (state.portal === "admin" && window.RLModules) {
+    window.RLModules.renderMapOverlays(map, state);
+    if (window.ROADLENS_DATA) {
+      (window.ROADLENS_DATA.cameras || []).forEach((c) => pts.push([c.lat, c.lng]));
+      (window.ROADLENS_DATA.greyspots || []).forEach((g) => pts.push([g.lat, g.lng]));
+    }
+  }
+  state.mapBoundsPoints = pts;
   state.mapInstance = map;
 }
 

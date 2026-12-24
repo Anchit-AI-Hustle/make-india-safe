@@ -149,6 +149,11 @@ body {
   display: flex;
   flex-direction: column;
   gap: 3px;
+  position: sticky;
+  top: 60px;
+  align-self: flex-start;
+  max-height: calc(100vh - 60px);
+  overflow-y: auto;
 }
 .rail-item {
   text-align: left;
