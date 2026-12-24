@@ -5,8 +5,8 @@ const API_BASE = window.MIS_API_BASE || (window.location.hostname.includes("page
   : "");
 
 const state = {
-  portal: "citizen",
-  tab: "home",
+  portal: "admin",
+  tab: "overview",
   region: "all",
   token: localStorage.getItem("mis_token") || "",
   user: JSON.parse(localStorage.getItem("mis_user") || "null"),
@@ -14,37 +14,39 @@ const state = {
   pendingSignup: null,
   apiOnline: null,
   showPrivacyMask: true,
+  mapLayers: { cameras: true, greyspots: true, bays: true, benchmarks: true, corridors: true, incidents: true, sensors: true, shelters: true },
   mapInstance: null,
 };
 
 const CITIZEN_TABS = [
-  { id: "home", label: "Safety Feed" },
-  { id: "map", label: "Safe Map" },
-  { id: "sos", label: "SOS & Report" },
-  { id: "alerts", label: "Alerts & Guides" },
-  { id: "settings", label: "Settings" },
+  { id: "home", label: "Safety Feed", icon: "SF" },
+  { id: "map", label: "Safe Map", icon: "MP" },
+  { id: "sos", label: "SOS & Report", icon: "SO" },
+  { id: "alerts", label: "Alerts & Guides", icon: "GD" },
+  { id: "settings", label: "Sign In & Prefs", icon: "ST" },
 ];
 
 const ADMIN_TABS = [
-  { id: "overview", label: "Overview" },
-  { id: "map", label: "Tactical Map" },
-  { id: "cameras", label: "Camera Wall" },
-  { id: "incidents", label: "Verification Desk" },
-  { id: "public-controls", label: "Public Controls" },
-  { id: "road-safety", label: "Road Safety" },
-  { id: "taxonomy", label: "Taxonomy" },
-  { id: "sensors", label: "X-Ray & Sensors" },
-  { id: "civil-defense", label: "Civil Defense" },
-  { id: "dispatch", label: "Dispatch" },
-  { id: "evidence", label: "Evidence & Audit" },
+  { id: "overview", label: "Command Room", icon: "CR" },
+  { id: "map", label: "God's Eye Map", icon: "GM" },
+  { id: "cameras", label: "CCTV Video Wall", icon: "CV" },
+  { id: "incidents", label: "Verification Desk", icon: "VD" },
+  { id: "crash-studio", label: "Crash Studio", icon: "CS" },
+  { id: "sensors", label: "X-Ray & Thermal", icon: "XR" },
+  { id: "public-controls", label: "Public Controls", icon: "PC" },
+  { id: "dispatch", label: "Responder Fleet", icon: "RF" },
+  { id: "road-safety", label: "Road Safety", icon: "RS" },
+  { id: "taxonomy", label: "Cue Taxonomy", icon: "TX" },
+  { id: "civil-defense", label: "Civil Defense", icon: "CD" },
+  { id: "evidence", label: "BSA Evidence", icon: "EV" },
 ];
 
 const REGIONS = {
-  all: { label: "All India", center: [22.5937, 78.9629], zoom: 5, cities: [] },
+  all: { label: "All India (National)", center: [22.5937, 78.9629], zoom: 5, cities: [] },
   world: { label: "World View (Max Zoom-Out)", center: [20.0, 40.0], zoom: 2, cities: [] },
   ncr: { label: "Delhi-NCR / Noida", center: [28.58, 77.33], zoom: 13, cities: ["noida", "delhi", "gurugram", "ghaziabad", "ncr"] },
-  maharashtra: { label: "Maharashtra (Nagpur / Samruddhi)", center: [20.55, 76.6], zoom: 8, cities: ["nagpur", "mumbai", "pune", "samruddhi", "nashik", "maharashtra"] },
-  punjab: { label: "Punjab (Attari Border)", center: [31.604, 74.573], zoom: 13, cities: ["attari", "amritsar", "punjab"] },
+  maharashtra: { label: "Maharashtra (Samruddhi / Nagpur)", center: [20.55, 76.6], zoom: 8, cities: ["nagpur", "mumbai", "pune", "samruddhi", "nashik", "maharashtra"] },
+  punjab: { label: "Punjab (Attari ICP Border)", center: [31.604, 74.573], zoom: 13, cities: ["attari", "amritsar", "punjab"] },
   karnataka: { label: "Karnataka (Bengaluru)", center: [12.9716, 77.5946], zoom: 13, cities: ["bengaluru", "bangalore", "karnataka"] },
   tamilnadu: { label: "Tamil Nadu (Chennai)", center: [13.0827, 80.2707], zoom: 13, cities: ["chennai", "tamil nadu"] },
 };
@@ -62,12 +64,12 @@ const INDIA_HELPLINES = [
 function defaultDemoState() {
   return {
     advisories: [
-      { id: "adv_01", city: "Noida / Delhi-NCR", title: "NH-24 Fog & Low-Visibility Advisory", body: "Reduce highway speed to 50 km/h between Sector 62 and Ghazipur. Follow traffic marshals and emergency beacons.", severity: "advisory", created_at: "2026-12-24 06:15 IST" },
-      { id: "adv_02", city: "Maharashtra", title: "Samruddhi Mahamarg Fatigue Rest-Stop Reminder", body: "Mandatory 15-minute rest recommended every 2 hours. Emergency trauma ambulances stationed at Km 142 and Km 288.", severity: "normal", created_at: "2026-12-24 05:40 IST" },
+      { id: "adv_01", city: "Noida / Delhi-NCR", title: "NH-24 Dense Fog & Speed Advisory", body: "Maintain 50 km/h max speed between Sector 62 and Ghazipur. Emergency highway patrol active.", severity: "advisory", created_at: "2026-12-24 06:15 IST" },
+      { id: "adv_02", city: "Maharashtra", title: "Samruddhi Mahamarg Fatigue Rest Advisory", body: "Take a 15-minute break every 2 hours. Trauma ambulances positioned at Km 142 and Km 288.", severity: "normal", created_at: "2026-12-24 05:40 IST" },
     ],
     cameras: [
       { id: "cam_ncr_01", name: "DND Flyway Toll Plaza Gantry 04", city: "Noida", lat: 28.5701, lon: 77.3112, legal_auth_ref: "UP-ICCC-2026-041", adapter_status: "awaiting_authorized_credentials", stream_protocol: "RTSP/WebRTC" },
-      { id: "cam_ncr_02", name: "Noida Sector 18 Metro Junction", city: "Noida", lat: 28.5708, lon: 77.3261, legal_auth_ref: "UP-ICCC-2026-042", adapter_status: "awaiting_authorized_credentials", stream_protocol: "RTSP/WebRTC" },
+      { id: "cam_ncr_02", name: "Noida Sector 18 Metro Arterial", city: "Noida", lat: 28.5708, lon: 77.3261, legal_auth_ref: "UP-ICCC-2026-042", adapter_status: "awaiting_authorized_credentials", stream_protocol: "RTSP/WebRTC" },
       { id: "cam_mh_01", name: "Samruddhi Expressway Km 142 Overpass", city: "Nagpur", lat: 21.0842, lon: 78.9921, legal_auth_ref: "NHAI-MH-2026-119", adapter_status: "awaiting_authorized_credentials", stream_protocol: "RTSP/WebRTC" },
       { id: "cam_pb_01", name: "Attari ICP Freight Gate North", city: "Attari", lat: 31.6048, lon: 74.5732, legal_auth_ref: "LPAI-PB-2026-008", adapter_status: "awaiting_authorized_credentials", stream_protocol: "RTSP/DICOS" },
       { id: "cam_ka_01", name: "Silk Board Flyover Arterial Cam 02", city: "Bengaluru", lat: 12.9177, lon: 77.6238, legal_auth_ref: "BTP-BLR-2026-205", adapter_status: "awaiting_authorized_credentials", stream_protocol: "RTSP/WebRTC" },
@@ -76,11 +78,11 @@ function defaultDemoState() {
       { id: "sen_01", name: "Attari ICP Cargo X-Ray Portal (DICOS)", sensor_type: "xray_dicos", city: "Attari", lat: 31.6042, lon: 74.5729, status: "awaiting_authorized_credentials", required_env_vars: ["DICOS_PORTAL_HOST", "DICOS_MTLS_CERT_PATH"] },
       { id: "sen_02", name: "DND Perimeter LWIR Thermal Array", sensor_type: "lwir_thermal", city: "Noida", lat: 28.5695, lon: 77.3095, status: "awaiting_authorized_credentials", required_env_vars: ["LWIR_RTSP_URI", "LWIR_API_TOKEN"] },
       { id: "sen_03", name: "Metro Hub Explosive Trace Detector (ETD)", sensor_type: "etd_trace", city: "Delhi", lat: 28.6328, lon: 77.2197, status: "awaiting_authorized_credentials", required_env_vars: ["ETD_BROKER_URL", "ETD_CLIENT_CERT"] },
-      { id: "sen_04", name: "NDMA SACHET CAP v1.2 Feed Adapter", sensor_type: "ndma_cap", city: "All India", lat: 28.6139, lon: 77.2090, status: "awaiting_authorized_credentials", required_env_vars: ["NDMA_CAP_FEED_URL", "IMD_WHITELIST_IP"] },
+      { id: "sen_04", name: "NDMA SACHET CAP v1.2 Alert Feed", sensor_type: "ndma_cap", city: "All India", lat: 28.6139, lon: 77.2090, status: "awaiting_authorized_credentials", required_env_vars: ["NDMA_CAP_FEED_URL", "IMD_WHITELIST_IP"] },
     ],
     incidents: [
-      { id: "inc_demo_01", title: "Multi-Vehicle Lane Blockage (Synthetic Demo)", city: "Noida", lat: 28.5735, lon: 77.3210, category_code: "ROAD_CRASH", observed_sensor_cue: "Stationary vehicle cluster + hazard flashers on Expressway Lane 2 (synthetic test cue)", ai_triage_score: 0.91, verification_status: "pending_human_verification", public_approved: false, severity: "high", evidence_sha256: "7f4e9b2c1a8d045e3b19a2f604e81d77c9012b45a1e6c22f9a3d018c65e4120b" },
-      { id: "inc_demo_02", title: "Severe Waterlogging Underpass (Verified Demo)", city: "Bengaluru", lat: 12.9212, lon: 77.6215, category_code: "FLOOD_HAZARD", observed_sensor_cue: "Drainage gauge > 45cm + citizen hazard photo verified by duty officer", ai_triage_score: 0.86, verification_status: "verified", public_approved: true, severity: "medium", evidence_sha256: "3c11d8a095f44b2e8e71a9c3f1120987ab54c2e198d4a0128f7e6c5b4a3d2e10" },
+      { id: "inc_demo_01", title: "Multi-Vehicle Lane Blockage (Synthetic Demo)", city: "Noida", lat: 28.5735, lon: 77.3210, category_code: "ROAD_CRASH", observed_sensor_cue: "Stationary vehicle cluster + hazard flashers on Expressway Lane 2", ai_triage_score: 0.91, verification_status: "pending_human_verification", public_approved: false, severity: "high", evidence_sha256: "7f4e9b2c1a8d045e3b19a2f604e81d77c9012b45a1e6c22f9a3d018c65e4120b" },
+      { id: "inc_demo_02", title: "Severe Underpass Waterlogging (Verified Demo)", city: "Bengaluru", lat: 12.9212, lon: 77.6215, category_code: "FLOOD_HAZARD", observed_sensor_cue: "Drainage gauge > 45cm + duty officer visual verification", ai_triage_score: 0.86, verification_status: "verified", public_approved: true, severity: "medium", evidence_sha256: "3c11d8a095f44b2e8e71a9c3f1120987ab54c2e198d4a0128f7e6c5b4a3d2e10" },
     ],
     controls: [
       { layer_key: "public_advisories", label: "Government Public Advisories", description: "Official NDMA/State civic alerts shown in Citizen Feed.", enabled: true, locked_private: false },
@@ -136,12 +138,24 @@ function saveDemoState(d) {
   localStorage.setItem("mis_local_demo_state", JSON.stringify(d));
 }
 
+function updateClock() {
+  const el = document.getElementById("ist-clock");
+  if (!el) return;
+  try {
+    const t = new Date().toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour12: false });
+    el.textContent = `${t} IST`;
+  } catch {
+    el.textContent = new Date().toTimeString().slice(0, 8);
+  }
+}
+setInterval(updateClock, 1000);
+
 function updateConnPill(isLive) {
   state.apiOnline = isLive;
   const pill = document.getElementById("conn-pill");
   if (!pill) return;
   if (isLive) {
-    pill.textContent = "Live API Connected";
+    pill.textContent = "Live FastAPI Connected";
     pill.className = "conn-pill live";
   } else {
     pill.textContent = "Local Interactive Preview (Demo Data)";
@@ -151,7 +165,7 @@ function updateConnPill(isLive) {
 
 async function checkApiHealth() {
   try {
-    const res = await fetch(`${API_BASE}/api/health`, { method: "GET" });
+    const res = await fetch(`${API_BASE}/health`, { method: "GET" });
     updateConnPill(res.ok);
   } catch {
     updateConnPill(false);
@@ -184,15 +198,25 @@ function isLocalMode() {
   return state.apiOnline === false || (state.user && state.user.local_only);
 }
 
+function enterDemoCommandRoom() {
+  state.token = "local_demo_commander";
+  state.user = { id: "demo_cmd", phone: "9999000001", full_name: "Duty Commander (Preview)", role: "national_commander", jurisdiction: "All India", local_only: true };
+  localStorage.setItem("mis_token", state.token);
+  localStorage.setItem("mis_user", JSON.stringify(state.user));
+  render();
+}
+
 function switchPortal(portal) {
   state.portal = portal;
   state.tab = portal === "citizen" ? "home" : "overview";
   document.body.className = portal === "admin" ? "theme-admin" : "theme-citizen";
+  const tag = document.getElementById("portal-tag");
   const sub = document.getElementById("brand-sub");
+  if (tag) tag.textContent = portal === "admin" ? "NATIONAL COMMAND" : "CITIZEN PWA";
   if (sub) {
     sub.textContent = portal === "admin"
-      ? "National Command & Multi-Sensor Operations Console"
-      : "Citizen Public Safety & Civic Alert PWA";
+      ? "Situational Awareness, Tactical HD Mapping & Verified Incident Ops"
+      : "Civic Alerts, Safe-Route Map & One-Tap Emergency SOS";
   }
   document.getElementById("btn-mode-citizen").classList.toggle("active", portal === "citizen");
   document.getElementById("btn-mode-admin").classList.toggle("active", portal === "admin");
@@ -207,7 +231,7 @@ function switchTab(tabId) {
 function renderNav() {
   const tabs = state.portal === "citizen" ? CITIZEN_TABS : ADMIN_TABS;
   document.getElementById("sidebar").innerHTML = tabs
-    .map((t) => `<button class="nav-item ${state.tab === t.id ? "active" : ""}" onclick="switchTab('${t.id}')"><span>${escapeHtml(t.label)}</span></button>`)
+    .map((t) => `<button class="rail-item ${state.tab === t.id ? "active" : ""}" onclick="switchTab('${t.id}')"><code style="font-size:10px;padding:2px 5px;">${t.icon}</code><span>${escapeHtml(t.label)}</span></button>`)
     .join("");
   document.getElementById("mobile-nav").innerHTML = tabs
     .slice(0, 5)
@@ -216,6 +240,7 @@ function renderNav() {
 }
 
 function destroyMap() {
+  if (window.RLModules) window.RLModules.destroyCharts();
   if (state.mapInstance) {
     state.mapInstance.remove();
     state.mapInstance = null;
@@ -235,23 +260,39 @@ function setRegion(regionKey) {
   render();
 }
 
-function regionBarHtml() {
+function toggleMapLayer(key) {
+  state.mapLayers[key] = !state.mapLayers[key];
+  render();
+}
+
+function tacticalPillBarHtml(showLayerToggles) {
   return `
-    <div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:12px 16px;">
-      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-        <strong style="font-size:13px;">Regional Live Feed &amp; Map Scope:</strong>
-        <select onchange="setRegion(this.value)" style="width:auto;min-width:250px;padding:7px 10px;">
+    <div class="pill-bar">
+      <div class="layer-pills">
+        ${showLayerToggles ? `
+          <button class="layer-pill ${state.mapLayers.cameras ? "active" : ""}" onclick="toggleMapLayer('cameras')"><span class="dot" style="background:#38bdf8;"></span>AI Cameras + FoV</button>
+          <button class="layer-pill ${state.mapLayers.greyspots ? "active" : ""}" onclick="toggleMapLayer('greyspots')"><span class="dot" style="background:#f59e0b;"></span>Near-Miss Greyspots</button>
+          <button class="layer-pill ${state.mapLayers.bays ? "active" : ""}" onclick="toggleMapLayer('bays')"><span class="dot" style="background:#f43f5e;"></span>Targeted Screening Bays</button>
+          <button class="layer-pill ${state.mapLayers.benchmarks ? "active" : ""}" onclick="toggleMapLayer('benchmarks')"><span class="dot" style="background:#10b981;"></span>Verified Benchmarks</button>
+          <button class="layer-pill ${state.mapLayers.corridors ? "active" : ""}" onclick="toggleMapLayer('corridors')"><span class="dot" style="background:#60a5fa;"></span>Corridor Routes</button>
+          <button class="layer-pill ${state.mapLayers.incidents ? "active" : ""}" onclick="toggleMapLayer('incidents')"><span class="dot" style="background:#e11d48;"></span>Incidents</button>
+          <button class="layer-pill ${state.mapLayers.sensors ? "active" : ""}" onclick="toggleMapLayer('sensors')"><span class="dot" style="background:#f59e0b;"></span>X-Ray / LWIR Checkpoints</button>
+          <button class="layer-pill ${state.mapLayers.shelters ? "active" : ""}" onclick="toggleMapLayer('shelters')"><span class="dot" style="background:#10b981;"></span>Shelters &amp; Trauma</button>
+        ` : `<strong style="font-size:12.5px;">Regional Live Feed &amp; Map Scope:</strong>`}
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <select onchange="setRegion(this.value)" style="width:auto;min-width:220px;padding:6px 10px;">
           ${Object.keys(REGIONS).map((k) => `<option value="${k}" ${state.region === k ? "selected" : ""}>${escapeHtml(REGIONS[k].label)}</option>`).join("")}
         </select>
+        <span style="font-size:11px;color:var(--muted);">Zoom 2-22 HD</span>
       </div>
-      <span style="font-size:12px;color:var(--muted);">Zoom: World (2) to Ultra-HD Street/Lane Magnification (22)</span>
     </div>
   `;
 }
 
 function localBannerHtml() {
   if (!isLocalMode()) return "";
-  return `<div class="card" style="border-color:var(--warn);background:var(--warn-soft);padding:12px 16px;font-size:13px;"><strong>Local Interactive Mode (Backend Offline - Demo Data, Not Live Feeds):</strong> All workflows, forms, verification queues, and maps work interactively in your browser storage until the live FastAPI backend is connected.</div>`;
+  return `<div class="card" style="border-color:var(--warn);background:var(--warn-soft);padding:10px 14px;font-size:12.5px;"><strong>Local Interactive Preview (Backend Offline - Demo Data, Not Live Feeds):</strong> All command screens, maps, camera wall, sensors, and verification workflows work interactively in browser storage until the live FastAPI backend is reachable.</div>`;
 }
 
 function initLeaflet(elId, center, markers) {
@@ -260,7 +301,7 @@ function initLeaflet(elId, center, markers) {
   destroyMap();
   const r = REGIONS[state.region] || REGIONS.all;
   const viewCenter = state.region && state.region !== "all" ? r.center : (center || r.center);
-  const viewZoom = state.region && state.region !== "all" ? r.zoom : (state.region === "all" ? 5 : 11);
+  const viewZoom = state.region && state.region !== "all" ? r.zoom : 5;
 
   const map = L.map(elId, {
     minZoom: 2,
@@ -294,11 +335,79 @@ function initLeaflet(elId, center, markers) {
   esriSat.addTo(map);
   L.control.layers({ "Satellite Hybrid (HD)": esriSat, "Street Detail (OSM)": osmStreet }, null, { position: "topright" }).addTo(map);
 
+  const colorMap = { camera: "#38bdf8", incident: "#f43f5e", sensor: "#f59e0b", shelter: "#10b981" };
   const filtered = markers.filter((m) => matchesRegion(`${m.city || ""} ${m.title || ""} ${m.sub || ""}`));
   filtered.forEach((m) => {
-    L.marker([m.lat, m.lon]).addTo(map).bindPopup(`<strong>${escapeHtml(m.title)}</strong><br/>${escapeHtml(m.sub || "")}`);
+    const col = colorMap[m.kind] || "#38bdf8";
+    L.circleMarker([m.lat, m.lon], {
+      radius: m.kind === "incident" ? 9 : 7,
+      color: "#ffffff",
+      weight: 2,
+      fillColor: col,
+      fillOpacity: 0.9,
+    }).addTo(map).bindPopup(`<strong>${escapeHtml(m.title)}</strong><br/>${escapeHtml(m.sub || "")}`);
   });
+  if (state.portal === "admin" && window.RLModules) window.RLModules.renderMapOverlays(map, state);
   state.mapInstance = map;
+}
+
+function telemetrySvgChart(kpis) {
+  const total = Math.max(1, kpis.active_incidents + kpis.dispatched_units + kpis.pending_human_verification);
+  const vPct = Math.round(((kpis.active_incidents - kpis.pending_human_verification) / total) * 100);
+  return `
+    <div style="display:flex;align-items:center;gap:16px;padding:6px 0;">
+      <svg width="88" height="88" viewBox="0 0 36 36">
+        <circle cx="18" cy="18" r="15.5" fill="none" stroke="#1e3252" stroke-width="3.5"></circle>
+        <circle cx="18" cy="18" r="15.5" fill="none" stroke="#10b981" stroke-width="3.5" stroke-dasharray="${Math.max(12, vPct)} 100" stroke-linecap="round" transform="rotate(-90 18 18)"></circle>
+        <text x="18" y="20" text-anchor="middle" fill="#f1f5f9" font-size="7.5" font-weight="800">${vPct}%</text>
+      </svg>
+      <div style="font-size:12px;line-height:1.6;">
+        <div><strong style="color:#10b981;">Human-Verified Gate:</strong> Active</div>
+        <div><strong style="color:#38bdf8;">Camera Nodes:</strong> ${kpis.cameras_registered} registered</div>
+        <div><strong style="color:#f59e0b;">Multi-Sensor Checkpoints:</strong> ${kpis.sensors_registered} adapters</div>
+      </div>
+    </div>
+  `;
+}
+
+function xrayVisualizerSvg() {
+  return `
+    <svg width="100%" height="120" viewBox="0 0 420 120" style="display:block;">
+      <rect width="420" height="120" rx="8" fill="#030a17"></rect>
+      <g stroke="#16325b" stroke-width="1">
+        <line x1="0" y1="30" x2="420" y2="30"></line><line x1="0" y1="60" x2="420" y2="60"></line><line x1="0" y1="90" x2="420" y2="90"></line>
+        <line x1="70" y1="0" x2="70" y2="120"></line><line x1="140" y1="0" x2="140" y2="120"></line><line x1="210" y1="0" x2="210" y2="120"></line><line x1="280" y1="0" x2="280" y2="120"></line><line x1="350" y1="0" x2="350" y2="120"></line>
+      </g>
+      <rect x="48" y="28" width="210" height="62" rx="6" fill="rgba(56,189,248,0.16)" stroke="#38bdf8" stroke-width="1.5"></rect>
+      <rect x="258" y="42" width="58" height="48" rx="5" fill="rgba(14,165,233,0.22)" stroke="#38bdf8" stroke-width="1.5"></rect>
+      <circle cx="88" cy="96" r="12" fill="none" stroke="#94a3b8" stroke-width="2"></circle>
+      <circle cx="222" cy="96" r="12" fill="none" stroke="#94a3b8" stroke-width="2"></circle>
+      <circle cx="292" cy="96" r="12" fill="none" stroke="#94a3b8" stroke-width="2"></circle>
+      <rect x="135" y="42" width="56" height="32" rx="3" fill="rgba(245,158,11,0.28)" stroke="#f59e0b" stroke-dasharray="4 3" stroke-width="1.5"></rect>
+      <text x="142" y="61" fill="#fde68a" font-size="9" font-weight="700">DICOS ROI</text>
+      <text x="12" y="16" fill="#7dd3fc" font-size="9.5" font-family="monospace">DICOS DUAL-ENERGY CARGO SCANNER - ADAPTER STANDBY</text>
+    </svg>
+  `;
+}
+
+function thermalVisualizerSvg() {
+  return `
+    <svg width="100%" height="120" viewBox="0 0 420 120" style="display:block;">
+      <defs>
+        <radialGradient id="lwirHot" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stop-color="#fef08a"></stop>
+          <stop offset="45%" stop-color="#f97316"></stop>
+          <stop offset="100%" stop-color="#4c1d95" stop-opacity="0"></stop>
+        </radialGradient>
+      </defs>
+      <rect width="420" height="120" rx="8" fill="#120928"></rect>
+      <ellipse cx="185" cy="64" rx="75" ry="42" fill="url(#lwirHot)"></ellipse>
+      <ellipse cx="310" cy="70" rx="42" ry="26" fill="url(#lwirHot)" opacity="0.7"></ellipse>
+      <rect x="150" y="38" width="70" height="50" fill="none" stroke="#fde047" stroke-dasharray="4 3" stroke-width="1.5"></rect>
+      <text x="12" y="16" fill="#e9d5ff" font-size="9.5" font-family="monospace">LWIR THERMAL SPECTRUM (8-14 um) - AWAITING HARDWARE</text>
+      <text x="154" y="33" fill="#fde047" font-size="9" font-family="monospace">PEAK: DEMO CALIBRATION</text>
+    </svg>
+  `;
 }
 
 async function computeSha256Hex(text) {
@@ -330,39 +439,39 @@ async function renderCitizen() {
     main.innerHTML = `
       <div class="page-header">
         <div>
-          <h1 class="page-title">Public Safety Feed</h1>
-          <p class="page-sub">Showing only government-approved public advisories and India emergency helplines.</p>
+          <h1 class="page-title">Citizen Public Safety Feed</h1>
+          <p class="page-sub">Verified government advisories, emergency helplines, and public hazard alerts.</p>
         </div>
-        <span class="badge ${badgeCls}">Status: ${escapeHtml(feed.banner_status)}</span>
+        <span class="badge ${badgeCls}">Civic Status: ${escapeHtml(feed.banner_status)}</span>
       </div>
       ${localBannerHtml()}
       <div class="sos-banner">
         <div>
-          <div style="font-size:18px;font-weight:900;">Need Urgent Emergency Assistance?</div>
-          <div style="font-size:13px;opacity:0.92;margin-top:4px;">Call National Emergency 112 directly or send a one-tap SOS location signal.</div>
+          <div style="font-size:19px;font-weight:900;">Emergency Assistance (24x7 India)</div>
+          <div style="font-size:13px;opacity:0.92;margin-top:3px;">Dial 112 for immediate police, fire, or ambulance response, or send a one-tap SOS ticket.</div>
         </div>
         <div style="display:flex;gap:10px;flex-wrap:wrap;">
           <a href="tel:112" class="btn" style="background:#fff;color:#991b1b;text-decoration:none;">Dial 112 Now</a>
-          <button class="btn" style="background:rgba(0,0,0,0.28);color:#fff;border-color:rgba(255,255,255,0.4);" onclick="switchTab('sos')">Open SOS &amp; Report</button>
+          <button class="btn" style="background:rgba(0,0,0,0.28);color:#fff;border-color:rgba(255,255,255,0.4);" onclick="switchTab('sos')">One-Tap SOS &amp; Hazard Report</button>
         </div>
       </div>
       <div class="card">
-        <div class="card-title"><span>Emergency Helplines (India - Tap to Dial)</span><span class="badge badge-info">24x7 Official</span></div>
-        <div class="grid-kpi" style="margin-bottom:0;">
-          ${feed.helplines.map((h) => `<a href="tel:${escapeHtml(h.number)}" class="kpi-card" style="text-decoration:none;color:inherit;display:block;"><div class="kpi-val" style="font-size:22px;color:var(--primary);">${escapeHtml(h.number)}</div><div class="kpi-label" style="margin:4px 0 0;">${escapeHtml(h.label)}</div></a>`).join("")}
+        <div class="card-title"><span>Tap-to-Dial Official India Helplines</span><span class="badge badge-info">Offline Ready</span></div>
+        <div class="helpline-grid">
+          ${feed.helplines.map((h) => `<a href="tel:${escapeHtml(h.number)}" class="helpline-tile"><span class="helpline-num">${escapeHtml(h.number)}</span><span style="font-size:12px;font-weight:700;color:var(--muted);">${escapeHtml(h.label)}</span></a>`).join("")}
         </div>
       </div>
       <div class="card">
         <div class="card-title"><span>Official Public Advisories</span><span class="badge badge-ok">${feed.advisories.length} Active</span></div>
         ${feed.advisories.length ? feed.advisories.map((a) => `
-          <div style="padding:12px 0;border-bottom:1px solid var(--border);">
+          <div style="padding:11px 0;border-bottom:1px solid var(--border);">
             <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;">
               <strong>${escapeHtml(a.title)}</strong>
               <span class="badge badge-info">${escapeHtml(a.city)}</span>
             </div>
-            <p style="margin:6px 0 0;color:var(--muted);font-size:13.5px;">${escapeHtml(a.body)}</p>
+            <p style="margin:5px 0 0;color:var(--muted);font-size:13px;">${escapeHtml(a.body)}</p>
           </div>
-        `).join("") : `<p style="color:var(--muted);font-size:13.5px;">No active public advisories currently published.</p>`}
+        `).join("") : `<p style="color:var(--muted);">No active advisories published.</p>`}
       </div>
     `;
     return;
@@ -370,38 +479,25 @@ async function renderCitizen() {
 
   if (state.tab === "map") {
     main.innerHTML = `
-      <div class="page-header">
-        <div>
-          <h1 class="page-title">Live Safe-Route &amp; Hazard Map</h1>
-          <p class="page-sub">Verified public incidents, trauma hospitals, and civil-defense shelters only. Raw CCTV is never exposed.</p>
-        </div>
-      </div>
+      <div class="page-header"><div><h1 class="page-title">Citizen Safe-Route &amp; Shelter Map</h1><p class="page-sub">Verified public hazards, trauma hospitals, and civil-defense shelters only. Raw CCTV is never exposed.</p></div></div>
       ${localBannerHtml()}
-      ${regionBarHtml()}
-      <div class="card"><div id="citizen-map" class="map-box"></div></div>
+      ${tacticalPillBarHtml(false)}
+      <div class="map-frame"><div id="citizen-map" class="map-box tall"></div></div>
     `;
     let markers = [];
     try {
       const data = await apiFetch("/api/citizen/map");
       markers = [
-        ...data.verified_public_incidents.map((i) => ({ lat: i.lat, lon: i.lon, city: i.city, title: i.title, sub: `Verified Public Incident (${i.severity})` })),
-        ...data.public_services.map((s) => ({ lat: s.lat, lon: s.lon, city: s.city, title: s.name, sub: s.asset_type })),
+        ...data.verified_public_incidents.map((i) => ({ lat: i.lat, lon: i.lon, city: i.city, kind: "incident", title: i.title, sub: `Verified Public Incident (${i.severity})` })),
+        ...data.public_services.map((s) => ({ lat: s.lat, lon: s.lon, city: s.city, kind: "shelter", title: s.name, sub: s.asset_type })),
       ];
     } catch {
       updateConnPill(false);
       const demo = getDemoState();
       const showHaz = demo.controls.find((c) => c.layer_key === "verified_road_hazards")?.enabled !== false;
       const showSh = demo.controls.find((c) => c.layer_key === "shelters_hospitals")?.enabled !== false;
-      if (showHaz) {
-        demo.incidents.filter((i) => i.verification_status === "verified" && i.public_approved).forEach((i) => {
-          markers.push({ lat: i.lat, lon: i.lon, city: i.city, title: i.title, sub: `Verified Public Incident (${i.severity})` });
-        });
-      }
-      if (showSh) {
-        demo.civil_assets.forEach((a) => {
-          markers.push({ lat: a.lat, lon: a.lon, city: a.city, title: a.name, sub: `${a.asset_type} (${a.status})` });
-        });
-      }
+      if (showHaz) demo.incidents.filter((i) => i.verification_status === "verified" && i.public_approved).forEach((i) => markers.push({ lat: i.lat, lon: i.lon, city: i.city, kind: "incident", title: i.title, sub: `Verified Public Incident (${i.severity})` }));
+      if (showSh) demo.civil_assets.forEach((a) => markers.push({ lat: a.lat, lon: a.lon, city: a.city, kind: "shelter", title: a.name, sub: `${a.asset_type} (${a.status})` }));
     }
     initLeaflet("citizen-map", [22.5937, 78.9629], markers);
     return;
@@ -409,17 +505,12 @@ async function renderCitizen() {
 
   if (state.tab === "sos") {
     main.innerHTML = `
-      <div class="page-header">
-        <div>
-          <h1 class="page-title">One-Tap SOS &amp; Civic Incident Report</h1>
-          <p class="page-sub">For immediate life-threatening emergencies, dial 112 directly.</p>
-        </div>
-      </div>
+      <div class="page-header"><div><h1 class="page-title">One-Tap SOS &amp; Civic Incident Report</h1><p class="page-sub">Every citizen report is SHA-256 hashed for BSA 2023 Sec. 63 chain of custody.</p></div></div>
       ${localBannerHtml()}
       <div class="grid-2">
         <div class="card">
           <div class="card-title"><span>Emergency SOS Signal</span><span class="badge badge-danger">Priority 1</span></div>
-          <p style="font-size:13.5px;color:var(--muted);margin-top:0;">Sends a timestamped SOS ticket to the Command Centre triage queue with your city and coordinates.</p>
+          <p style="font-size:13px;color:var(--muted);margin-top:0;">Immediately queues an SOS alert in the Command Centre Verification Desk.</p>
           <div style="display:flex;gap:10px;flex-wrap:wrap;">
             <button class="btn btn-danger" onclick="sendCitizenSos()">Send Emergency SOS Signal</button>
             <a href="tel:112" class="btn" style="text-decoration:none;">Dial 112</a>
@@ -427,12 +518,12 @@ async function renderCitizen() {
           <div id="sos-status" style="margin-top:12px;font-size:13px;"></div>
         </div>
         <div class="card">
-          <div class="card-title"><span>Report Road Hazard / Safety Tip</span><span class="badge badge-info">BSA Sec. 63 Hashed</span></div>
+          <div class="card-title"><span>Report Road Hazard / Safety Tip</span><span class="badge badge-info">Hashed Evidence</span></div>
           <form class="form-grid" onsubmit="submitHazardReport(event)">
-            <div><label>Report Type</label><select id="rep-type"><option value="road_hazard">Road Hazard / Crash</option><option value="waterlogging">Waterlogging / Flood</option><option value="public_safety_tip">Public Safety Tip</option></select></div>
+            <div><label>Type</label><select id="rep-type"><option value="road_hazard">Road Hazard / Crash</option><option value="waterlogging">Waterlogging / Flood</option><option value="public_safety_tip">Public Safety Tip</option></select></div>
             <div><label>City</label><input id="rep-city" value="Noida" required /></div>
             <div><label>Description</label><textarea id="rep-desc" rows="3" required placeholder="Describe what you observed"></textarea></div>
-            <button class="btn btn-primary" type="submit">Submit Verified Hash Report</button>
+            <button class="btn btn-primary" type="submit">Submit Report</button>
           </form>
           <div id="rep-status" style="margin-top:10px;font-size:13px;"></div>
         </div>
@@ -451,26 +542,12 @@ async function renderCitizen() {
     try {
       const data = await apiFetch("/api/citizen/alerts");
       if (data.offline_guides && data.offline_guides.length) guides = data.offline_guides;
-    } catch {
-      updateConnPill(false);
-    }
+    } catch { updateConnPill(false); }
     main.innerHTML = `
-      <div class="page-header">
-        <div>
-          <h1 class="page-title">Civil-Defense Alerts &amp; Offline Guides</h1>
-          <p class="page-sub">Cached offline by the PWA service worker for zero-connectivity emergencies.</p>
-        </div>
-      </div>
+      <div class="page-header"><div><h1 class="page-title">Civil-Defense Alerts &amp; Offline Survival Guides</h1><p class="page-sub">Cached by the PWA service worker for low-connectivity emergencies.</p></div></div>
       ${localBannerHtml()}
       <div class="grid-2">
-        ${guides.map((g) => `
-          <div class="card" style="margin-bottom:0;">
-            <div class="card-title"><span>${escapeHtml(g.title)}</span><span class="badge badge-ok">Offline Ready</span></div>
-            <ol style="margin:6px 0 0;padding-left:18px;font-size:13.5px;line-height:1.55;color:var(--muted);">
-              ${g.steps.map((s) => `<li>${escapeHtml(s)}</li>`).join("")}
-            </ol>
-          </div>
-        `).join("")}
+        ${guides.map((g) => `<div class="card" style="margin-bottom:0;"><div class="card-title"><span>${escapeHtml(g.title)}</span><span class="badge badge-ok">Offline Ready</span></div><ol style="margin:6px 0 0;padding-left:18px;font-size:13px;line-height:1.55;color:var(--muted);">${g.steps.map((s) => `<li>${escapeHtml(s)}</li>`).join("")}</ol></div>`).join("")}
       </div>
     `;
     return;
@@ -478,15 +555,10 @@ async function renderCitizen() {
 
   const prefs = JSON.parse(localStorage.getItem("mis_prefs") || '{"language":"en","location_radius_km":10}');
   main.innerHTML = `
-    <div class="page-header">
-      <div>
-        <h1 class="page-title">Profile, Sign In &amp; Settings</h1>
-        <p class="page-sub">Simple 10-digit Indian mobile number + user-set 4-digit PIN. Hard-isolated from family apps.</p>
-      </div>
-    </div>
+    <div class="page-header"><div><h1 class="page-title">Citizen Sign In &amp; Preferences</h1><p class="page-sub">Simple 10-digit Indian mobile number + user-set 4-digit PIN.</p></div></div>
     ${renderPhoneAuthCard("citizen")}
     <div class="card">
-      <div class="card-title"><span>Citizen Alert Preferences</span></div>
+      <div class="card-title"><span>Alert Radius &amp; Language</span></div>
       <form class="form-grid" onsubmit="saveCitizenSettings(event)">
         <div><label>Language</label><select id="set-lang"><option value="en" ${prefs.language === "en" ? "selected" : ""}>English</option><option value="hi" ${prefs.language === "hi" ? "selected" : ""}>Hindi</option></select></div>
         <div><label>Alert Radius (km)</label><input id="set-radius" type="number" value="${escapeHtml(prefs.location_radius_km || 10)}" min="1" max="100" /></div>
@@ -510,14 +582,9 @@ function normalizePhoneInput(raw) {
   return digits;
 }
 
-async function hashLocalPin(phone, pin) {
-  return computeSha256Hex(`mis_pin_v1:${phone}:${pin}`);
-}
-
 function getLocalPinStore() {
   try { return JSON.parse(localStorage.getItem("mis_local_pin_users") || "{}"); } catch { return {}; }
 }
-
 function saveLocalPinStore(store) {
   localStorage.setItem("mis_local_pin_users", JSON.stringify(store));
 }
@@ -528,7 +595,7 @@ function renderPhoneAuthCard(defaultRole) {
       <div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
         <div>
           <strong>Signed in as ${escapeHtml(state.user.full_name || "User")}</strong>
-          <div style="font-size:12.5px;color:var(--muted);margin-top:2px;">Mobile: +91 ${escapeHtml(state.user.phone || state.user.email || "-")} | Role: ${escapeHtml(state.user.role)}${state.user.local_only ? " (Local Interactive Session)" : ""}</div>
+          <div style="font-size:12px;color:var(--muted);">Mobile: +91 ${escapeHtml(state.user.phone || "-")} | Role: ${escapeHtml(state.user.role)}</div>
         </div>
         <button class="btn btn-sm" onclick="adminLogout()">Sign Out</button>
       </div>
@@ -543,30 +610,18 @@ function renderPhoneAuthCard(defaultRole) {
       <div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap;">
         <button type="button" class="btn btn-sm ${!isSignup ? "btn-primary" : ""}" onclick="setAuthMode('login')">Sign In</button>
         <button type="button" class="btn btn-sm ${isSignup ? "btn-primary" : ""}" onclick="setAuthMode('signup')">New User? Set 4-Digit PIN</button>
+        ${defaultRole !== "citizen" ? `<button type="button" class="btn btn-sm" onclick="enterDemoCommandRoom()">1-Click Preview Command Room</button>` : ""}
       </div>
-      ${pending ? `<div style="background:var(--primary-soft);border:1px solid var(--primary);padding:10px 12px;border-radius:10px;font-size:13px;margin-bottom:12px;">No account found for <strong>+91 ${escapeHtml(prePhone)}</strong>. We kept your mobile number and 4-digit PIN ready - just add your name and city below to sign up and sign in immediately.</div>` : ""}
+      ${pending ? `<div style="background:var(--primary-soft);border:1px solid var(--primary);padding:10px 12px;border-radius:8px;font-size:12.5px;margin-bottom:12px;">No account found for <strong>+91 ${escapeHtml(prePhone)}</strong>. We kept your mobile number and 4-digit PIN ready - add your name and city below to sign up and sign in immediately.</div>` : ""}
       <form class="form-grid" onsubmit="phoneAuthSubmit(event, '${escapeHtml(defaultRole)}')">
-        <div>
-          <label>Mobile Number (10 digits)</label>
-          <input id="ph-num" type="tel" inputmode="numeric" maxlength="14" value="${escapeHtml(prePhone)}" placeholder="9876543210" ${pending ? "readonly" : ""} required />
-        </div>
-        <div>
-          <label>4-Digit PIN</label>
-          <input id="ph-pin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" value="${escapeHtml(prePin)}" placeholder="4 digits (e.g. 1234)" ${pending ? "readonly" : ""} required />
-        </div>
-        ${isSignup ? `
-        <div><label>Full Name</label><input id="ph-name" type="text" placeholder="Enter your full name" autofocus required /></div>
-        <div><label>City / Jurisdiction</label><input id="ph-city" type="text" value="Noida" required /></div>` : ""}
-        ${isSignup && !pending ? `
-        <div>
-          <label>Confirm 4-Digit PIN</label>
-          <input id="ph-pin2" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="Re-enter 4-digit PIN" required />
-        </div>` : ""}
+        <div><label>Mobile Number (10 digits)</label><input id="ph-num" type="tel" inputmode="numeric" maxlength="14" value="${escapeHtml(prePhone)}" placeholder="9876543210" ${pending ? "readonly" : ""} required /></div>
+        <div><label>4-Digit PIN</label><input id="ph-pin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" value="${escapeHtml(prePin)}" placeholder="4 digits (e.g. 1234)" ${pending ? "readonly" : ""} required /></div>
+        ${isSignup ? `<div><label>Full Name</label><input id="ph-name" type="text" placeholder="Enter your full name" autofocus required /></div><div><label>City / Jurisdiction</label><input id="ph-city" type="text" value="Noida" required /></div>` : ""}
+        ${isSignup && !pending ? `<div><label>Confirm 4-Digit PIN</label><input id="ph-pin2" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="Re-enter 4-digit PIN" required /></div>` : ""}
         <button class="btn btn-primary" type="submit">${pending ? "Complete Quick Sign-Up & Sign In" : isSignup ? "Create Account & Set PIN" : "Sign In with Mobile + PIN"}</button>
         ${pending ? `<button type="button" class="btn btn-sm" onclick="setAuthMode('login')">Use a Different Number</button>` : ""}
-        <div id="login-err" style="color:var(--danger);font-size:13px;"></div>
+        <div id="login-err" style="color:var(--danger);font-size:12.5px;"></div>
       </form>
-      <p style="font-size:12px;color:var(--muted);margin-top:10px;">Simple mobile number + user-set 4-digit PIN. If your number is new, we automatically carry your details into quick sign-up.</p>
     </div>
   `;
 }
@@ -579,25 +634,14 @@ async function phoneAuthSubmit(ev, defaultRole) {
   const pending = state.pendingSignup;
   const phone = normalizePhoneInput(document.getElementById("ph-num").value);
   const pin = String(document.getElementById("ph-pin").value || "").trim();
-  const fullNameEl = document.getElementById("ph-name");
-  const fullName = fullNameEl ? fullNameEl.value.trim() : "";
-  const cityEl = document.getElementById("ph-city");
-  const jurisdiction = cityEl ? cityEl.value.trim() || "Noida" : "Noida";
+  const fullName = (document.getElementById("ph-name") || {}).value?.trim() || "";
+  const jurisdiction = (document.getElementById("ph-city") || {}).value?.trim() || "Noida";
 
-  if (phone.length !== 10) {
-    out.textContent = "Please enter a valid 10-digit mobile number.";
-    return;
-  }
-  if (!/^\d{4}$/.test(pin)) {
-    out.textContent = "PIN must be exactly 4 digits.";
-    return;
-  }
+  if (phone.length !== 10) { out.textContent = "Please enter a valid 10-digit mobile number."; return; }
+  if (!/^\d{4}$/.test(pin)) { out.textContent = "PIN must be exactly 4 digits."; return; }
   if (isSignup && !pending) {
     const pin2 = String((document.getElementById("ph-pin2") || {}).value || "").trim();
-    if (pin !== pin2) {
-      out.textContent = "Both 4-digit PIN entries must match.";
-      return;
-    }
+    if (pin !== pin2) { out.textContent = "Both 4-digit PIN entries must match."; return; }
   }
 
   const endpoint = isSignup ? "/api/auth/phone-signup" : "/api/auth/phone-login";
@@ -624,39 +668,17 @@ async function phoneAuthSubmit(ev, defaultRole) {
       return;
     }
     const isNetworkErr = e instanceof TypeError || msg.toLowerCase().includes("failed to fetch") || msg.toLowerCase().includes("network");
-    if (!isNetworkErr) {
-      out.textContent = msg;
-      return;
-    }
+    if (!isNetworkErr) { out.textContent = msg; return; }
     updateConnPill(false);
     const store = getLocalPinStore();
-    const pinHash = await hashLocalPin(phone, pin);
+    const pinHash = await computeSha256Hex(`mis_pin_v1:${phone}:${pin}`);
     if (!isSignup) {
       const rec = store[phone];
-      if (!rec) {
-        state.pendingSignup = { phone, pin };
-        state.authMode = "signup";
-        render();
-        return;
-      }
-      if (rec.pin_hash !== pinHash) {
-        out.textContent = "Incorrect 4-digit PIN for this mobile number.";
-        return;
-      }
+      if (!rec) { state.pendingSignup = { phone, pin }; state.authMode = "signup"; render(); return; }
+      if (rec.pin_hash !== pinHash) { out.textContent = "Incorrect 4-digit PIN for this mobile number."; return; }
     } else {
-      if (store[phone]) {
-        out.textContent = "This mobile number already has a PIN on this device. Switch to Sign In.";
-        return;
-      }
-      store[phone] = {
-        id: `local_${phone}`,
-        phone,
-        full_name: fullName || `User ${phone.slice(-4)}`,
-        role: defaultRole,
-        jurisdiction,
-        pin_hash: pinHash,
-        local_only: true,
-      };
+      if (store[phone]) { out.textContent = "This mobile number already has a PIN on this device. Switch to Sign In."; return; }
+      store[phone] = { id: `local_${phone}`, phone, full_name: fullName || `User ${phone.slice(-4)}`, role: defaultRole, jurisdiction, pin_hash: pinHash, local_only: true };
       saveLocalPinStore(store);
     }
     const rec = store[phone];
@@ -676,16 +698,14 @@ async function saveCitizenSettings(ev) {
   const language = document.getElementById("set-lang").value;
   const location_radius_km = Number(document.getElementById("set-radius").value || 10);
   localStorage.setItem("mis_prefs", JSON.stringify({ language, location_radius_km }));
-  if (isLocalMode() || !state.token) {
-    statusEl.textContent = "Preferences saved locally on this device.";
-    return;
+  if (!isLocalMode() && state.token) {
+    try {
+      await apiFetch("/api/citizen/settings", { method: "PUT", body: JSON.stringify({ language, location_radius_km }) });
+      statusEl.textContent = "Preferences saved to FastAPI account.";
+      return;
+    } catch { updateConnPill(false); }
   }
-  try {
-    await apiFetch("/api/citizen/settings", { method: "PUT", body: JSON.stringify({ language, location_radius_km }) });
-    statusEl.textContent = "Preferences saved to your account.";
-  } catch {
-    statusEl.textContent = "Preferences saved locally on this device.";
-  }
+  statusEl.textContent = "Preferences saved locally on this device.";
 }
 
 async function sendCitizenSos() {
@@ -695,39 +715,19 @@ async function sendCitizenSos() {
     const res = await apiFetch("/api/citizen/reports", {
       method: "POST",
       headers: { "Idempotency-Key": `sos_${Date.now()}` },
-      body: JSON.stringify({
-        report_type: "sos",
-        is_sos: true,
-        description: "Citizen triggered one-tap SOS button",
-        city: "Noida",
-        lat: 28.5355,
-        lon: 77.3910,
-      }),
+      body: JSON.stringify({ report_type: "sos", is_sos: true, description: "Citizen triggered one-tap SOS button", city: "Noida", lat: 28.5355, lon: 77.3910 }),
     });
-    out.innerHTML = `<span class="badge badge-danger">Received</span> Ticket: <code>${escapeHtml(res.id)}</code>. Please also call <strong>112</strong>.`;
+    out.innerHTML = `<span class="badge badge-danger">Received by API</span> Ticket: <code>${escapeHtml(res.id)}</code>. Please also dial <strong>112</strong>.`;
   } catch {
     updateConnPill(false);
     const demo = getDemoState();
     const id = `sos_local_${Date.now().toString().slice(-5)}`;
     const hash = await computeSha256Hex(`${id}:sos:Noida`);
     demo.open_sos = (demo.open_sos || 0) + 1;
-    demo.incidents.unshift({
-      id,
-      title: "Citizen One-Tap SOS Signal (Local Demo)",
-      city: "Noida",
-      lat: 28.5355,
-      lon: 77.3910,
-      category_code: "CITIZEN_SOS",
-      observed_sensor_cue: "Citizen triggered one-tap SOS button",
-      ai_triage_score: 0.99,
-      verification_status: "pending_human_verification",
-      public_approved: false,
-      severity: "critical",
-      evidence_sha256: hash,
-    });
+    demo.incidents.unshift({ id, title: "Citizen One-Tap SOS Signal (Local Demo)", city: "Noida", lat: 28.5355, lon: 77.3910, category_code: "CITIZEN_SOS", observed_sensor_cue: "Citizen triggered one-tap SOS button", ai_triage_score: 0.99, verification_status: "pending_human_verification", public_approved: false, severity: "critical", evidence_sha256: hash });
     demo.audit_logs.unshift({ action: "CITIZEN_SOS_CREATED", actor_role: "citizen", detail: `Created SOS ${id}`, entry_hash: hash.slice(0, 32) });
     saveDemoState(demo);
-    out.innerHTML = `<span class="badge badge-danger">Queued Locally</span> Ticket: <code>${escapeHtml(id)}</code> added to Command Verification Desk. For real emergencies, dial <strong>112</strong>.`;
+    out.innerHTML = `<span class="badge badge-danger">Queued Locally</span> Ticket: <code>${escapeHtml(id)}</code> added to Command Verification Desk. Dial <strong>112</strong> for real emergencies.`;
   }
 }
 
@@ -742,28 +742,16 @@ async function submitHazardReport(ev) {
       method: "POST",
       body: JSON.stringify({ report_type: rType, is_sos: false, description: desc, city, lat: 28.58, lon: 77.33 }),
     });
-    out.innerHTML = `<span class="badge badge-ok">Submitted</span> Ticket: <code>${escapeHtml(res.id)}</code> (SHA-256: <code>${escapeHtml(res.evidence_sha256.slice(0, 12))}...</code>)`;
+    out.innerHTML = `<span class="badge badge-ok">Submitted to API</span> Ticket: <code>${escapeHtml(res.id)}</code> (SHA-256: <code>${escapeHtml(res.evidence_sha256.slice(0, 12))}...</code>)`;
+    ev.target.reset();
   } catch {
     updateConnPill(false);
     const demo = getDemoState();
     const id = `rep_local_${Date.now().toString().slice(-5)}`;
     const hash = await computeSha256Hex(`${id}:${rType}:${city}:${desc}`);
-    demo.incidents.unshift({
-      id,
-      title: `Citizen Report: ${rType.replace(/_/g, " ")}`,
-      city,
-      lat: 28.58,
-      lon: 77.33,
-      category_code: rType.toUpperCase(),
-      observed_sensor_cue: desc,
-      ai_triage_score: 0.78,
-      verification_status: "pending_human_verification",
-      public_approved: false,
-      severity: "medium",
-      evidence_sha256: hash,
-    });
+    demo.incidents.unshift({ id, title: `Citizen Report: ${rType.replace(/_/g, " ")}`, city, lat: 28.58, lon: 77.33, category_code: rType.toUpperCase(), observed_sensor_cue: desc, ai_triage_score: 0.78, verification_status: "pending_human_verification", public_approved: false, severity: "medium", evidence_sha256: hash });
     saveDemoState(demo);
-    out.innerHTML = `<span class="badge badge-ok">Submitted Locally</span> Ticket: <code>${escapeHtml(id)}</code> (SHA-256: <code>${escapeHtml(hash.slice(0, 12))}...</code>) queued in Command Verification Desk.`;
+    out.innerHTML = `<span class="badge badge-ok">Submitted Locally</span> Ticket: <code>${escapeHtml(id)}</code> (SHA-256: <code>${escapeHtml(hash.slice(0, 12))}...</code>)`;
     ev.target.reset();
   }
 }
@@ -777,14 +765,23 @@ function adminLogout() {
   render();
 }
 
+function buildAdminMarkers(data) {
+  const markers = [];
+  if (state.mapLayers.cameras) (data.cameras || []).forEach((c) => markers.push({ lat: c.lat, lon: c.lon, city: c.city, kind: "camera", title: `CAM: ${c.name}`, sub: `${c.legal_auth_ref || ""} (${c.adapter_status})` }));
+  if (state.mapLayers.sensors) (data.sensors || []).forEach((s) => markers.push({ lat: s.lat, lon: s.lon, city: s.city, kind: "sensor", title: `SENSOR: ${s.name}`, sub: `${s.sensor_type} (${s.status || s.adapter_status})` }));
+  if (state.mapLayers.incidents) (data.incidents || []).forEach((i) => markers.push({ lat: i.lat, lon: i.lon, city: i.city, kind: "incident", title: `INCIDENT: ${i.title}`, sub: `${i.verification_status} (AI ${i.ai_triage_score})` }));
+  if (state.mapLayers.shelters) (data.civil_assets || data.civil_defense_assets || []).forEach((a) => markers.push({ lat: a.lat, lon: a.lon, city: a.city, kind: "shelter", title: a.name, sub: a.asset_type }));
+  return markers;
+}
+
 async function renderAdmin() {
   const main = document.getElementById("main-content");
   if (!state.token || !state.user || state.user.role === "citizen") {
     main.innerHTML = `
       <div class="page-header">
         <div>
-          <h1 class="page-title">Government Command Centre Sign In</h1>
-          <p class="page-sub">Sign in with your 10-digit mobile number and 4-digit PIN. Raw CCTV and tactical layers are never exposed publicly.</p>
+          <h1 class="page-title">National Command Centre Authorization</h1>
+          <p class="page-sub">Sign in with your 10-digit mobile number &amp; 4-digit PIN, or launch the 1-Click Preview Command Room.</p>
         </div>
       </div>
       ${renderPhoneAuthCard("national_commander")}
@@ -797,8 +794,13 @@ async function renderAdmin() {
 
   if (state.tab === "overview") {
     let ov = null;
+    let mapData = { cameras: demo.cameras, sensors: demo.sensors, incidents: demo.incidents, civil_assets: demo.civil_assets };
     if (!useLocal) {
-      try { ov = await apiFetch("/api/admin/overview"); } catch { updateConnPill(false); }
+      try {
+        const [ovRes, mRes] = await Promise.all([apiFetch("/api/admin/overview"), apiFetch("/api/admin/map")]);
+        ov = ovRes;
+        mapData = { cameras: mRes.cameras, sensors: mRes.sensors, incidents: ovRes.priority_triage_queue || [], civil_assets: mRes.civil_defense_assets };
+      } catch { updateConnPill(false); }
     }
     if (!ov) {
       ov = {
@@ -810,77 +812,71 @@ async function renderAdmin() {
           cameras_registered: demo.cameras.length,
           sensors_registered: demo.sensors.length,
         },
-        priority_triage_queue: demo.incidents.slice(0, 8),
+        priority_triage_queue: demo.incidents.slice(0, 6),
       };
     }
     const k = ov.kpis;
     main.innerHTML = `
       <div class="page-header">
         <div>
-          <h1 class="page-title">National Command Overview</h1>
-          <p class="page-sub">Commander: ${escapeHtml(state.user.full_name)} (${escapeHtml(state.user.role)}) | Jurisdiction: ${escapeHtml(state.user.jurisdiction || "All India")}</p>
+          <h1 class="page-title">National Situational Awareness Command Room</h1>
+          <p class="page-sub">Duty Officer: ${escapeHtml(state.user.full_name)} (${escapeHtml(state.user.role)}) | Jurisdiction: ${escapeHtml(state.user.jurisdiction || "All India")}</p>
         </div>
         <button class="btn btn-sm" onclick="adminLogout()">Sign Out</button>
       </div>
       ${localBannerHtml()}
-      <div class="grid-kpi">
-        <div class="kpi-card"><div class="kpi-label">Active Incidents</div><div class="kpi-val">${k.active_incidents}</div><div class="kpi-foot">Non-dismissed cues</div></div>
-        <div class="kpi-card"><div class="kpi-label">Pending Verification</div><div class="kpi-val" style="color:var(--warn);">${k.pending_human_verification}</div><div class="kpi-foot">Human gate required</div></div>
-        <div class="kpi-card"><div class="kpi-label">Dispatched Units</div><div class="kpi-val" style="color:var(--primary);">${k.dispatched_units}</div><div class="kpi-foot">Active field teams</div></div>
-        <div class="kpi-card"><div class="kpi-label">Open Citizen SOS</div><div class="kpi-val" style="color:var(--danger);">${k.open_citizen_sos}</div><div class="kpi-foot">Priority 1 alerts</div></div>
-        <div class="kpi-card"><div class="kpi-label">Authorized Cameras</div><div class="kpi-val">${k.cameras_registered}</div><div class="kpi-foot">RTSP/WebRTC nodes</div></div>
-        <div class="kpi-card"><div class="kpi-label">Multi-Sensor Nodes</div><div class="kpi-val">${k.sensors_registered}</div><div class="kpi-foot">X-Ray / LWIR / ETD</div></div>
+      <div class="kpi-strip">
+        <div class="kpi-card" style="--accent-line:#38bdf8;"><div class="kpi-label">Active Incidents</div><div class="kpi-val">${k.active_incidents}</div><div class="kpi-foot">Tracked national cues</div></div>
+        <div class="kpi-card" style="--accent-line:#f59e0b;"><div class="kpi-label">Pending Human Gate</div><div class="kpi-val" style="color:var(--warn);">${k.pending_human_verification}</div><div class="kpi-foot">Blocks auto-dispatch</div></div>
+        <div class="kpi-card" style="--accent-line:#10b981;"><div class="kpi-label">Dispatched Fleet</div><div class="kpi-val" style="color:var(--ok);">${k.dispatched_units}</div><div class="kpi-foot">Verified responders</div></div>
+        <div class="kpi-card" style="--accent-line:#f43f5e;"><div class="kpi-label">Open Citizen SOS</div><div class="kpi-val" style="color:var(--danger);">${k.open_citizen_sos}</div><div class="kpi-foot">Priority 1 signals</div></div>
+        <div class="kpi-card" style="--accent-line:#818cf8;"><div class="kpi-label">CCTV Nodes</div><div class="kpi-val">${k.cameras_registered}</div><div class="kpi-foot">RTSP/WebRTC wall</div></div>
+        <div class="kpi-card" style="--accent-line:#06b6d4;"><div class="kpi-label">Checkpoint Sensors</div><div class="kpi-val">${k.sensors_registered}</div><div class="kpi-foot">X-Ray / LWIR / ETD</div></div>
       </div>
-      <div class="card">
-        <div class="card-title"><span>Priority Triage Queue</span><button class="btn btn-primary btn-sm" onclick="switchTab('incidents')">Open Verification Desk</button></div>
-        <table><thead><tr><th>Title</th><th>City</th><th>Category</th><th>AI Score</th><th>Status</th></tr></thead><tbody>
-        ${ov.priority_triage_queue.length ? ov.priority_triage_queue.map((i) => `
-          <tr>
-            <td><strong>${escapeHtml(i.title)}</strong></td>
-            <td>${escapeHtml(i.city || "-")}</td>
-            <td><code>${escapeHtml(i.category_code)}</code></td>
-            <td>${escapeHtml(i.ai_triage_score)}</td>
-            <td><span class="badge ${i.verification_status === "verified" ? "badge-ok" : i.verification_status === "dismissed" ? "badge-info" : "badge-warn"}">${escapeHtml(i.verification_status)}</span></td>
-          </tr>
-        `).join("") : `<tr><td colspan="5">No incidents queued.</td></tr>`}
-        </tbody></table>
+      ${tacticalPillBarHtml(true)}
+      <div class="ops-split">
+        <div class="map-frame"><div id="overview-map" class="map-box"></div></div>
+        <div>
+          <div class="card" style="margin-bottom:12px;">
+            <div class="card-title"><span>Live Verification Telemetry</span><span class="badge badge-ok">Human-in-Loop</span></div>
+            ${telemetrySvgChart(k)}
+          </div>
+          <div class="card" style="margin-bottom:0;">
+            <div class="card-title"><span>Priority Triage Queue</span><button class="btn btn-primary btn-sm" onclick="switchTab('incidents')">Full Desk</button></div>
+            ${ov.priority_triage_queue.length ? ov.priority_triage_queue.map((i) => `
+              <div class="triage-item ${i.severity === "critical" ? "critical" : i.verification_status === "verified" ? "verified" : ""}">
+                <div style="display:flex;justify-content:space-between;gap:6px;">
+                  <strong style="font-size:12.5px;">${escapeHtml(i.title)}</strong>
+                  <span class="badge ${i.verification_status === "verified" ? "badge-ok" : "badge-warn"}">${escapeHtml(i.verification_status === "pending_human_verification" ? "Pending" : i.verification_status)}</span>
+                </div>
+                <div style="font-size:11.5px;color:var(--muted);margin-top:3px;">${escapeHtml(i.city || "India")} | <code>${escapeHtml(i.category_code)}</code></div>
+                <div class="conf-bar"><div class="conf-fill" style="width:${Math.round(Number(i.ai_triage_score || 0.8) * 100)}%;"></div></div>
+                ${i.verification_status === "pending_human_verification" ? `<div style="display:flex;gap:6px;margin-top:6px;"><button class="btn btn-primary btn-sm" onclick="verifyIncident('${escapeHtml(i.id)}','verify')">Verify &amp; Publish</button><button class="btn btn-sm" onclick="verifyIncident('${escapeHtml(i.id)}','dismiss')">Dismiss</button></div>` : ""}
+              </div>
+            `).join("") : `<p style="font-size:12.5px;color:var(--muted);">No incidents queued.</p>`}
+          </div>
+        </div>
       </div>
     `;
+    initLeaflet("overview-map", [22.5937, 78.9629], buildAdminMarkers(mapData));
     return;
   }
 
   if (state.tab === "map") {
-    let markers = [];
+    let mapData = { cameras: demo.cameras, sensors: demo.sensors, incidents: demo.incidents, civil_assets: demo.civil_assets };
     if (!useLocal) {
       try {
         const m = await apiFetch("/api/admin/map");
-        markers = [
-          ...m.cameras.map((c) => ({ lat: c.lat, lon: c.lon, city: c.city, title: `CAM: ${c.name}`, sub: c.adapter_status })),
-          ...m.sensors.map((s) => ({ lat: s.lat, lon: s.lon, city: s.city, title: `SENSOR: ${s.name}`, sub: `${s.sensor_type} (${s.adapter_status})` })),
-          ...m.civil_defense_assets.map((a) => ({ lat: a.lat, lon: a.lon, city: a.city, title: a.name, sub: a.asset_type })),
-        ];
+        mapData = { cameras: m.cameras, sensors: m.sensors, incidents: [], civil_assets: m.civil_defense_assets };
       } catch { updateConnPill(false); }
     }
-    if (!markers.length) {
-      markers = [
-        ...demo.cameras.map((c) => ({ lat: c.lat, lon: c.lon, city: c.city, title: `CAM: ${c.name}`, sub: `${c.legal_auth_ref} (${c.adapter_status})` })),
-        ...demo.sensors.map((s) => ({ lat: s.lat, lon: s.lon, city: s.city, title: `SENSOR: ${s.name}`, sub: `${s.sensor_type} (${s.status})` })),
-        ...demo.incidents.map((i) => ({ lat: i.lat, lon: i.lon, city: i.city, title: `INCIDENT: ${i.title}`, sub: i.verification_status })),
-        ...demo.civil_assets.map((a) => ({ lat: a.lat, lon: a.lon, city: a.city, title: a.name, sub: a.asset_type })),
-      ];
-    }
     main.innerHTML = `
-      <div class="page-header">
-        <div>
-          <h1 class="page-title">God's Eye Multi-Sensor Tactical Map</h1>
-          <p class="page-sub">Authorized camera nodes, X-ray/LWIR/ETD checkpoints, incidents, and civil-defense assets.</p>
-        </div>
-      </div>
+      <div class="page-header"><div><h1 class="page-title">God's Eye World-to-Street Tactical Map</h1><p class="page-sub">Zoom 2 (World) to Zoom 22 (Ultra-HD Street/Lane Magnification) with Satellite Hybrid &amp; OSM layers.</p></div></div>
       ${localBannerHtml()}
-      ${regionBarHtml()}
-      <div class="card"><div id="admin-map" class="map-box"></div></div>
+      ${tacticalPillBarHtml(true)}
+      <div class="map-frame"><div id="admin-map" class="map-box tall"></div></div>
     `;
-    initLeaflet("admin-map", [22.5937, 78.9629], markers);
+    initLeaflet("admin-map", [22.5937, 78.9629], buildAdminMarkers(mapData));
     return;
   }
 
@@ -892,46 +888,95 @@ async function renderAdmin() {
     const regionalCams = cameras.filter((c) => matchesRegion(`${c.city} ${c.name}`));
     main.innerHTML = `
       <div class="page-header">
-        <div>
-          <h1 class="page-title">Authorized Regional Multi-Camera Video Wall</h1>
-          <p class="page-sub">DPDP privacy-mask polygon overlays enforced. Live RTSP feeds require official agency credentials.</p>
-        </div>
-        <button class="btn btn-sm" onclick="togglePrivacyMask()">${state.showPrivacyMask ? "Hide" : "Show"} Privacy-Mask Overlay</button>
+        <div><h1 class="page-title">Authorized Regional Multi-Camera Video Wall</h1><p class="page-sub">Tactical HUD with DPDP privacy-mask polygon overlays. Real RTSP streams require official agency credentials.</p></div>
+        <button class="btn btn-sm" onclick="togglePrivacyMask()">${state.showPrivacyMask ? "Hide" : "Show"} Privacy-Mask Zones</button>
       </div>
       ${localBannerHtml()}
-      ${regionBarHtml()}
+      ${tacticalPillBarHtml(false)}
       <div class="cam-grid">
         ${regionalCams.length ? regionalCams.map((c) => `
           <div class="cam-tile">
-            <div class="cam-viewport">
-              <div style="display:flex;justify-content:space-between;align-items:center;">
+            <div class="cam-hud">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
                 <span class="badge badge-warn">${escapeHtml(c.adapter_status)}</span>
-                <code style="background:rgba(15,23,42,0.8);color:#93c5fd;">${escapeHtml(c.stream_protocol || "RTSP")}</code>
+                <code style="background:rgba(3,7,18,0.85);color:#38bdf8;">${escapeHtml(c.stream_protocol || "RTSP/WebRTC")}</code>
               </div>
-              <div style="text-align:center;font-size:12px;color:#94a3b8;">[ Feed Slot Standby - No Unverified Stream Faked ]</div>
+              <div style="text-align:center;">
+                <svg width="70" height="36" viewBox="0 0 70 36" fill="none" stroke="#38bdf8" stroke-opacity="0.55" stroke-width="1.2">
+                  <path d="M5 12V5h7M65 12V5h-7M5 24v7h7M65 24v7h-7"></path>
+                  <circle cx="35" cy="18" r="7" stroke-dasharray="3 2"></circle>
+                  <line x1="23" y1="18" x2="47" y2="18"></line>
+                  <line x1="35" y1="8" x2="35" y2="28"></line>
+                </svg>
+                <div style="font-size:11px;color:#94a3b8;font-family:monospace;">FEED SLOT STANDBY (NO SIMULATED STREAM FAKED)</div>
+              </div>
               ${state.showPrivacyMask ? `<div class="cam-mask-box">PRIVACY MASK</div>` : ""}
-              <div style="font-size:11px;color:#cbd5e1;display:flex;justify-content:space-between;">
+              <div style="font-size:11px;color:#cbd5e1;display:flex;justify-content:space-between;font-family:monospace;">
                 <span>${escapeHtml(c.city)}</span>
                 <span>${escapeHtml(c.legal_auth_ref)}</span>
               </div>
             </div>
             <div class="cam-meta">
               <strong>${escapeHtml(c.name)}</strong>
-              <div style="font-size:11.5px;color:var(--muted);margin-top:3px;">Coords: ${Number(c.lat).toFixed(4)}, ${Number(c.lon).toFixed(4)}</div>
+              <div style="font-size:11.5px;color:var(--muted);margin-top:2px;">Coords: ${Number(c.lat).toFixed(4)}, ${Number(c.lon).toFixed(4)}</div>
             </div>
           </div>
         `).join("") : `<div class="card">No authorized cameras registered in this region yet.</div>`}
       </div>
       <div class="card">
-        <div class="card-title"><span>Register Authorized Camera Node</span></div>
+        <div class="card-title"><span>Register Authorized Camera Node (POST /api/admin/cameras)</span></div>
         <form class="form-grid" onsubmit="registerCameraNode(event)">
           <div><label>Camera Name</label><input id="cam-name" placeholder="e.g. Noida Expressway Sector 94 Gantry" required /></div>
           <div><label>City / Region</label><input id="cam-city" value="Noida" required /></div>
+          <div><label>RTSP Endpoint URI</label><input id="cam-rtsp" value="rtsp://awaiting-authorized-gateway/cam01" required /></div>
           <div><label>Legal Authorization Reference</label><input id="cam-ref" placeholder="e.g. UP-ICCC-2026-099" required /></div>
-          <button class="btn btn-primary" type="submit">Register Node (Awaiting RTSP Credentials)</button>
+          <button class="btn btn-primary" type="submit">Register Camera Node</button>
         </form>
       </div>
     `;
+    return;
+  }
+
+  if (state.tab === "crash-studio") {
+    if (window.RLModules) window.RLModules.renderCrashStudio(main);
+    return;
+  }
+
+  if (state.tab === "sensors") {
+    let adapters = demo.sensors;
+    if (!useLocal) {
+      try { const d = await apiFetch("/api/admin/sensors"); adapters = d.adapters || adapters; } catch { updateConnPill(false); }
+    }
+    main.innerHTML = `
+      <div class="page-header"><div><h1 class="page-title">Checkpoint X-Ray (DICOS), LWIR Thermal &amp; ETD Sensors</h1><p class="page-sub">Visual calibration consoles. Physical hardware stays honestly labeled awaiting_authorized_credentials.</p></div></div>
+      ${localBannerHtml()}
+      <div id="rl-xray-mount"></div>
+      <div class="sensor-vis-grid">
+        <div class="card" style="margin-bottom:0;">
+          <div class="card-title"><span>Cargo X-Ray DICOS Visualizer</span><span class="badge badge-warn">Awaiting Credentials</span></div>
+          <div class="sensor-screen">${xrayVisualizerSvg()}</div>
+          <div style="font-size:12px;color:var(--muted);">Requires: <code>DICOS_PORTAL_HOST, DICOS_MTLS_CERT_PATH</code></div>
+        </div>
+        <div class="card" style="margin-bottom:0;">
+          <div class="card-title"><span>Perimeter LWIR Thermal Spectrum</span><span class="badge badge-warn">Awaiting Credentials</span></div>
+          <div class="sensor-screen">${thermalVisualizerSvg()}</div>
+          <div style="font-size:12px;color:var(--muted);">Requires: <code>LWIR_RTSP_URI, LWIR_API_TOKEN</code></div>
+        </div>
+      </div>
+      <div class="grid-2">
+        ${adapters.map((a) => `<div class="card" style="margin-bottom:0;"><div class="card-title"><span>${escapeHtml(a.name)}</span><span class="badge badge-warn">${escapeHtml(a.status)}</span></div><p style="font-size:12px;color:var(--muted);margin:4px 0 0;">Required env: <code>${escapeHtml((a.required_env_vars || []).join(", "))}</code></p></div>`).join("")}
+      </div>
+      <div class="card">
+        <div class="card-title"><span>Ingest Synthetic Sensor Cue (POST /api/admin/sensors/ingest)</span></div>
+        <form class="form-grid" onsubmit="ingestSensorCue(event)">
+          <div><label>Sensor Type</label><select id="sen-type"><option value="xray_dicos">Cargo X-Ray (DICOS)</option><option value="lwir_thermal">LWIR Thermal Spike</option><option value="etd_trace">Explosive Trace Detector (ETD)</option></select></div>
+          <div><label>City / Checkpoint</label><input id="sen-city" value="Attari" required /></div>
+          <div><label>Observed Physical Signal</label><input id="sen-sig" placeholder="e.g. High-density shielded void detected in rear axle bay" required /></div>
+          <button class="btn btn-primary" type="submit">Send Cue to Human Verification Desk</button>
+        </form>
+      </div>
+    `;
+    if (window.RLModules) window.RLModules.renderXraySimulator(document.getElementById("rl-xray-mount"));
     return;
   }
 
@@ -941,19 +986,15 @@ async function renderAdmin() {
       try { const d = await apiFetch("/api/admin/incidents"); incidents = d.incidents || incidents; } catch { updateConnPill(false); }
     }
     main.innerHTML = `
-      <div class="page-header">
-        <div>
-          <h1 class="page-title">Incident Triage &amp; Human Verification Desk</h1>
-          <p class="page-sub">Responder dispatch is blocked (409 Conflict) until a human officer verifies the observed sensor cue.</p>
-        </div>
-      </div>
+      <div class="page-header"><div><h1 class="page-title">Incident Triage &amp; Human Verification Desk</h1><p class="page-sub">Responder dispatch is hard-blocked (409 Conflict) until a human officer verifies the observed cue.</p></div></div>
       ${localBannerHtml()}
       <div class="card">
-        <div class="card-title"><span>Inject Synthetic Test Cue (Demo Verification Workflow)</span></div>
+        <div class="card-title"><span>Create Synthetic Incident Cue (POST /api/admin/incidents)</span></div>
         <form class="form-grid" onsubmit="injectSyntheticIncident(event)">
-          <div><label>Incident Title</label><input id="inc-title" placeholder="e.g. Smoke Plume Detected Near Industrial Sector" required /></div>
+          <div><label>Incident Title</label><input id="inc-title" placeholder="e.g. Smoke Plume Near Industrial Sector" required /></div>
+          <div><label>Category Code</label><select id="inc-cat"><option value="ROAD_CRASH">ROAD_CRASH</option><option value="FIRE_SMOKE">FIRE_SMOKE</option><option value="FLOOD_HAZARD">FLOOD_HAZARD</option><option value="CHECKPOINT_ANOMALY">CHECKPOINT_ANOMALY</option></select></div>
           <div><label>City</label><input id="inc-city" value="Noida" required /></div>
-          <div><label>Observed Sensor Cue</label><input id="inc-cue" placeholder="Describe observable physical cue (no predictive profiling)" required /></div>
+          <div><label>Observed Sensor Cue</label><input id="inc-cue" placeholder="Observable physical cue (zero predictive profiling)" required /></div>
           <button class="btn btn-primary" type="submit">Queue for Human Verification</button>
         </form>
       </div>
@@ -961,7 +1002,7 @@ async function renderAdmin() {
         <table><thead><tr><th>Incident</th><th>Observed Cue</th><th>AI Score</th><th>SHA-256</th><th>Decision</th></tr></thead><tbody>
         ${incidents.length ? incidents.map((i) => `
           <tr>
-            <td><strong>${escapeHtml(i.title)}</strong><div style="font-size:12px;color:var(--muted);">${escapeHtml(i.city)}</div></td>
+            <td><strong>${escapeHtml(i.title)}</strong><div style="font-size:11.5px;color:var(--muted);">${escapeHtml(i.city)}</div></td>
             <td>${escapeHtml(i.observed_sensor_cue)}</td>
             <td>${escapeHtml(i.ai_triage_score)}</td>
             <td><code>${escapeHtml(String(i.evidence_sha256 || "").slice(0, 12))}...</code></td>
@@ -982,18 +1023,13 @@ async function renderAdmin() {
       try { const d = await apiFetch("/api/admin/public-controls"); controls = d.controls || controls; } catch { updateConnPill(false); }
     }
     main.innerHTML = `
-      <div class="page-header">
-        <div>
-          <h1 class="page-title">Public Visibility Controller</h1>
-          <p class="page-sub">Raw CCTV, tactical responder positions, suspect IDs, and unverified sensor hits are hard-locked private.</p>
-        </div>
-      </div>
+      <div class="page-header"><div><h1 class="page-title">Public Visibility Controller</h1><p class="page-sub">Raw CCTV, tactical responder positions, suspect IDs, and unverified sensor hits are hard-locked private.</p></div></div>
       ${localBannerHtml()}
       <div class="card">
         <table><thead><tr><th>Layer</th><th>Status</th><th>Action</th></tr></thead><tbody>
         ${controls.map((c) => `
           <tr>
-            <td><strong>${escapeHtml(c.label)}</strong><div style="font-size:12px;color:var(--muted);">${escapeHtml(c.description)}</div></td>
+            <td><strong>${escapeHtml(c.label)}</strong><div style="font-size:11.5px;color:var(--muted);">${escapeHtml(c.description)}</div></td>
             <td>${c.locked_private ? `<span class="badge badge-danger">Locked Private</span>` : (c.enabled ? `<span class="badge badge-ok">Visible to Citizens</span>` : `<span class="badge badge-warn">Hidden</span>`)}</td>
             <td>${c.locked_private ? "-" : `<button class="btn btn-sm" onclick="toggleLayer('${escapeHtml(c.layer_key)}', ${!c.enabled})">${c.enabled ? "Hide" : "Show"}</button>`}</td>
           </tr>
@@ -1001,7 +1037,7 @@ async function renderAdmin() {
         </tbody></table>
       </div>
       <div class="card">
-        <div class="card-title"><span>Publish Official Citizen Advisory</span></div>
+        <div class="card-title"><span>Publish Official Citizen Advisory (POST /api/admin/advisories)</span></div>
         <form class="form-grid" onsubmit="publishAdvisory(event)">
           <div><label>City / Region</label><input id="adv-city" value="Noida / Delhi-NCR" required /></div>
           <div><label>Headline</label><input id="adv-title" placeholder="e.g. Traffic Diversion on Sector 18 Underpass" required /></div>
@@ -1013,21 +1049,46 @@ async function renderAdmin() {
     return;
   }
 
+  if (state.tab === "dispatch") {
+    let dispatches = demo.dispatches;
+    let incidents = demo.incidents;
+    if (!useLocal) {
+      try {
+        const [dRes, iRes] = await Promise.all([apiFetch("/api/admin/dispatch"), apiFetch("/api/admin/incidents")]);
+        dispatches = dRes.dispatches || dispatches;
+        incidents = iRes.incidents || incidents;
+      } catch { updateConnPill(false); }
+    }
+    const verifiedIncidents = incidents.filter((i) => i.verification_status === "verified");
+    main.innerHTML = `
+      <div class="page-header"><div><h1 class="page-title">Responder Dispatch &amp; Fleet Console</h1><p class="page-sub">Only human-verified incidents can be dispatched to field responders.</p></div></div>
+      ${localBannerHtml()}
+      <div class="card">
+        <div class="card-title"><span>Dispatch Verified Responder Unit (POST /api/admin/dispatch)</span></div>
+        <form class="form-grid" onsubmit="dispatchUnit(event)">
+          <div><label>Verified Incident</label><select id="dsp-inc" required>${verifiedIncidents.length ? verifiedIncidents.map((i) => `<option value="${escapeHtml(i.id)}">${escapeHtml(i.title)} (${escapeHtml(i.city)})</option>`).join("") : `<option value="">Verify an incident first in Verification Desk</option>`}</select></div>
+          <div><label>Unit Callsign</label><input id="dsp-call" placeholder="e.g. UP-112-PRV-08" required /></div>
+          <div><label>Unit Type</label><select id="dsp-type"><option value="police_prv">Police PRV (112)</option><option value="ambulance_108">Ambulance (108)</option><option value="fire_tender">Fire Tender (101)</option><option value="ndrf_team">NDRF Rescue</option></select></div>
+          <button class="btn btn-primary" type="submit" ${verifiedIncidents.length ? "" : "disabled"}>Dispatch Unit</button>
+        </form>
+      </div>
+      <div class="card">
+        <table><thead><tr><th>Callsign</th><th>Type</th><th>Incident</th><th>Status</th></tr></thead><tbody>
+        ${dispatches.length ? dispatches.map((d) => `<tr><td><strong>${escapeHtml(d.unit_callsign)}</strong></td><td><code>${escapeHtml(d.unit_type)}</code></td><td><code>${escapeHtml(d.incident_id || "-")}</code></td><td><span class="badge badge-info">${escapeHtml(d.status)}</span></td></tr>`).join("") : `<tr><td colspan="4">No active dispatches.</td></tr>`}
+        </tbody></table>
+      </div>
+    `;
+    return;
+  }
+
   if (state.tab === "road-safety") {
     let fixes = demo.road_fixes;
     let note = "Engineering fixes linked to corridor crash blackspots (MoRTH / NHAI audit framework).";
     if (!useLocal) {
       try { const d = await apiFetch("/api/admin/road-safety"); fixes = d.engineering_fixes || fixes; note = d.data_source_note || note; } catch { updateConnPill(false); }
     }
-    main.innerHTML = `
-      <div class="page-header"><div><h1 class="page-title">Road Safety &amp; Engineering Analytics</h1><p class="page-sub">${escapeHtml(note)}</p></div></div>
-      ${localBannerHtml()}
-      <div class="card">
-        <table><thead><tr><th>Corridor</th><th>Status</th><th>Engineering Intervention</th></tr></thead><tbody>
-        ${fixes.map((f) => `<tr><td><strong>${escapeHtml(f.corridor_name)}</strong></td><td><span class="badge ${f.status === "completed" ? "badge-ok" : "badge-warn"}">${escapeHtml(f.status)}</span></td><td>${escapeHtml(f.intervention)}</td></tr>`).join("")}
-        </tbody></table>
-      </div>
-    `;
+    main.innerHTML = `<div class="page-header"><div><h1 class="page-title">Road Safety &amp; Near-Miss Greyspot Fix Engine</h1><p class="page-sub">${escapeHtml(note)}</p></div></div>${localBannerHtml()}<div id="rl-fixes-mount"></div><div class="card"><div class="card-title"><span>Backend Corridor Engineering Interventions</span></div><table><thead><tr><th>Corridor</th><th>Status</th><th>Engineering Intervention</th></tr></thead><tbody>${fixes.map((f) => `<tr><td><strong>${escapeHtml(f.corridor_name)}</strong></td><td><span class="badge ${f.status === "completed" ? "badge-ok" : "badge-warn"}">${escapeHtml(f.status)}</span></td><td>${escapeHtml(f.intervention)}</td></tr>`).join("")}</tbody></table></div>`;
+    if (window.RLModules) window.RLModules.renderRoadFixesEngine(document.getElementById("rl-fixes-mount"));
     return;
   }
 
@@ -1036,31 +1097,7 @@ async function renderAdmin() {
     if (!useLocal) {
       try { const d = await apiFetch("/api/admin/taxonomy"); cats = d.categories || cats; } catch { updateConnPill(false); }
     }
-    main.innerHTML = `
-      <div class="page-header"><div><h1 class="page-title">Observable-Cue Safety Taxonomy</h1><p class="page-sub">Strictly observable physical and sensor cues. Zero predictive personal profiling.</p></div></div>
-      ${localBannerHtml()}
-      <div class="card"><table><thead><tr><th>Code</th><th>Label</th><th>Observable Cues</th><th>Severity</th></tr></thead><tbody>${cats.map((c) => `<tr><td><code>${escapeHtml(c.code)}</code></td><td><strong>${escapeHtml(c.label)}</strong></td><td>${escapeHtml(c.observable_cues)}</td><td><span class="badge badge-warn">${escapeHtml(c.default_severity)}</span></td></tr>`).join("")}</tbody></table></div>
-    `;
-    return;
-  }
-
-  if (state.tab === "sensors") {
-    let adapters = demo.sensors;
-    if (!useLocal) {
-      try { const d = await apiFetch("/api/admin/sensors"); adapters = d.adapters || adapters; } catch { updateConnPill(false); }
-    }
-    main.innerHTML = `
-      <div class="page-header"><div><h1 class="page-title">Checkpoint X-Ray, Thermal &amp; Counter-Terror Sensors</h1><p class="page-sub">Hardware integrations honestly labeled awaiting_authorized_credentials until agency mTLS keys are provisioned.</p></div></div>
-      ${localBannerHtml()}
-      <div class="grid-2">
-        ${adapters.map((a) => `
-          <div class="card" style="margin-bottom:0;">
-            <div class="card-title"><span>${escapeHtml(a.name)}</span><span class="badge badge-warn">${escapeHtml(a.status)}</span></div>
-            <p style="font-size:12.5px;color:var(--muted);margin:6px 0 0;">Required env: <code>${escapeHtml((a.required_env_vars || []).join(", "))}</code></p>
-          </div>
-        `).join("")}
-      </div>
-    `;
+    main.innerHTML = `<div class="page-header"><div><h1 class="page-title">Observable-Cue Safety Taxonomy</h1><p class="page-sub">Strictly observable physical and sensor cues. Zero predictive personal profiling.</p></div></div>${localBannerHtml()}<div class="card"><table><thead><tr><th>Code</th><th>Label</th><th>Observable Cues</th><th>Severity</th></tr></thead><tbody>${cats.map((c) => `<tr><td><code>${escapeHtml(c.code)}</code></td><td><strong>${escapeHtml(c.label)}</strong></td><td>${escapeHtml(c.observable_cues)}</td><td><span class="badge badge-warn">${escapeHtml(c.default_severity)}</span></td></tr>`).join("")}</tbody></table></div>`;
     return;
   }
 
@@ -1070,43 +1107,7 @@ async function renderAdmin() {
     if (!useLocal) {
       try { const d = await apiFetch("/api/admin/civil-defense"); assets = d.assets || assets; fallbackStatus = d.mesh_sms_fallback_status || fallbackStatus; } catch { updateConnPill(false); }
     }
-    main.innerHTML = `
-      <div class="page-header"><div><h1 class="page-title">Civil-Defense Readiness</h1><p class="page-sub">Mesh/SMS fallback status: ${escapeHtml(fallbackStatus)}</p></div></div>
-      ${localBannerHtml()}
-      <div class="card"><table><thead><tr><th>Asset</th><th>Type</th><th>City</th><th>Status</th></tr></thead><tbody>${assets.map((a) => `<tr><td><strong>${escapeHtml(a.name)}</strong></td><td><code>${escapeHtml(a.asset_type)}</code></td><td>${escapeHtml(a.city)}</td><td><span class="badge badge-ok">${escapeHtml(a.status)}</span></td></tr>`).join("")}</tbody></table></div>
-    `;
-    return;
-  }
-
-  if (state.tab === "dispatch") {
-    let dispatches = demo.dispatches;
-    const verifiedIncidents = demo.incidents.filter((i) => i.verification_status === "verified");
-    if (!useLocal) {
-      try { const d = await apiFetch("/api/admin/dispatch"); dispatches = d.dispatches || dispatches; } catch { updateConnPill(false); }
-    }
-    main.innerHTML = `
-      <div class="page-header"><div><h1 class="page-title">Responder Dispatch &amp; Fleet Console</h1><p class="page-sub">Only human-verified incidents can be dispatched to field responders.</p></div></div>
-      ${localBannerHtml()}
-      <div class="card">
-        <div class="card-title"><span>Dispatch Verified Unit</span></div>
-        <form class="form-grid" onsubmit="dispatchUnit(event)">
-          <div>
-            <label>Verified Incident</label>
-            <select id="dsp-inc" required>
-              ${verifiedIncidents.length ? verifiedIncidents.map((i) => `<option value="${escapeHtml(i.id)}">${escapeHtml(i.title)} (${escapeHtml(i.city)})</option>`).join("") : `<option value="">Verify an incident first in Verification Desk</option>`}
-            </select>
-          </div>
-          <div><label>Unit Callsign</label><input id="dsp-call" placeholder="e.g. UP-112-PRV-08" required /></div>
-          <div><label>Unit Type</label><select id="dsp-type"><option value="police_prv">Police PRV (112)</option><option value="ambulance_108">Ambulance (108)</option><option value="fire_tender">Fire Tender (101)</option><option value="ndrf_team">NDRF Rescue</option></select></div>
-          <button class="btn btn-primary" type="submit" ${verifiedIncidents.length ? "" : "disabled"}>Dispatch Responder Unit</button>
-        </form>
-      </div>
-      <div class="card">
-        <table><thead><tr><th>Callsign</th><th>Type</th><th>Incident</th><th>Status</th></tr></thead><tbody>
-        ${dispatches.length ? dispatches.map((d) => `<tr><td><strong>${escapeHtml(d.unit_callsign)}</strong></td><td><code>${escapeHtml(d.unit_type)}</code></td><td><code>${escapeHtml(d.incident_id || "-")}</code></td><td><span class="badge badge-info">${escapeHtml(d.status)}</span></td></tr>`).join("") : `<tr><td colspan="4">No active dispatches.</td></tr>`}
-        </tbody></table>
-      </div>
-    `;
+    main.innerHTML = `<div class="page-header"><div><h1 class="page-title">Civil-Defense Readiness</h1><p class="page-sub">Mesh/SMS fallback status: ${escapeHtml(fallbackStatus)}</p></div></div>${localBannerHtml()}<div class="card"><table><thead><tr><th>Asset</th><th>Type</th><th>City</th><th>Status</th></tr></thead><tbody>${assets.map((a) => `<tr><td><strong>${escapeHtml(a.name)}</strong></td><td><code>${escapeHtml(a.asset_type)}</code></td><td>${escapeHtml(a.city)}</td><td><span class="badge badge-ok">${escapeHtml(a.status)}</span></td></tr>`).join("")}</tbody></table></div>`;
     return;
   }
 
@@ -1121,81 +1122,90 @@ async function renderAdmin() {
   }
   main.innerHTML = `
     <div class="page-header">
-      <div>
-        <h1 class="page-title">Forensic Evidence Vault (BSA 2023 Sec. 63) &amp; Audit Trail</h1>
-        <p class="page-sub">Tamper-evident SHA-256 chain of custody with Part A (Custodian) &amp; Part B (Expert) certificate export.</p>
-      </div>
+      <div><h1 class="page-title">Forensic Evidence Vault (BSA 2023 Sec. 63) &amp; Audit Trail</h1><p class="page-sub">Tamper-evident SHA-256 chain of custody with Part A &amp; Part B JSON export.</p></div>
       <button class="btn btn-primary btn-sm" onclick="exportBsaCertificate()">Export BSA Sec. 63 JSON</button>
     </div>
     ${localBannerHtml()}
-    <div class="card">
-      <div class="card-title"><span>Evidence Vault (SHA-256)</span></div>
-      <table><thead><tr><th>ID</th><th>Incident</th><th>SHA-256 Hash</th><th>Certificate</th></tr></thead><tbody>${evList.map((x) => `<tr><td><code>${escapeHtml(x.id)}</code></td><td><code>${escapeHtml(x.incident_id)}</code></td><td><code>${escapeHtml(String(x.sha256_hash || "").slice(0, 22))}...</code></td><td><span class="badge badge-ok">${escapeHtml(x.bsa_sec63_status || "Ready")}</span></td></tr>`).join("") || '<tr><td colspan="4">Empty</td></tr>'}</tbody></table>
-    </div>
-    <div class="card">
-      <div class="card-title"><span>Immutable Hash-Chained Audit Log</span></div>
-      <table><thead><tr><th>Action</th><th>Actor</th><th>Detail</th><th>Entry Hash</th></tr></thead><tbody>${audList.slice(0, 20).map((x) => `<tr><td><code>${escapeHtml(x.action)}</code></td><td>${escapeHtml(x.actor_role)}</td><td>${escapeHtml(x.detail || "-")}</td><td><code>${escapeHtml(String(x.entry_hash || "").slice(0, 16))}...</code></td></tr>`).join("")}</tbody></table>
-    </div>
+    <div class="card"><div class="card-title"><span>Evidence Vault (SHA-256)</span></div><table><thead><tr><th>ID</th><th>Incident</th><th>SHA-256 Hash</th><th>Status</th></tr></thead><tbody>${evList.map((x) => `<tr><td><code>${escapeHtml(x.id)}</code></td><td><code>${escapeHtml(x.incident_id)}</code></td><td><code>${escapeHtml(String(x.sha256_hash || "").slice(0, 22))}...</code></td><td><span class="badge badge-ok">${escapeHtml(x.bsa_sec63_status || "Ready")}</span></td></tr>`).join("") || '<tr><td colspan="4">Empty</td></tr>'}</tbody></table></div>
+    <div class="card"><div class="card-title"><span>Immutable Hash-Chained Audit Log</span></div><table><thead><tr><th>Action</th><th>Actor</th><th>Detail</th><th>Entry Hash</th></tr></thead><tbody>${audList.slice(0, 20).map((x) => `<tr><td><code>${escapeHtml(x.action)}</code></td><td>${escapeHtml(x.actor_role)}</td><td>${escapeHtml(x.detail || "-")}</td><td><code>${escapeHtml(String(x.entry_hash || "").slice(0, 16))}...</code></td></tr>`).join("")}</tbody></table></div>
   `;
 }
 
-function togglePrivacyMask() {
-  state.showPrivacyMask = !state.showPrivacyMask;
-  render();
-}
+function togglePrivacyMask() { state.showPrivacyMask = !state.showPrivacyMask; render(); }
 
 async function registerCameraNode(ev) {
   ev.preventDefault();
-  const demo = getDemoState();
-  const cam = {
-    id: `cam_${Date.now().toString().slice(-5)}`,
+  const payload = {
     name: document.getElementById("cam-name").value.trim(),
     city: document.getElementById("cam-city").value.trim(),
     lat: 28.57 + (Math.random() * 0.04 - 0.02),
     lon: 77.33 + (Math.random() * 0.04 - 0.02),
+    rtsp_endpoint: document.getElementById("cam-rtsp").value.trim(),
     legal_auth_ref: document.getElementById("cam-ref").value.trim(),
-    adapter_status: "awaiting_authorized_credentials",
-    stream_protocol: "RTSP/WebRTC",
+    sensor_type: "rgb_cctv",
+    privacy_mask_zones: ["residential_window_mask"],
   };
-  demo.cameras.unshift(cam);
-  demo.audit_logs.unshift({ action: "CAMERA_NODE_REGISTERED", actor_role: state.user.role, detail: `${cam.name} (${cam.legal_auth_ref})`, entry_hash: await computeSha256Hex(JSON.stringify(cam)) });
+  if (!isLocalMode()) {
+    try { await apiFetch("/api/admin/cameras", { method: "POST", body: JSON.stringify(payload) }); render(); return; } catch { updateConnPill(false); }
+  }
+  const demo = getDemoState();
+  demo.cameras.unshift(Object.assign({ id: `cam_${Date.now().toString().slice(-5)}`, adapter_status: "awaiting_authorized_credentials", stream_protocol: "RTSP/WebRTC" }, payload));
+  demo.audit_logs.unshift({ action: "CAMERA_NODE_REGISTERED", actor_role: state.user.role, detail: `${payload.name} (${payload.legal_auth_ref})`, entry_hash: await computeSha256Hex(JSON.stringify(payload)) });
   saveDemoState(demo);
   render();
 }
 
+async function ingestSensorCue(ev) {
+  ev.preventDefault();
+  const payload = {
+    node_id: "sen_01",
+    sensor_type: document.getElementById("sen-type").value,
+    observed_signal: document.getElementById("sen-sig").value.trim(),
+    ai_triage_score: 0.92,
+    severity: "critical",
+    lat: 31.6042,
+    lon: 74.5729,
+    city: document.getElementById("sen-city").value.trim(),
+  };
+  if (!isLocalMode()) {
+    try { await apiFetch("/api/admin/sensors/ingest", { method: "POST", body: JSON.stringify(payload) }); switchTab("incidents"); return; } catch { updateConnPill(false); }
+  }
+  const demo = getDemoState();
+  const id = `inc_sen_${Date.now().toString().slice(-5)}`;
+  const hash = await computeSha256Hex(JSON.stringify(payload));
+  demo.incidents.unshift({ id, title: `Sensor Cue: ${payload.sensor_type.toUpperCase()}`, city: payload.city, lat: payload.lat, lon: payload.lon, category_code: "CHECKPOINT_ANOMALY", observed_sensor_cue: payload.observed_signal, ai_triage_score: payload.ai_triage_score, verification_status: "pending_human_verification", public_approved: false, severity: "critical", evidence_sha256: hash });
+  saveDemoState(demo);
+  switchTab("incidents");
+}
+
 async function injectSyntheticIncident(ev) {
   ev.preventDefault();
-  const demo = getDemoState();
-  const id = `inc_syn_${Date.now().toString().slice(-5)}`;
-  const title = document.getElementById("inc-title").value.trim();
-  const city = document.getElementById("inc-city").value.trim();
-  const cue = document.getElementById("inc-cue").value.trim();
-  const hash = await computeSha256Hex(`${id}:${title}:${cue}`);
-  demo.incidents.unshift({
-    id,
-    title: `${title} (Synthetic Test Cue)`,
-    city,
+  const payload = {
+    source_type: "camera_cv",
+    category_code: document.getElementById("inc-cat").value,
+    title: document.getElementById("inc-title").value.trim(),
+    city: document.getElementById("inc-city").value.trim(),
     lat: 28.58,
     lon: 77.34,
-    category_code: "SENSOR_CUE",
-    observed_sensor_cue: cue,
+    observed_sensor_cue: document.getElementById("inc-cue").value.trim(),
     ai_triage_score: 0.88,
-    verification_status: "pending_human_verification",
-    public_approved: false,
     severity: "high",
-    evidence_sha256: hash,
-  });
+    evidence_summary: "Synthetic test cue for human verification desk",
+  };
+  if (!isLocalMode()) {
+    try { await apiFetch("/api/admin/incidents", { method: "POST", body: JSON.stringify(payload) }); render(); return; } catch { updateConnPill(false); }
+  }
+  const demo = getDemoState();
+  const id = `inc_syn_${Date.now().toString().slice(-5)}`;
+  const hash = await computeSha256Hex(`${id}:${payload.title}:${payload.observed_sensor_cue}`);
+  demo.incidents.unshift(Object.assign({ id, verification_status: "pending_human_verification", public_approved: false, evidence_sha256: hash }, payload));
   saveDemoState(demo);
   render();
 }
 
 async function toggleLayer(key, enabled) {
   if (!isLocalMode()) {
-    try {
-      await apiFetch(`/api/admin/public-controls/${key}`, { method: "PUT", body: JSON.stringify({ enabled }) });
-      render();
-      return;
-    } catch { updateConnPill(false); }
+    try { await apiFetch(`/api/admin/public-controls/${key}`, { method: "PUT", body: JSON.stringify({ enabled }) }); render(); return; } catch { updateConnPill(false); }
   }
   const demo = getDemoState();
   const item = demo.controls.find((c) => c.layer_key === key && !c.locked_private);
@@ -1209,17 +1219,19 @@ async function toggleLayer(key, enabled) {
 
 async function publishAdvisory(ev) {
   ev.preventDefault();
-  const demo = getDemoState();
-  const adv = {
-    id: `adv_${Date.now().toString().slice(-5)}`,
+  const payload = {
     city: document.getElementById("adv-city").value.trim(),
     title: document.getElementById("adv-title").value.trim(),
     body: document.getElementById("adv-body").value.trim(),
+    advisory_type: "official_advisory",
     severity: "advisory",
-    created_at: new Date().toLocaleString(),
   };
-  demo.advisories.unshift(adv);
-  demo.audit_logs.unshift({ action: "ADVISORY_PUBLISHED", actor_role: state.user.role, detail: adv.title, entry_hash: await computeSha256Hex(JSON.stringify(adv)) });
+  if (!isLocalMode()) {
+    try { await apiFetch("/api/admin/advisories", { method: "POST", body: JSON.stringify(payload) }); render(); return; } catch { updateConnPill(false); }
+  }
+  const demo = getDemoState();
+  demo.advisories.unshift(Object.assign({ id: `adv_${Date.now().toString().slice(-5)}`, created_at: new Date().toLocaleString() }, payload));
+  demo.audit_logs.unshift({ action: "ADVISORY_PUBLISHED", actor_role: state.user.role, detail: payload.title, entry_hash: await computeSha256Hex(JSON.stringify(payload)) });
   saveDemoState(demo);
   render();
 }
@@ -1227,10 +1239,7 @@ async function publishAdvisory(ev) {
 async function verifyIncident(id, decision) {
   if (!isLocalMode()) {
     try {
-      await apiFetch(`/api/admin/incidents/${id}/verify`, {
-        method: "POST",
-        body: JSON.stringify({ decision, note: "Verified by operator", approve_public: decision === "verify" }),
-      });
+      await apiFetch(`/api/admin/incidents/${id}/verify`, { method: "POST", body: JSON.stringify({ decision, note: "Verified by operator", approve_public: decision === "verify" }) });
       render();
       return;
     } catch { updateConnPill(false); }
@@ -1240,9 +1249,7 @@ async function verifyIncident(id, decision) {
   if (inc) {
     inc.verification_status = decision === "verify" ? "verified" : "dismissed";
     inc.public_approved = decision === "verify";
-    if (decision === "verify") {
-      demo.evidence.unshift({ id: `ev_${Date.now().toString().slice(-5)}`, incident_id: inc.id, sha256_hash: inc.evidence_sha256, bsa_sec63_status: "Part A + Part B Ready", created_at: new Date().toLocaleString() });
-    }
+    if (decision === "verify") demo.evidence.unshift({ id: `ev_${Date.now().toString().slice(-5)}`, incident_id: inc.id, sha256_hash: inc.evidence_sha256, bsa_sec63_status: "Part A + Part B Ready", created_at: new Date().toLocaleString() });
     demo.audit_logs.unshift({ action: decision === "verify" ? "INCIDENT_VERIFIED" : "INCIDENT_DISMISSED", actor_role: state.user.role, detail: inc.title, entry_hash: await computeSha256Hex(`${id}:${decision}:${Date.now()}`) });
     saveDemoState(demo);
   }
@@ -1251,17 +1258,18 @@ async function verifyIncident(id, decision) {
 
 async function dispatchUnit(ev) {
   ev.preventDefault();
-  const demo = getDemoState();
-  const dsp = {
-    id: `dsp_${Date.now().toString().slice(-5)}`,
+  const payload = {
     incident_id: document.getElementById("dsp-inc").value,
     unit_callsign: document.getElementById("dsp-call").value.trim(),
     unit_type: document.getElementById("dsp-type").value,
-    status: "dispatched",
-    updated_at: new Date().toLocaleString(),
+    notes: "Dispatched from Command Console",
   };
-  demo.dispatches.unshift(dsp);
-  demo.audit_logs.unshift({ action: "UNIT_DISPATCHED", actor_role: state.user.role, detail: `${dsp.unit_callsign} -> ${dsp.incident_id}`, entry_hash: await computeSha256Hex(JSON.stringify(dsp)) });
+  if (!isLocalMode()) {
+    try { await apiFetch("/api/admin/dispatch", { method: "POST", body: JSON.stringify(payload) }); render(); return; } catch { updateConnPill(false); }
+  }
+  const demo = getDemoState();
+  demo.dispatches.unshift(Object.assign({ id: `dsp_${Date.now().toString().slice(-5)}`, status: "dispatched", updated_at: new Date().toLocaleString() }, payload));
+  demo.audit_logs.unshift({ action: "UNIT_DISPATCHED", actor_role: state.user.role, detail: `${payload.unit_callsign} -> ${payload.incident_id}`, entry_hash: await computeSha256Hex(JSON.stringify(payload)) });
   saveDemoState(demo);
   render();
 }
@@ -1289,8 +1297,6 @@ function render() {
   else renderAdmin();
 }
 
-if ("serviceWorker" in navigator) {
-  navigator.serviceWorker.register("sw.js").catch(() => {});
-}
-
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+updateClock();
 checkApiHealth().finally(() => render());
