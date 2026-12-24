@@ -620,9 +620,15 @@
             ${CRIME_SCENARIOS.map((s) => `<button type="button" class="btn btn-sm ${s.id === scn.id ? "btn-primary" : ""}" onclick="window.CrimeHub.selectScenario('${s.id}')">${window.escapeHtml(s.label)}</button>`).join("")}
           </div>
           <canvas id="crime-live-canvas" width="540" height="235" style="width:100%;height:235px;border-radius:10px;border:1px solid #1e3252;display:block;"></canvas>
-          <div style="margin-top:10px;font-size:12.5px;color:var(--muted);">
-            <strong style="color:var(--text);">${window.escapeHtml(scn.title)}</strong><br/>
-            Observed Cue: ${window.escapeHtml(scn.cue)}
+          <div style="margin-top:10px;padding:10px 12px;border-radius:8px;background:rgba(15,28,52,0.85);border:1px solid ${scn.severity === "critical" ? "#f43f5e" : "#f59e0b"};font-size:12px;line-height:1.5;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px;">
+              <strong style="color:var(--text);">Automated Forensic Analysis &amp; Judgement</strong>
+              <span class="badge ${scn.severity === "critical" ? "badge-danger" : "badge-warn"}">${window.escapeHtml(scn.severity.toUpperCase())} - HUMAN GATE REQUIRED</span>
+            </div>
+            <div><strong style="color:#7dd3fc;">Observable Cue:</strong> ${window.escapeHtml(scn.cue)}</div>
+            <div style="margin-top:3px;"><strong style="color:#7dd3fc;">AI Confidence:</strong> ${Math.round(scn.score * 100)}% | <strong style="color:#7dd3fc;">Recommended Unit:</strong> ${window.escapeHtml(scn.defaultUnit.callsign)} (${window.escapeHtml(scn.defaultUnit.type)})</div>
+            <div style="margin-top:3px;"><strong style="color:#7dd3fc;">Applicable Law:</strong> ${window.escapeHtml(scn.defaultCase.sections)} | ${window.escapeHtml(scn.defaultFine.section)}</div>
+            <div style="margin-top:3px;color:var(--muted);">Policy Verdict: Auto-dispatch, e-Challan fines, and e-FIR filing remain hard-blocked (HTTP 409) until a duty officer verifies this cue.</div>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">
             <button type="button" class="btn btn-danger btn-sm" onclick="window.CrimeHub.captureLiveCrime()">Capture Crime &amp; Queue to Verification Gate</button>

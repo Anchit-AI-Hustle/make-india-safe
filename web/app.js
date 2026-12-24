@@ -386,7 +386,7 @@ async function searchMapLocation(ev) {
   const q = inp.value.trim();
   if (!q) return;
   const expanded = expandIndianLocalityQuery(q);
-  if (st) st.textContent = "Searching India...";
+  if (st) st.textContent = "Searching location...";
   try {
     let lat, lon, displayName, targetZoom = 19, sourceLabel = "OSM India";
     const localFirst = matchLocalIndiaPlace(q);
@@ -405,8 +405,17 @@ async function searchMapLocation(ev) {
         if (fb) {
           lat = fb.lat; lon = fb.lon; displayName = fb.name; targetZoom = fb.zoom || 18; sourceLabel = "India Locality Index";
         } else {
-          if (st) st.textContent = "Place not found in India (try adding city, e.g. New Delhi)";
-          return;
+          const resG = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(q)}`);
+          const rowsG = await resG.json();
+          if (rowsG && rowsG.length) {
+            lat = Number(rowsG[0].lat);
+            lon = Number(rowsG[0].lon);
+            displayName = rowsG[0].display_name;
+            sourceLabel = "OSM Global";
+          } else {
+            if (st) st.textContent = "Location not found (try adding city or country)";
+            return;
+          }
         }
       }
     }
@@ -421,13 +430,14 @@ async function searchMapLocation(ev) {
         `<strong>${escapeHtml(displayName)}</strong>` +
         `<div style="font-size:11px;color:#64748b;margin-top:2px;">Matched via ${escapeHtml(sourceLabel)} (${lat.toFixed(5)}, ${lon.toFixed(5)})</div>` +
         `<div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px;">` +
-        `<button class="btn btn-primary btn-sm" onclick="zoomToStreet(${lat},${lon},21)">House Max (z21)</button>` +
+        `<button class="btn btn-primary btn-sm" onclick="openEmbeddedStreetView(${lat},${lon},'${escapeHtml(displayName.split(',')[0].replace(/'/g, ''))}')">Real Street View 360</button>` +
+        `<button class="btn btn-sm" onclick="zoomToStreet(${lat},${lon},21)">House Max (z21)</button>` +
         `<button class="btn btn-sm" onclick="zoomToStreet(${lat},${lon},19)">Street (z19)</button>` +
-        `<button class="btn btn-sm" onclick="zoomToStreet(${lat},${lon},16)">Area (z16)</button>` +
-        `<a class="btn btn-sm" href="${sv}" target="_blank" rel="noopener" style="text-decoration:none;">Street View 360</a></div>`
+        `<a class="btn btn-sm" href="${sv}" target="_blank" rel="noopener" style="text-decoration:none;">Open Full 360</a></div>`
       )
       .openPopup();
-    if (st) st.textContent = `Zoomed to ${sourceLabel} (z${targetZoom})`;
+    openEmbeddedStreetView(lat, lon, displayName.split(",")[0]);
+    if (st) st.textContent = `Zoomed to ${sourceLabel} (z${targetZoom}) + Real Street View`;
   } catch {
     const fb = matchLocalIndiaPlace(q) || matchLocalIndiaPlace(expanded);
     if (fb) {
@@ -458,7 +468,7 @@ function tacticalPillBarHtml(showLayerToggles) {
       </div>
       <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
         <form onsubmit="searchMapLocation(event)" style="display:flex;align-items:center;gap:6px;">
-          <input id="map-search-q" type="text" placeholder="Search India street/area (e.g. GK2 New Delhi, Sec 18 Noida)" style="width:270px;padding:6px 9px;font-size:12px;" />
+          <input id="map-search-q" type="text" placeholder="Search any street, area or city (e.g. GK2, Greater Kailash, London)" style="width:270px;padding:6px 9px;font-size:12px;" />
           <button type="submit" class="btn btn-primary btn-sm">Zoom Street</button>
         </form>
         <span id="map-search-status" style="font-size:11px;color:var(--primary);"></span>
@@ -471,10 +481,61 @@ function tacticalPillBarHtml(showLayerToggles) {
         <button type="button" class="btn btn-sm" onclick="setMapZoom(13)">City</button>
         <button type="button" class="btn btn-sm" onclick="setMapZoom(19)">Street z19</button>
         <button type="button" class="btn btn-sm" onclick="setMapZoom(21)">House z21</button>
+        <button type="button" class="btn btn-primary btn-sm" onclick="openStreetViewAtMapCenter()">Real Street View 360</button>
         <span id="map-zoom-badge" class="badge badge-info" style="font-size:11px;">Zoom 5 / 22</span>
       </div>
     </div>
   `;
+}
+
+function embeddedStreetViewBoxHtml(defaultLat, defaultLon, defaultTitle) {
+  const lat = Number(defaultLat || 28.5417);
+  const lon = Number(defaultLon || 77.2387);
+  const title = defaultTitle || "Outer Ring Rd / Greater Kailash (Click any road on map to update)";
+  return `
+    <div id="mis-sv-card" class="card" style="margin-top:12px;border-color:#38bdf8;">
+      <div class="card-title" style="flex-wrap:wrap;gap:8px;">
+        <span><strong id="mis-sv-title">Real Street View 360: ${escapeHtml(title)}</strong><div id="mis-sv-coords" style="font-size:11px;color:var(--muted);font-weight:400;">${lat.toFixed(5)}, ${lon.toFixed(5)} | Real-world street-level view of people, cars, houses &amp; shops (click anywhere on the map to move)</div></span>
+        <div style="display:flex;gap:5px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-sm" onclick="rotateEmbeddedStreetView(0)">North</button>
+          <button type="button" class="btn btn-sm" onclick="rotateEmbeddedStreetView(90)">East</button>
+          <button type="button" class="btn btn-sm" onclick="rotateEmbeddedStreetView(180)">South</button>
+          <button type="button" class="btn btn-sm" onclick="rotateEmbeddedStreetView(270)">West</button>
+          <a id="mis-sv-ext" class="btn btn-primary btn-sm" target="_blank" rel="noopener" style="text-decoration:none;" href="https://www.google.com/maps/@?api=1&amp;map_action=pano&amp;viewpoint=${lat},${lon}">Open Fullscreen 360</a>
+        </div>
+      </div>
+      <iframe id="mis-sv-iframe" src="https://maps.google.com/maps?q=&amp;layer=c&amp;cbll=${lat},${lon}&amp;cbp=12,0,0,0,0&amp;output=svembed" style="width:100%;height:380px;border:0;border-radius:10px;background:#050b16;display:block;" loading="lazy" referrerpolicy="no-referrer-when-downgrade" allowfullscreen title="Real Street View 360"></iframe>
+    </div>
+  `;
+}
+
+function openEmbeddedStreetView(lat, lon, label, heading) {
+  state.sv = { lat: Number(lat), lon: Number(lon), label: label || "Selected Street", heading: heading != null ? Number(heading) : ((state.sv && state.sv.heading) || 0) };
+  const fr = document.getElementById("mis-sv-iframe");
+  const ti = document.getElementById("mis-sv-title");
+  const co = document.getElementById("mis-sv-coords");
+  const ex = document.getElementById("mis-sv-ext");
+  if (!fr) return;
+  if (ti) ti.textContent = "Real Street View 360: " + state.sv.label;
+  if (co) co.textContent = `${state.sv.lat.toFixed(5)}, ${state.sv.lon.toFixed(5)} | Heading ${state.sv.heading} deg | Click any road on map to inspect houses, shops & cars`;
+  const key = localStorage.getItem("mis_gmaps_key") || "";
+  fr.src = key
+    ? `https://www.google.com/maps/embed/v1/streetview?key=${encodeURIComponent(key)}&location=${state.sv.lat},${state.sv.lon}&heading=${state.sv.heading}&pitch=0`
+    : `https://maps.google.com/maps?q=&layer=c&cbll=${state.sv.lat},${state.sv.lon}&cbp=12,${state.sv.heading},0,0,0&output=svembed`;
+  if (ex) ex.href = `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${state.sv.lat},${state.sv.lon}&heading=${state.sv.heading}`;
+}
+
+function rotateEmbeddedStreetView(h) {
+  const s = state.sv || { lat: 28.5417, lon: 77.2387, label: "Selected Street" };
+  openEmbeddedStreetView(s.lat, s.lon, s.label, h);
+}
+
+function openStreetViewAtMapCenter() {
+  if (!state.mapInstance) return;
+  const c = state.mapInstance.getCenter();
+  openEmbeddedStreetView(c.lat, c.lng, "Current Map Center", 0);
+  const card = document.getElementById("mis-sv-card");
+  if (card) card.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
 function localBannerHtml() {
@@ -583,6 +644,11 @@ function initLeaflet(elId, center, markers) {
   state.mapBoundsPoints = pts;
   state.mapInstance = map;
   map.on("zoomend", updateMapZoomBadge);
+  map.on("click", (e) => {
+    if (document.getElementById("mis-sv-iframe")) {
+      openEmbeddedStreetView(e.latlng.lat, e.latlng.lng, "Clicked Street");
+    }
+  });
   updateMapZoomBadge();
   setTimeout(() => {
     if (state.mapInstance === map) {
@@ -725,6 +791,7 @@ async function renderCitizen() {
       ${localBannerHtml()}
       ${tacticalPillBarHtml(false)}
       <div class="map-frame"><div id="citizen-map" class="map-box tall"></div></div>
+      ${embeddedStreetViewBoxHtml(28.5417, 77.2387, "Outer Ring Rd / Greater Kailash, New Delhi")}
     `;
     let markers = [];
     try {
@@ -1147,6 +1214,7 @@ async function renderAdmin() {
       ${localBannerHtml()}
       ${tacticalPillBarHtml(true)}
       <div class="map-frame"><div id="admin-map" class="map-box tall"></div></div>
+      ${embeddedStreetViewBoxHtml(28.5417, 77.2387, "Outer Ring Rd / Greater Kailash, New Delhi")}
     `;
     initLeaflet("admin-map", [22.5937, 78.9629], buildAdminMarkers(mapData));
     return;
