@@ -12,6 +12,7 @@ const state = {
   user: JSON.parse(localStorage.getItem("mis_user") || "null"),
   authMode: "login",
   pendingSignup: null,
+  showAuthPanel: false,
   apiOnline: null,
   showPrivacyMask: true,
   mapLayers: { cameras: true, greyspots: true, bays: true, benchmarks: true, corridors: true, incidents: true, sensors: true, shelters: true },
@@ -196,6 +197,11 @@ function escapeHtml(s) {
 
 function isLocalMode() {
   return state.apiOnline === false || (state.user && state.user.local_only);
+}
+
+function openAuthView() {
+  state.showAuthPanel = !state.showAuthPanel;
+  render();
 }
 
 function enterDemoCommandRoom() {
@@ -427,7 +433,8 @@ async function renderCitizen() {
       feed = await apiFetch("/api/citizen/feed");
     } catch {
       updateConnPill(false);
-      const demo = getDemoState();
+      const activeUser = (state.user && state.user.role !== "citizen") ? state.user : { id: "preview_cmd", full_name: "Duty Commander (Preview)", role: "national_commander", jurisdiction: "All India", local_only: true };
+  const demo = getDemoState();
       const pubAdvisories = demo.controls.find((c) => c.layer_key === "public_advisories")?.enabled !== false;
       feed = {
         banner_status: demo.open_sos > 0 ? "emergency" : "advisory",
@@ -493,7 +500,8 @@ async function renderCitizen() {
       ];
     } catch {
       updateConnPill(false);
-      const demo = getDemoState();
+      const activeUser = (state.user && state.user.role !== "citizen") ? state.user : { id: "preview_cmd", full_name: "Duty Commander (Preview)", role: "national_commander", jurisdiction: "All India", local_only: true };
+  const demo = getDemoState();
       const showHaz = demo.controls.find((c) => c.layer_key === "verified_road_hazards")?.enabled !== false;
       const showSh = demo.controls.find((c) => c.layer_key === "shelters_hospitals")?.enabled !== false;
       if (showHaz) demo.incidents.filter((i) => i.verification_status === "verified" && i.public_approved).forEach((i) => markers.push({ lat: i.lat, lon: i.lon, city: i.city, kind: "incident", title: i.title, sub: `Verified Public Incident (${i.severity})` }));
@@ -595,7 +603,7 @@ function renderPhoneAuthCard(defaultRole) {
       <div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
         <div>
           <strong>Signed in as ${escapeHtml(state.user.full_name || "User")}</strong>
-          <div style="font-size:12px;color:var(--muted);">Mobile: +91 ${escapeHtml(state.user.phone || "-")} | Role: ${escapeHtml(state.user.role)}</div>
+          <div style="font-size:12px;color:var(--muted);">Mobile: +91 ${escapeHtml(state.user.phone || "-")} | Role: ${escapeHtml((state.user && state.user.role) || "national_commander")}</div>
         </div>
         <button class="btn btn-sm" onclick="adminLogout()">Sign Out</button>
       </div>
@@ -655,6 +663,7 @@ async function phoneAuthSubmit(ev, defaultRole) {
     state.user = data.user;
     state.pendingSignup = null;
     state.authMode = "login";
+    state.showAuthPanel = false;
     localStorage.setItem("mis_token", state.token);
     localStorage.setItem("mis_user", JSON.stringify(state.user));
     render();
@@ -686,6 +695,7 @@ async function phoneAuthSubmit(ev, defaultRole) {
     state.user = { id: rec.id, phone: rec.phone, full_name: rec.full_name, role: rec.role, jurisdiction: rec.jurisdiction || "Noida", local_only: true };
     state.pendingSignup = null;
     state.authMode = "login";
+    state.showAuthPanel = false;
     localStorage.setItem("mis_token", state.token);
     localStorage.setItem("mis_user", JSON.stringify(state.user));
     render();
@@ -720,7 +730,8 @@ async function sendCitizenSos() {
     out.innerHTML = `<span class="badge badge-danger">Received by API</span> Ticket: <code>${escapeHtml(res.id)}</code>. Please also dial <strong>112</strong>.`;
   } catch {
     updateConnPill(false);
-    const demo = getDemoState();
+    const activeUser = (state.user && state.user.role !== "citizen") ? state.user : { id: "preview_cmd", full_name: "Duty Commander (Preview)", role: "national_commander", jurisdiction: "All India", local_only: true };
+  const demo = getDemoState();
     const id = `sos_local_${Date.now().toString().slice(-5)}`;
     const hash = await computeSha256Hex(`${id}:sos:Noida`);
     demo.open_sos = (demo.open_sos || 0) + 1;
@@ -746,7 +757,8 @@ async function submitHazardReport(ev) {
     ev.target.reset();
   } catch {
     updateConnPill(false);
-    const demo = getDemoState();
+    const activeUser = (state.user && state.user.role !== "citizen") ? state.user : { id: "preview_cmd", full_name: "Duty Commander (Preview)", role: "national_commander", jurisdiction: "All India", local_only: true };
+  const demo = getDemoState();
     const id = `rep_local_${Date.now().toString().slice(-5)}`;
     const hash = await computeSha256Hex(`${id}:${rType}:${city}:${desc}`);
     demo.incidents.unshift({ id, title: `Citizen Report: ${rType.replace(/_/g, " ")}`, city, lat: 28.58, lon: 77.33, category_code: rType.toUpperCase(), observed_sensor_cue: desc, ai_triage_score: 0.78, verification_status: "pending_human_verification", public_approved: false, severity: "medium", evidence_sha256: hash });
@@ -776,19 +788,21 @@ function buildAdminMarkers(data) {
 
 async function renderAdmin() {
   const main = document.getElementById("main-content");
-  if (!state.token || !state.user || state.user.role === "citizen") {
+  if (state.showAuthPanel) {
     main.innerHTML = `
       <div class="page-header">
         <div>
-          <h1 class="page-title">National Command Centre Authorization</h1>
-          <p class="page-sub">Sign in with your 10-digit mobile number &amp; 4-digit PIN, or launch the 1-Click Preview Command Room.</p>
+          <h1 class="page-title">Sign In or Quick Sign-Up (10-Digit Mobile + 4-Digit PIN)</h1>
+          <p class="page-sub">New numbers automatically carry into quick sign-up. Return anytime to the live Command Room.</p>
         </div>
+        <button class="btn btn-sm" onclick="openAuthView()">Back to Command Room</button>
       </div>
       ${renderPhoneAuthCard("national_commander")}
     `;
     return;
   }
 
+  const activeUser = (state.user && state.user.role !== "citizen") ? state.user : { id: "preview_cmd", full_name: "Duty Commander (Preview)", role: "national_commander", jurisdiction: "All India", local_only: true };
   const demo = getDemoState();
   const useLocal = isLocalMode();
 
@@ -820,7 +834,7 @@ async function renderAdmin() {
       <div class="page-header">
         <div>
           <h1 class="page-title">National Situational Awareness Command Room</h1>
-          <p class="page-sub">Duty Officer: ${escapeHtml(state.user.full_name)} (${escapeHtml(state.user.role)}) | Jurisdiction: ${escapeHtml(state.user.jurisdiction || "All India")}</p>
+          <p class="page-sub">Duty Officer: ${escapeHtml((state.user && state.user.full_name) || "Duty Commander (Preview)")} (${escapeHtml((state.user && state.user.role) || "national_commander")}) | Jurisdiction: ${escapeHtml((state.user && state.user.jurisdiction) || "All India")}</p>
         </div>
         <button class="btn btn-sm" onclick="adminLogout()">Sign Out</button>
       </div>
@@ -1148,9 +1162,10 @@ async function registerCameraNode(ev) {
   if (!isLocalMode()) {
     try { await apiFetch("/api/admin/cameras", { method: "POST", body: JSON.stringify(payload) }); render(); return; } catch { updateConnPill(false); }
   }
+  const activeUser = (state.user && state.user.role !== "citizen") ? state.user : { id: "preview_cmd", full_name: "Duty Commander (Preview)", role: "national_commander", jurisdiction: "All India", local_only: true };
   const demo = getDemoState();
   demo.cameras.unshift(Object.assign({ id: `cam_${Date.now().toString().slice(-5)}`, adapter_status: "awaiting_authorized_credentials", stream_protocol: "RTSP/WebRTC" }, payload));
-  demo.audit_logs.unshift({ action: "CAMERA_NODE_REGISTERED", actor_role: state.user.role, detail: `${payload.name} (${payload.legal_auth_ref})`, entry_hash: await computeSha256Hex(JSON.stringify(payload)) });
+  demo.audit_logs.unshift({ action: "CAMERA_NODE_REGISTERED", actor_role: (state.user && state.user.role) || "national_commander", detail: `${payload.name} (${payload.legal_auth_ref})`, entry_hash: await computeSha256Hex(JSON.stringify(payload)) });
   saveDemoState(demo);
   render();
 }
@@ -1170,6 +1185,7 @@ async function ingestSensorCue(ev) {
   if (!isLocalMode()) {
     try { await apiFetch("/api/admin/sensors/ingest", { method: "POST", body: JSON.stringify(payload) }); switchTab("incidents"); return; } catch { updateConnPill(false); }
   }
+  const activeUser = (state.user && state.user.role !== "citizen") ? state.user : { id: "preview_cmd", full_name: "Duty Commander (Preview)", role: "national_commander", jurisdiction: "All India", local_only: true };
   const demo = getDemoState();
   const id = `inc_sen_${Date.now().toString().slice(-5)}`;
   const hash = await computeSha256Hex(JSON.stringify(payload));
@@ -1195,6 +1211,7 @@ async function injectSyntheticIncident(ev) {
   if (!isLocalMode()) {
     try { await apiFetch("/api/admin/incidents", { method: "POST", body: JSON.stringify(payload) }); render(); return; } catch { updateConnPill(false); }
   }
+  const activeUser = (state.user && state.user.role !== "citizen") ? state.user : { id: "preview_cmd", full_name: "Duty Commander (Preview)", role: "national_commander", jurisdiction: "All India", local_only: true };
   const demo = getDemoState();
   const id = `inc_syn_${Date.now().toString().slice(-5)}`;
   const hash = await computeSha256Hex(`${id}:${payload.title}:${payload.observed_sensor_cue}`);
@@ -1207,11 +1224,12 @@ async function toggleLayer(key, enabled) {
   if (!isLocalMode()) {
     try { await apiFetch(`/api/admin/public-controls/${key}`, { method: "PUT", body: JSON.stringify({ enabled }) }); render(); return; } catch { updateConnPill(false); }
   }
+  const activeUser = (state.user && state.user.role !== "citizen") ? state.user : { id: "preview_cmd", full_name: "Duty Commander (Preview)", role: "national_commander", jurisdiction: "All India", local_only: true };
   const demo = getDemoState();
   const item = demo.controls.find((c) => c.layer_key === key && !c.locked_private);
   if (item) {
     item.enabled = enabled;
-    demo.audit_logs.unshift({ action: "PUBLIC_LAYER_TOGGLED", actor_role: state.user.role, detail: `${key} -> ${enabled ? "visible" : "hidden"}`, entry_hash: await computeSha256Hex(`${key}:${enabled}:${Date.now()}`) });
+    demo.audit_logs.unshift({ action: "PUBLIC_LAYER_TOGGLED", actor_role: (state.user && state.user.role) || "national_commander", detail: `${key} -> ${enabled ? "visible" : "hidden"}`, entry_hash: await computeSha256Hex(`${key}:${enabled}:${Date.now()}`) });
     saveDemoState(demo);
   }
   render();
@@ -1229,9 +1247,10 @@ async function publishAdvisory(ev) {
   if (!isLocalMode()) {
     try { await apiFetch("/api/admin/advisories", { method: "POST", body: JSON.stringify(payload) }); render(); return; } catch { updateConnPill(false); }
   }
+  const activeUser = (state.user && state.user.role !== "citizen") ? state.user : { id: "preview_cmd", full_name: "Duty Commander (Preview)", role: "national_commander", jurisdiction: "All India", local_only: true };
   const demo = getDemoState();
   demo.advisories.unshift(Object.assign({ id: `adv_${Date.now().toString().slice(-5)}`, created_at: new Date().toLocaleString() }, payload));
-  demo.audit_logs.unshift({ action: "ADVISORY_PUBLISHED", actor_role: state.user.role, detail: payload.title, entry_hash: await computeSha256Hex(JSON.stringify(payload)) });
+  demo.audit_logs.unshift({ action: "ADVISORY_PUBLISHED", actor_role: (state.user && state.user.role) || "national_commander", detail: payload.title, entry_hash: await computeSha256Hex(JSON.stringify(payload)) });
   saveDemoState(demo);
   render();
 }
@@ -1244,13 +1263,14 @@ async function verifyIncident(id, decision) {
       return;
     } catch { updateConnPill(false); }
   }
+  const activeUser = (state.user && state.user.role !== "citizen") ? state.user : { id: "preview_cmd", full_name: "Duty Commander (Preview)", role: "national_commander", jurisdiction: "All India", local_only: true };
   const demo = getDemoState();
   const inc = demo.incidents.find((i) => i.id === id);
   if (inc) {
     inc.verification_status = decision === "verify" ? "verified" : "dismissed";
     inc.public_approved = decision === "verify";
     if (decision === "verify") demo.evidence.unshift({ id: `ev_${Date.now().toString().slice(-5)}`, incident_id: inc.id, sha256_hash: inc.evidence_sha256, bsa_sec63_status: "Part A + Part B Ready", created_at: new Date().toLocaleString() });
-    demo.audit_logs.unshift({ action: decision === "verify" ? "INCIDENT_VERIFIED" : "INCIDENT_DISMISSED", actor_role: state.user.role, detail: inc.title, entry_hash: await computeSha256Hex(`${id}:${decision}:${Date.now()}`) });
+    demo.audit_logs.unshift({ action: decision === "verify" ? "INCIDENT_VERIFIED" : "INCIDENT_DISMISSED", actor_role: (state.user && state.user.role) || "national_commander", detail: inc.title, entry_hash: await computeSha256Hex(`${id}:${decision}:${Date.now()}`) });
     saveDemoState(demo);
   }
   render();
@@ -1267,14 +1287,16 @@ async function dispatchUnit(ev) {
   if (!isLocalMode()) {
     try { await apiFetch("/api/admin/dispatch", { method: "POST", body: JSON.stringify(payload) }); render(); return; } catch { updateConnPill(false); }
   }
+  const activeUser = (state.user && state.user.role !== "citizen") ? state.user : { id: "preview_cmd", full_name: "Duty Commander (Preview)", role: "national_commander", jurisdiction: "All India", local_only: true };
   const demo = getDemoState();
   demo.dispatches.unshift(Object.assign({ id: `dsp_${Date.now().toString().slice(-5)}`, status: "dispatched", updated_at: new Date().toLocaleString() }, payload));
-  demo.audit_logs.unshift({ action: "UNIT_DISPATCHED", actor_role: state.user.role, detail: `${payload.unit_callsign} -> ${payload.incident_id}`, entry_hash: await computeSha256Hex(JSON.stringify(payload)) });
+  demo.audit_logs.unshift({ action: "UNIT_DISPATCHED", actor_role: (state.user && state.user.role) || "national_commander", detail: `${payload.unit_callsign} -> ${payload.incident_id}`, entry_hash: await computeSha256Hex(JSON.stringify(payload)) });
   saveDemoState(demo);
   render();
 }
 
 function exportBsaCertificate() {
+  const activeUser = (state.user && state.user.role !== "citizen") ? state.user : { id: "preview_cmd", full_name: "Duty Commander (Preview)", role: "national_commander", jurisdiction: "All India", local_only: true };
   const demo = getDemoState();
   const payload = {
     standard: "Bharatiya Sakshya Adhiniyam (BSA) 2023 Section 63",
@@ -1293,6 +1315,8 @@ function exportBsaCertificate() {
 function render() {
   destroyMap();
   renderNav();
+  const authBtn = document.getElementById("btn-auth-modal");
+  if (authBtn) authBtn.textContent = (state.user && state.token) ? `${state.user.full_name.split(" ")[0]} (Account)` : "Sign In (PIN)";
   if (state.portal === "citizen") renderCitizen();
   else renderAdmin();
 }
