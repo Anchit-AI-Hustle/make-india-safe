@@ -14,7 +14,14 @@ printf %s "$APP_SECRET" | npx wrangler secret put APP_SECRET
 
 Set `APP_SECRET` before anyone signs in, and never change it afterwards. Cloudflare will not show it again. A different value makes every password and all stored evidence unreadable.
 
-`wrangler.jsonc` attaches `make-india-safe.anchit-tandon.com`. If another project already uses that name, remove it there first.
+### Moving the domain from Cloudflare Pages
+
+A Cloudflare Pages project named `make-india-safe` is connected to this repository and holds the domain. It publishes the files of `main` as they are and cannot run this product. Do the steps in this order, so that the domain is empty only for a moment:
+
+1. Deploy the Worker without the domain: remove the `routes` line from `wrangler.jsonc` for this first deployment, then check the product on its `workers.dev` address.
+2. In the Pages project, open Custom domains and remove `make-india-safe.anchit-tandon.com`. Under Settings, disconnect the repository or pause its deployments.
+3. Put the `routes` line back and run `npx wrangler deploy` again.
+4. Merge, if you have not already.
 
 ## With the Cloudflare dashboard
 
