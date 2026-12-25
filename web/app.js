@@ -42,7 +42,9 @@ const ADMIN_TABS = [
   { id: "road-safety", label: "Road Safety", icon: "RS" },
   { id: "taxonomy", label: "Cue Taxonomy", icon: "TX" },
   { id: "civil-defense", label: "Civil Defense", icon: "CD" },
-  { id: "evidence", label: "BSA Evidence", icon: "EV" },
+  { id: "evidence", label: "BSA Evidence & Audit", icon: "EV" },
+  { id: "drishti", label: "Drishti AI Engine", icon: "DR" },
+  { id: "analytics", label: "Analytics & Reports", icon: "AN" },
 ];
 
 const REGIONS = {
@@ -1489,6 +1491,71 @@ async function renderAdmin() {
     return;
   }
 
+  if (state.tab === "drishti") {
+    let drishtiInfo = { drishti_connection: { connected: false, base_url: "http://127.0.0.1:8001", error: "Sign in to check live Drishti AI integration" }, incidents_ingested_from_drishti: 0, verified_webhooks_received: 0, recent_webhooks: [] };
+    if (!useLocal) {
+      try { drishtiInfo = await apiFetch("/api/admin/drishti/health"); } catch { updateConnPill(false); }
+    }
+    const conn = drishtiInfo.drishti_connection || {};
+    main.innerHTML = `
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">Drishti AI Intelligence Integration</h1>
+          <p class="page-sub">Authenticated service-to-service visual/temporal intelligence API &amp; HMAC-SHA256 signed webhook receiver. All ingested cues require mandatory human verification.</p>
+        </div>
+        <span class="badge ${conn.connected ? "badge-ok" : "badge-warn"}">${conn.connected ? "DRISHTI CONNECTED (" + conn.latency_ms + " ms)" : "DRISHTI STANDBY"}</span>
+      </div>
+      ${localBannerHtml()}
+      <div class="grid-3">
+        <div class="card"><div class="card-title"><span>Drishti Endpoint</span></div><code>${escapeHtml(conn.base_url || "-")}</code></div>
+        <div class="card"><div class="card-title"><span>Ingested Incidents</span></div><strong>${drishtiInfo.incidents_ingested_from_drishti || 0}</strong></div>
+        <div class="card"><div class="card-title"><span>Verified HMAC Webhooks</span></div><strong>${drishtiInfo.verified_webhooks_received || 0}</strong></div>
+      </div>
+      <div class="card">
+        <div class="card-title"><span>Delegate Multi-Frame Sequence Analysis to Drishti AI</span></div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;">
+          <select id="drishti-scenario">
+            <option value="collision_course">Vehicle Collision Course / Impact</option>
+            <option value="fire_plume">Developing Fire Plume</option>
+            <option value="wrong_way">Wrong-Side Driving (Optical Flow)</option>
+            <option value="crowd_surge">Crowd / Motion Surge</option>
+            <option value="unattended_object">Unattended Static Object Dwell</option>
+          </select>
+          <select id="drishti-cond">
+            <option value="daylight_clear">Daylight Clear</option>
+            <option value="low_light_night">Low-Light Night</option>
+            <option value="fog_low_contrast">Fog / Low Contrast</option>
+          </select>
+          <input id="drishti-city" value="Noida" placeholder="City" />
+          <button class="btn btn-primary btn-sm" onclick="runDrishtiDelegatedAnalysis()">Analyze via Drishti AI</button>
+        </div>
+        <pre id="drishti-run-out" style="margin-top:10px;font-size:12px;overflow:auto;">Ready to send authenticated request to Drishti AI /api/v1/analyze/video/synthetic.</pre>
+      </div>
+      <div class="card">
+        <div class="card-title"><span>Verified Webhook Inbox (/api/webhooks/drishti)</span></div>
+        <table><thead><tr><th>Delivery ID</th><th>Event</th><th>Verified</th><th>Incident ID</th><th>Received</th></tr></thead>
+        <tbody>${(drishtiInfo.recent_webhooks || []).map((w) => `<tr><td><code>${escapeHtml(w.delivery_id)}</code></td><td>${escapeHtml(w.event_type)}</td><td><span class="badge badge-ok">${w.verified ? "HMAC OK" : "FAIL"}</span></td><td><code>${escapeHtml(w.incident_id || "-")}</code></td><td>${escapeHtml(w.received_at)}</td></tr>`).join("") || '<tr><td colspan="5">No webhooks received yet.</td></tr>'}</tbody></table>
+      </div>
+    `;
+    return;
+  }
+
+  if (state.tab === "analytics") {
+    let stats = { incidents_by_category: [], incidents_by_severity: [], dispatch_status_breakdown: [] };
+    if (!useLocal) {
+      try { stats = await apiFetch("/api/admin/analytics/response-times"); } catch { updateConnPill(false); }
+    }
+    main.innerHTML = `
+      <div class="page-header"><div><h1 class="page-title">Analytics &amp; Response Reports</h1><p class="page-sub">Live SQLite incident category, severity, verification, and responder dispatch breakdown.</p></div></div>
+      ${localBannerHtml()}
+      <div class="grid-2">
+        <div class="card"><div class="card-title"><span>Incidents by Category</span></div><table><thead><tr><th>Category</th><th>Total</th><th>Verified</th></tr></thead><tbody>${(stats.incidents_by_category || []).map((r) => `<tr><td><code>${escapeHtml(r.category_code)}</code></td><td>${r.total}</td><td>${r.verified}</td></tr>`).join("") || '<tr><td colspan="3">No incidents recorded.</td></tr>'}</tbody></table></div>
+        <div class="card"><div class="card-title"><span>Dispatch Status Breakdown</span></div><table><thead><tr><th>Status</th><th>Count</th></tr></thead><tbody>${(stats.dispatch_status_breakdown || []).map((r) => `<tr><td><code>${escapeHtml(r.status)}</code></td><td>${r.total}</td></tr>`).join("") || '<tr><td colspan="2">No dispatches recorded.</td></tr>'}</tbody></table></div>
+      </div>
+    `;
+    return;
+  }
+
   let evList = demo.evidence;
   let audList = demo.audit_logs;
   if (!useLocal) {
@@ -1836,6 +1903,26 @@ function exportBsaCertificate() {
   a.href = URL.createObjectURL(blob);
   a.download = "bsa-2023-sec63-evidence-export.json";
   a.click();
+}
+
+async function runDrishtiDelegatedAnalysis() {
+  const out = document.getElementById("drishti-run-out");
+  if (!out) return;
+  out.textContent = "Dispatching authenticated request to Drishti AI...";
+  try {
+    const res = await apiFetch("/api/admin/drishti/analyze", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        scenario: document.getElementById("drishti-scenario").value,
+        condition: document.getElementById("drishti-cond").value,
+        city: document.getElementById("drishti-city").value || "Noida",
+      }),
+    });
+    out.textContent = JSON.stringify(res, null, 2);
+  } catch (e) {
+    out.textContent = "Error: " + e.message + " (Sign in as command operator to invoke live API)";
+  }
 }
 
 function render() {
