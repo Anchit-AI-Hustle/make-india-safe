@@ -1,0 +1,39 @@
+{
+  "name": "make-india-safe",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "e2e": "playwright test",
+    "e2e:live": "node e2e/live.mjs",
+    "test": "npm run test --workspaces --if-present",
+    "build": "npm run build -w @mis/web",
+    "dev": "npm run build && wrangler dev",
+    "deploy": "wrangler deploy",
+    "check": "npm run typecheck && npm run test && npm run build",
+    "edge": "tsx apps/edge/src/cli.ts"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@cloudflare/vitest-plugin": "^1.13.2",
+    "@cloudflare/workers-types": "^5.20261217.1",
+    "@playwright/test": "^1.66.1",
+    "@types/leaflet": "^1.9.23",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.177.0"
+  }
+}

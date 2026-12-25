@@ -1,0 +1,591 @@
+{
+ "type": "collision_suspected",
+ "clips": 45,
+ "tp": 19,
+ "fp": 15,
+ "fn": 6,
+ "tn": 5,
+ "recall": 0.76,
+ "precision": 0.5588235294117647,
+ "clipFalseAlarmRate": 0.75,
+ "falseAlarms": 15,
+ "normalMinutes": 0.8,
+ "realTimeFactor": 0.57,
+ "rows": [
+  {
+   "positive": true,
+   "kind": "FrontEndCarCollision",
+   "seconds": 2.45,
+   "wallMs": 4777,
+   "found": [
+    {
+     "t": 1,
+     "confidence": 0.825,
+     "why": "The vehicles here look like a road collision."
+    }
+   ],
+   "other": []
+  },
+  {
+   "positive": true,
+   "kind": "FrontEndCarCollision",
+   "seconds": 1.97,
+   "wallMs": 3592,
+   "found": [
+    {
+     "t": 1,
+     "confidence": 0.928,
+     "why": "The vehicles here look like a road collision."
+    }
+   ],
+   "other": []
+  },
+  {
+   "positive": true,
+   "kind": "FrontEndCarCollision",
+   "seconds": 1.73,
+   "wallMs": 3087,
+   "found": [
+    {
+     "t": 1,
+     "confidence": 0.935,
+     "why": "A car and a car came into contact and stopped abruptly. The scene classifier and object movement agree."
+    }
+   ],
+   "other": [
+    "fire"
+   ]
+  },
+  {
+   "positive": true,
+   "kind": "FrontEndCarCollision",
+   "seconds": 1.71,
+   "wallMs": 3345,
+   "found": [],
+   "other": []
+  },
+  {
+   "positive": true,
+   "kind": "FrontEndCarCollision",
+   "seconds": 1.24,
+   "wallMs": 2667,
+   "found": [
+    {
+     "t": 1,
+     "confidence": 0.949,
+     "why": "The vehicles here look like a road collision."
+    }
+   ],
+   "other": []
+  },
+  {
+   "positive": true,
+   "kind": "FrontEndCarCollision",
+   "seconds": 4.15,
+   "wallMs": 7105,
+   "found": [
+    {
+     "t": 2,
+     "confidence": 0.834,
+     "why": "The vehicles here look like a road collision."
+    }
+   ],
+   "other": []
+  },
+  {
+   "positive": true,
+   "kind": "FrontEndCarCollision",
+   "seconds": 2.7,
+   "wallMs": 4775,
+   "found": [
+    {
+     "t": 1,
+     "confidence": 0.987,
+     "why": "The vehicles here look like a road collision."
+    }
+   ],
+   "other": []
+  },
+  {
+   "positive": true,
+   "kind": "FrontEndCarCollision",
+   "seconds": 1.66,
+   "wallMs": 3427,
+   "found": [
+    {
+     "t": 1,
+     "confidence": 0.934,
+     "why": "The vehicles here look like a road collision."
+    }
+   ],
+   "other": []
+  },
+  {
+   "positive": true,
+   "kind": "FrontEndCarCollision",
+   "seconds": 1.44,
+   "wallMs": 2540,
+   "found": [
+    {
+     "t": 1,
+     "confidence": 0.914,
+     "why": "The vehicles here look like a road collision."
+    }
+   ],
+   "other": []
+  },
+  {
+   "positive": true,
+   "kind": "FrontEndCarCollision",
+   "seconds": 2.54,
+   "wallMs": 4531,
+   "found": [],
+   "other": [
+    "fire"
+   ]
+  },
+  {
+   "positive": true,
+   "kind": "FrontEndCarCollision",
+   "seconds": 1.96,
+   "wallMs": 3256,
+   "found": [],
+   "other": [
+    "fire"
+   ]
+  },
+  {
+   "positive": true,
+   "kind": "FrontEndCarCollision",
+   "seconds": 2.85,
+   "wallMs": 4312,
+   "found": [],
+   "other": []
+  },
+  {
+   "positive": true,
+   "kind": "FrontEndCarCollision",
+   "seconds": 1.83,
+   "wallMs": 3067,
+   "found": [
+    {
+     "t": 1,
+     "confidence": 0.838,
+     "why": "The vehicles here look like a road collision."
+    }
+   ],
+   "other": []
+  },
+  {
+   "positive": true,
+   "kind": "FrontEndCarCollision",
+   "seconds": 2.99,
+   "wallMs": 4632,
+   "found": [
+    {
+     "t": 1,
+     "confidence": 0.842,
+     "why": "The vehicles here look like a road collision."
+    }
+   ],
+   "other": []
+  },
+  {
+   "positive": true,
+   "kind": "FrontEndCarCollision",
+   "seconds": 1.36,
+   "wallMs": 2458,
+   "found": [],
+   "other": []
+  },
+  {
+   "positive": true,
+   "kind": "FrontEndCarCollision",
+   "seconds": 1.33,
+   "wallMs": 2818,
+   "found": [
+    {
+     "t": 1.2,
+     "confidence": 0.316,
+     "why": "A car and a car came into contact and stopped abruptly."
+    }
+   ],
+   "other": []
+  },
+  {
+   "positive": true,
+   "kind": "PedestrianAccident",
+   "seconds": 4.03,
+   "wallMs": 6807,
+   "found": [
+    {
+     "t": 1,
+     "confidence": 0.789,
+     "why": "The vehicles here look like a road collision."
+    }
+   ],
+   "other": []
+  },
+  {
+   "positive": true,
+   "kind": "RearEndCarCollision",
+   "seconds": 3.68,
+   "wallMs": 5861,
+   "found": [
+    {
+     "t": 1,
+     "confidence": 0.99,
+     "why": "The vehicles here look like a road collision."
+    }
+   ],
+   "other": []
+  },
+  {
+   "positive": true,
+   "kind": "RearEndCarCollision",
+   "seconds": 1.57,
+   "wallMs": 3621,
+   "found": [
+    {
+     "t": 1,
+     "confidence": 0.839,
+     "why": "The vehicles here look like a road collision."
+    }
+   ],
+   "other": []
+  },
+  {
+   "positive": true,
+   "kind": "RearEndCarCollision",
+   "seconds": 2.34,
+   "wallMs": 4775,
+   "found": [
+    {
+     "t": 1,
+     "confidence": 0.749,
+     "why": "The vehicles here look like a road collision."
+    }
+   ],
+   "other": []
+  },
+  {
+   "positive": true,
+   "kind": "RearEndCarCollision",
+   "seconds": 3.07,
+   "wallMs": 4211,
+   "found": [],
+   "other": []
+  },
+  {
+   "positive": true,
+   "kind": "RearEndCarCollision",
+   "seconds": 2.27,
+   "wallMs": 4214,
+   "found": [
+    {
+     "t": 1,
+     "confidence": 0.91,
+     "why": "The vehicles here look like a road collision."
+    }
+   ],
+   "other": []
+  },
+  {
+   "positive": true,
+   "kind": "RearEndCarCollision",
+   "seconds": 2.21,
+   "wallMs": 3992,
+   "found": [
+    {
+     "t": 1,
+     "confidence": 0.715,
+     "why": "The vehicles here look like a road collision."
+    }
+   ],
+   "other": []
+  },
+  {
+   "positive": true,
+   "kind": "StaticObjectCollision",
+   "seconds": 2.86,
+   "wallMs": 4650,
+   "found": [
+    {
+     "t": 1.6,
+     "confidence": 0.417,
+     "why": "A car and a car came into contact and stopped abruptly."
+    }
+   ],
+   "other": []
+  },
+  {
+   "positive": true,
+   "kind": "StaticObjectCollision",
+   "seconds": 3.84,
+   "wallMs": 6022,
+   "found": [
+    {
+     "t": 1,
+     "confidence": 0.931,
+     "why": "A car and a car came into contact and stopped abruptly. The scene classifier and object movement agree."
+    }
+   ],
+   "other": [
+    "triple_riding",
+    "triple_riding"
+   ]
+  },
+  {
+   "positive": false,
+   "kind": "TrafficVideo",
+   "seconds": 1.1,
+   "wallMs": 2368,
+   "found": [],
+   "other": []
+  },
+  {
+   "positive": false,
+   "kind": "TrafficVideo",
+   "seconds": 2.24,
+   "wallMs": 3823,
+   "found": [],
+   "other": []
+  },
+  {
+   "positive": false,
+   "kind": "TrafficVideo",
+   "seconds": 3.31,
+   "wallMs": 4702,
+   "found": [
+    {
+     "t": 1,
+     "confidence": 0.949,
+     "why": "The vehicles here look like a road collision."
+    }
+   ],
+   "other": []
+  },
+  {
+   "positive": false,
+   "kind": "TrafficVideo",
+   "seconds": 2.31,
+   "wallMs": 4204,
+   "found": [
+    {
+     "t": 2,
+     "confidence": 0.695,
+     "why": "The vehicles here look like a road collision."
+    }
+   ],
+   "other": []
+  },
+  {
+   "positive": false,
+   "kind": "TrafficVideo",
+   "seconds": 2.11,
+   "wallMs": 4468,
+   "found": [
+    {
+     "t": 1,
+     "confidence": 0.689,
+     "why": "The vehicles here look like a road collision."
+    }
+   ],
+   "other": [
+    "fire"
+   ]
+  },
+  {
+   "positive": false,
+   "kind": "TrafficVideo",
+   "seconds": 2.74,
+   "wallMs": 5058,
+   "found": [],
+   "other": []
+  },
+  {
+   "positive": false,
+   "kind": "TrafficVideo",
+   "seconds": 2.23,
+   "wallMs": 4829,
+   "found": [
+    {
+     "t": 1,
+     "confidence": 0.695,
+     "why": "The vehicles here look like a road collision."
+    }
+   ],
+   "other": []
+  },
+  {
+   "positive": false,
+   "kind": "TrafficVideo",
+   "seconds": 0.84,
+   "wallMs": 1867,
+   "found": [],
+   "other": []
+  },
+  {
+   "positive": false,
+   "kind": "TrafficVideo",
+   "seconds": 1.81,
+   "wallMs": 3143,
+   "found": [
+    {
+     "t": 1,
+     "confidence": 0.918,
+     "why": "The vehicles here look like a road collision."
+    }
+   ],
+   "other": []
+  },
+  {
+   "positive": false,
+   "kind": "TrafficVideo",
+   "seconds": 2.6,
+   "wallMs": 4799,
+   "found": [
+    {
+     "t": 2,
+     "confidence": 0.676,
+     "why": "The vehicles here look like a road collision."
+    }
+   ],
+   "other": []
+  },
+  {
+   "positive": false,
+   "kind": "TrafficVideo",
+   "seconds": 2.26,
+   "wallMs": 4442,
+   "found": [
+    {
+     "t": 1,
+     "confidence": 0.847,
+     "why": "The vehicles here look like a road collision."
+    }
+   ],
+   "other": []
+  },
+  {
+   "positive": false,
+   "kind": "TrafficVideo",
+   "seconds": 5.04,
+   "wallMs": 8007,
+   "found": [
+    {
+     "t": 1,
+     "confidence": 0.806,
+     "why": "The vehicles here look like a road collision."
+    }
+   ],
+   "other": []
+  },
+  {
+   "positive": false,
+   "kind": "TrafficVideo",
+   "seconds": 5.2,
+   "wallMs": 8593,
+   "found": [
+    {
+     "t": 1,
+     "confidence": 0.976,
+     "why": "A car and a car came into contact and stopped abruptly. The scene classifier and object movement agree."
+    }
+   ],
+   "other": []
+  },
+  {
+   "positive": false,
+   "kind": "TrafficVideo",
+   "seconds": 3.23,
+   "wallMs": 6082,
+   "found": [
+    {
+     "t": 1,
+     "confidence": 0.866,
+     "why": "A car and a car came into contact and stopped abruptly. The scene classifier and object movement agree."
+    }
+   ],
+   "other": []
+  },
+  {
+   "positive": false,
+   "kind": "TrafficVideo",
+   "seconds": 3.14,
+   "wallMs": 5909,
+   "found": [
+    {
+     "t": 1,
+     "confidence": 0.952,
+     "why": "The vehicles here look like a road collision."
+    }
+   ],
+   "other": []
+  },
+  {
+   "positive": false,
+   "kind": "TrafficVideo",
+   "seconds": 0.74,
+   "wallMs": 1687,
+   "found": [],
+   "other": []
+  },
+  {
+   "positive": false,
+   "kind": "TrafficVideo",
+   "seconds": 1.77,
+   "wallMs": 2619,
+   "found": [
+    {
+     "t": 1,
+     "confidence": 0.835,
+     "why": "The vehicles here look like a road collision."
+    }
+   ],
+   "other": []
+  },
+  {
+   "positive": false,
+   "kind": "TrafficVideo",
+   "seconds": 2.03,
+   "wallMs": 3263,
+   "found": [
+    {
+     "t": 1,
+     "confidence": 0.763,
+     "why": "The vehicles here look like a road collision."
+    }
+   ],
+   "other": []
+  },
+  {
+   "positive": false,
+   "kind": "TrafficVideo",
+   "seconds": 2.82,
+   "wallMs": 4688,
+   "found": [
+    {
+     "t": 1,
+     "confidence": 0.904,
+     "why": "A motorcycle and a truck came into contact and stopped abruptly. The scene classifier and object movement agree."
+    }
+   ],
+   "other": []
+  },
+  {
+   "positive": false,
+   "kind": "TrafficVideo",
+   "seconds": 2.27,
+   "wallMs": 4199,
+   "found": [
+    {
+     "t": 1,
+     "confidence": 0.873,
+     "why": "A car and a car came into contact and stopped abruptly. The scene classifier and object movement agree."
+    }
+   ],
+   "other": []
+  }
+ ]
+}

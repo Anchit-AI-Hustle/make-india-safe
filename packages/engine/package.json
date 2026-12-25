@@ -1,0 +1,8 @@
+{
+  "name": "@mis/engine",
+  "version": "1.0.0",
+  "type": "module",
+  "exports": { "./contract": "./src/contract.ts", ".": "./src/index.ts", "./browser": "./src/browser.ts", "./node": "./src/node.ts" },
+  "scripts": { "typecheck": "tsc -p .", "test": "vitest run" },
+  "license": "UNLICENSED"
+}
