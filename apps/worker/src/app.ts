@@ -1,0 +1,342 @@
+import { Hono, type Context } from 'hono';
+import { getCookie, setCookie } from 'hono/cookie';
+import { z } from 'zod';
+import type { Severity } from '@mis/engine/contract';
+import { groundIsUsable } from '@mis/engine/contract';
+import { DAY, DEFAULT_SETTINGS, DUE, MIN, type Role, type Row, type User } from './common.ts';
+import type { Core } from './core.ts';
+import { checkTotp, hmac, newTotpSecret, open, same, seal, sha256, token } from './secure.ts';
+
+export class Refuse extends Error { constructor(readonly status: 400 | 401 | 403 | 404 | 409 | 413 | 429, message: string) { super(message); } }
+const no = (status: Refuse['status'], message: string): never => { throw new Refuse(status, message); };
+
+const COOKIE = '__Host-mis', SESSION = 12 * 60 * MIN;
+const text = (max: number, min = 0) => z.string().trim().min(min).max(max);
+const proof = z.string().regex(/^[0-9a-f]{64}$/), id = z.string().regex(/^[\w-]{8,40}$/);
+const place = { lat: z.number().min(-90).max(90), lon: z.number().min(-180).max(180) };
+const point = z.tuple([z.number().min(0).max(1), z.number().min(0).max(1)]), metres = z.tuple([z.number(), z.number()]);
+/** When something happened. An hour of clock difference is allowed; a date in the future is not. */
+const when = z.number().int().min(Date.UTC(2000, 0, 1)).refine((t) => t <= Date.now() + 60 * MIN, 'This time is in the future.');
+const scene = z.object({
+  zones: z.array(z.object({ id: text(40, 1), name: text(80, 1), kind: z.enum(['road', 'restricted', 'emergency_access', 'crowd']), polygon: z.array(point).min(3).max(20), direction: metres.optional(), speedLimitKmh: z.number().min(5).max(200).optional() })).max(20),
+  ground: z.object({ image: z.tuple([point, point, point, point]), metres: z.tuple([metres, metres, metres, metres]) }).refine(groundIsUsable, 'No three of the four ground points may lie on one line.').optional(),
+  signal: z.object({ lamp: z.tuple([z.number(), z.number(), z.number(), z.number()]), stopLine: z.tuple([point, point]), direction: metres }).optional(),
+});
+const cameraBody = z.object({ orgId: id.optional(), name: text(100, 2), place: text(160), ...place, source: z.enum(['upload', 'edge']), owner: text(120, 2), lawfulBasis: text(300, 10), authorised: z.literal(true), audioAllowed: z.boolean().default(false), scene: scene.default({ zones: [] }) });
+const eventBody = z.object({
+  type: text(40, 1), confidence: z.number().min(0).max(1), startS: z.number().min(0).max(86_400), endS: z.number().min(0).max(172_800), bbox: z.tuple([z.number(), z.number(), z.number(), z.number()]).nullable(), explanation: text(400, 1), evidenceTimeS: z.number().min(0),
+});
+const analysisBody = z.object({
+  cameraId: id.optional(), orgId: id.optional(), lat: place.lat.optional(), lon: place.lon.optional(), place: text(160).default(''), recordedAt: when.optional(), synthetic: z.boolean().default(false), basis: text(300).default(''),
+  engine: z.object({ contract: z.literal('engine/v1'), version: text(20), models: z.array(text(80)).max(6), sourceSha256: proof.nullable(), sampleFps: z.number() }), events: z.array(eventBody).min(1).max(40),
+});
+type V = { user: User; raw: Uint8Array };
+type C = Context<{ Variables: V }>;
+
+const ANY: Role[] = ['admin', 'supervisor', 'operator', 'responder', 'auditor'], DESK: Role[] = ['admin', 'supervisor', 'operator'], LEAD: Role[] = ['admin', 'supervisor'], ADMIN: Role[] = ['admin'];
+
+export function buildApp(db: Core) {
+  const app = new Hono<{ Variables: V }>().basePath('/api/v1');
+  app.onError((e, c) => {
+    if (e instanceof Refuse) return c.json({ error: e.message }, e.status);
+    if (e instanceof z.ZodError) return c.json({ error: 'Some details are missing or not valid.', fields: e.issues.slice(0, 8).map((i) => ({ field: i.path.join('.'), message: i.message })) }, 400);
+    console.error(JSON.stringify({ level: 'error', path: c.req.path, message: String(e) })); return c.json({ error: 'Something went wrong on our side. Try again in a moment.' }, 500);
+  });
+  app.notFound((c) => c.json({ error: 'There is nothing at this address.' }, 404));
+
+  /** One household or phone can hold a whole IPv6 /64, so the limits count that range as one place. */
+  const ip = (c: C) => { const a = c.req.header('x-client-ip') ?? 'local'; if (!a.includes(':')) return a; const [l = '', r] = a.split('::'), x = l.split(':').filter(Boolean); return (r === undefined ? x : [...x, ...Array(8).fill('0')]).slice(0, 4).join(':'); };
+  const body = async <T extends z.ZodType>(c: C, s: T): Promise<z.infer<T>> => { let j: unknown; try { j = JSON.parse(new TextDecoder().decode(c.get('raw'))); } catch { no(400, 'The request could not be read.'); } return s.parse(j); };
+  /** The body is read before anyone's access is checked, so access cannot be taken away between the check and the change. */
+  app.use('*', async (c, next) => { c.set('raw', new Uint8Array(await c.req.arrayBuffer())); await next(); });
+  /** Browsers cannot send this header across sites without permission, which we never give. */
+  app.use('*', async (c, next) => {
+    if (!['GET', 'HEAD'].includes(c.req.method) && !c.req.path.startsWith('/api/v1/device/')) {
+      const o = c.req.header('origin'); if (c.req.header('x-mis') !== '1' || (o && new URL(o).host !== new URL(c.req.url).host)) no(403, 'This request did not come from the app.');
+    }
+    await next();
+  });
+  const session = (c: C): User | null => {
+    const t = getCookie(c, COOKIE); if (!t) return null;
+    return db.one<User>('SELECT u.id, u.org_id, u.email, u.name, u.role, u.totp_on, u.on_duty FROM sessions s JOIN users u ON u.id = s.user_id LEFT JOIN organisations o ON o.id = u.org_id WHERE s.token_hash = ? AND s.expires_at > ? AND u.active = 1 AND coalesce(o.active, 1) = 1', sha256(t), Date.now());
+  };
+  const need = (roles: Role[]) => async (c: C, next: () => Promise<void>) => {
+    const u = session(c) ?? no(401, 'Sign in to continue.'); if (!roles.includes(u.role)) no(403, 'Your role does not allow this.'); c.set('user', u); await next();
+  };
+  const start = (c: C, userId: string) => {
+    const t = token(); db.run('INSERT INTO sessions VALUES (?, ?, ?, ?)', sha256(t), userId, Date.now(), Date.now() + SESSION);
+    setCookie(c, COOKIE, t, { path: '/', secure: true, httpOnly: true, sameSite: 'Strict', maxAge: SESSION / 1000 });
+  };
+  /** The one place that decides whose records a person may touch. Administrators see every organisation; everyone else only their own; responders only what is assigned to them. */
+  const scope = (u: User, t = 'i'): [string, string[]] => (u.role === 'admin' ? ['1 = 1', []] : u.role === 'responder' && t === 'i' ? ['i.org_id = ? AND i.assigned_to = ?', [u.org_id!, u.id]] : [`${t}.org_id = ?`, [u.org_id!]]);
+  const orgFor = (u: User, wanted?: string) => {
+    if (u.role !== 'admin') { if (wanted && wanted !== u.org_id) no(403, 'You can only work inside your own organisation.'); return u.org_id!; }
+    const o = wanted ?? no(400, 'Choose an organisation.'); if (!db.one('SELECT id FROM organisations WHERE id = ? AND active = 1', o)) no(400, 'That organisation does not exist.'); return o;
+  };
+  const incident = (u: User, key: string) => { const [w, a] = scope(u); return db.one<Row & { id: string; org_id: string; state: string; severity: Severity; ref: string; assigned_to: string | null; category: string; legal_hold: number }>(`SELECT i.* FROM incidents i WHERE i.id = ? AND ${w}`, key, ...a) ?? no(404, 'This incident does not exist or is not yours to see.'); };
+  const verifier = (p: string, uid: string) => hmac(db.key, `${uid}:${p}`);
+
+  // ---- Public portal: only what an administrator has switched on ----
+  app.get('/health', (c) => { db.one('SELECT 1'); return c.json({ ok: true, at: Date.now() }); });
+  app.get('/public', (c) => {
+    const s = db.settings(), now = Date.now();
+    const ads = s['public.advisories'] ? db.all('SELECT id, title, message, level, area, lat, lon, published_at AS publishedAt, expires_at AS expiresAt FROM advisories WHERE published = 1 AND (expires_at IS NULL OR expires_at > ?) ORDER BY published_at DESC LIMIT 100', now).map((a) => (s['public.map'] ? a : { ...a, lat: null, lon: null })) : [];
+    const stats = s['public.stats'] ? { resolved30d: db.one("SELECT count(*) n FROM incidents WHERE synthetic = 0 AND state = 'resolved' AND closed_at > ?", now - 30 * DAY)!['n'], open: db.one("SELECT count(*) n FROM incidents WHERE synthetic = 0 AND state IN ('verified','assigned','acknowledged','on_scene')")!['n'] } : null;
+    return c.json({ welcome: s['public.welcome'], show: { advisories: s['public.advisories'], map: s['public.map'], stats: s['public.stats'], reports: s['public.reports'] }, advisories: ads, stats,
+      categories: s['public.reports'] ? db.all("SELECT id, label FROM categories WHERE active = 1 AND grp = 'reported' ORDER BY id = 'other', label") : [], areas: s['public.reports'] ? db.all('SELECT id, name, area FROM organisations WHERE active = 1 ORDER BY name') : [], needsSetup: !db.one("SELECT 1 FROM users WHERE role = 'admin'") });
+  });
+  app.post('/public/reports', async (c) => {
+    if (!db.settings()['public.reports']) no(403, 'Reports are not being accepted here. In an emergency, call 112.');
+    if (!db.allow(`report:${ip(c)}`, 5, 60 * MIN)) no(429, 'You have sent several reports in the last hour. In an emergency, call 112.');
+    const b = await body(c, z.object({ orgId: id, category: text(40, 1), description: text(2000, 10), place: text(160, 2), lat: place.lat.nullable().default(null), lon: place.lon.nullable().default(null), contact: text(120).default('') }));
+    const cat = db.one<{ id: string; label: string; severity: Severity }>("SELECT id, label, severity FROM categories WHERE id = ? AND active = 1 AND grp = 'reported'", b.category) ?? no(400, 'Choose what you saw from the list.');
+    if (!db.one('SELECT 1 FROM organisations WHERE id = ? AND active = 1', b.orgId)) no(400, 'Choose who should receive this report.');
+    if (!db.allow(`report-org:${b.orgId}`, 60, 60 * MIN) || !db.allow('report-all', 300, 60 * MIN)) no(429, 'Too many reports are arriving just now. In an emergency, call 112.');
+    const code = token(9).toUpperCase().replace(/[-_]/g, 'X');
+    db.tx(() => {
+      const i = createIncident({ org: b.orgId, category: cat.id, severity: cat.severity, origin: 'public', lat: b.lat, lon: b.lon, place: b.place, summary: b.description, at: Date.now(), actor: null });
+      db.run('INSERT INTO public_reports VALUES (?, ?, ?, ?)', sha256(code), i.id, b.contact ? Buffer.from(seal(db.key, Buffer.from(b.contact), i.id)).toString('base64') : null, Date.now());
+    });
+    return c.json({ code }, 201);
+  });
+  app.get('/public/reports/:code', (c) => {
+    if (!db.allow(`track:${ip(c)}`, 30, 10 * MIN)) no(429, 'Too many tries. Wait ten minutes.');
+    const r = db.one<{ state: string; created_at: number; updated_at: number }>('SELECT i.state, p.created_at, i.updated_at FROM public_reports p JOIN incidents i ON i.id = p.incident_id WHERE p.code_hash = ?', sha256(c.req.param('code').trim().toUpperCase())) ?? no(404, 'No report matches this code.');
+    const say: Record<string, string> = { new: 'Received. Nobody has checked it yet.', verified: 'Checked. It is waiting for someone to be sent.', dismissed: 'Closed without action.', assigned: 'Someone has been asked to respond.', acknowledged: 'Someone is responding.', on_scene: 'Someone is at the place.', resolved: 'Closed.' };
+    return c.json({ status: say[r.state], receivedAt: r.created_at, updatedAt: r.updated_at });
+  });
+
+  // ---- Accounts ----
+  app.post('/setup', async (c) => {
+    if (!db.allow(`setup:${ip(c)}`, 10, 60 * MIN)) no(429, 'Too many tries. Wait an hour.');
+    const b = await body(c, z.object({ code: text(80, 1), name: text(80, 2), email: z.email().toLowerCase(), proof }));
+    const want = (db as unknown as { env: { SETUP_CODE_HASH: string } }).env.SETUP_CODE_HASH;
+    if (!want || !same(sha256(b.code), want)) no(403, 'That setup code is not right.');
+    const uid = token(12);
+    db.tx(() => {
+      if (db.one("SELECT 1 FROM users WHERE role = 'admin'")) no(409, 'Setup is already finished. Sign in instead.');
+      db.run("INSERT INTO users (id, email, name, role, verifier, created_at) VALUES (?, ?, ?, 'admin', ?, ?)", uid, b.email, b.name, verifier(b.proof, uid), Date.now()); db.audit(uid, null, 'setup.admin', uid); start(c, uid);
+    });
+    return c.json({ ok: true }, 201);
+  });
+  app.post('/auth/login', async (c) => {
+    const b = await body(c, z.object({ email: z.string().trim().toLowerCase().max(200), proof, code: z.string().regex(/^\d{6}$/).optional() }));
+    if (!db.allow(`login-ip:${ip(c)}`, 40, 15 * MIN) || !db.allow(`login:${b.email}:${ip(c)}`, 8, 15 * MIN) || !db.allow(`login:${b.email}`, 100, 15 * MIN)) no(429, 'Too many tries. Wait 15 minutes, then try again.');
+    const u = db.one<User & { verifier: string | null; totp_secret: string | null; totp_last: number }>('SELECT * FROM users WHERE email = ? AND active = 1', b.email);
+    if (!same(verifier(b.proof, u?.id ?? 'nobody'), u?.verifier ?? 'none') || !u) { if (db.allow(`login-log:${ip(c)}`, 5, 15 * MIN) && db.allow('login-log', 200, 60 * MIN)) db.audit(null, null, 'login.fail', sha256(b.email).slice(0, 16)); return no(401, 'The email or password is not right.'); }
+    if (u.totp_on) {
+      if (!b.code) return c.json({ needsCode: true });
+      const step = checkTotp(new TextDecoder().decode(open(db.key, Buffer.from(u.totp_secret!, 'base64'), u.id)), b.code, u.totp_last); if (!step) no(401, 'That code is not right. Use the newest one from your authenticator app.');
+      db.run('UPDATE users SET totp_last = ? WHERE id = ?', step, u.id);
+    }
+    for (const k of [`login:${b.email}`, `login:${b.email}:${ip(c)}`]) db.run('DELETE FROM limits WHERE key = ?', sha256(k)); db.run('UPDATE users SET last_login = ? WHERE id = ?', Date.now(), u.id); db.audit(u.id, u.org_id, 'login'); start(c, u.id);
+    return c.json({ ok: true });
+  });
+  app.post('/auth/accept', async (c) => {
+    if (!db.allow(`accept:${ip(c)}`, 20, 60 * MIN)) no(429, 'Too many tries. Wait an hour.');
+    const b = await body(c, z.object({ invite: text(80, 10), email: z.string().trim().toLowerCase(), proof }));
+    const u = db.one<User>('SELECT * FROM users WHERE invite_hash = ? AND invite_expires > ? AND email = ? AND active = 1', sha256(b.invite), Date.now(), b.email) ?? no(403, 'This invitation has expired or does not match that email. Ask for a new one.');
+    db.tx(() => { db.run('UPDATE users SET verifier = ?, invite_hash = NULL, invite_expires = NULL WHERE id = ?', verifier(b.proof, u.id), u.id); db.run('DELETE FROM sessions WHERE user_id = ?', u.id); db.audit(u.id, u.org_id, 'user.accept', u.id); start(c, u.id); });
+    return c.json({ ok: true });
+  });
+  app.post('/auth/logout', (c) => { const t = getCookie(c, COOKIE); if (t) db.run('DELETE FROM sessions WHERE token_hash = ?', sha256(t)); setCookie(c, COOKIE, '', { path: '/', secure: true, httpOnly: true, sameSite: 'Strict', maxAge: 0 }); return c.json({ ok: true }); });
+  app.get('/session', (c) => c.json({ signedIn: !!session(c) }));
+  app.get('/me', need(ANY), (c) => { const u = c.get('user'); return c.json({ user: { id: u.id, name: u.name, email: u.email, role: u.role, orgId: u.org_id, mfa: !!u.totp_on, onDuty: !!u.on_duty }, organisation: u.org_id ? db.one('SELECT id, name, area FROM organisations WHERE id = ?', u.org_id) : null, unread: db.one('SELECT count(*) n FROM alerts WHERE user_id = ? AND read_at IS NULL', u.id)!['n'] }); });
+  app.post('/me/duty', need(ANY), async (c) => { const b = await body(c, z.object({ on: z.boolean() })); db.run('UPDATE users SET on_duty = ? WHERE id = ?', b.on ? 1 : 0, c.get('user').id); return c.json({ ok: true }); });
+  app.post('/me/password', need(ANY), async (c) => {
+    const u = c.get('user'), b = await body(c, z.object({ current: proof, proof })), v = db.one<{ verifier: string }>('SELECT verifier FROM users WHERE id = ?', u.id)!;
+    if (!db.allow(`pw:${u.id}`, 8, 15 * MIN)) no(429, 'Too many tries. Wait 15 minutes.'); if (!same(verifier(b.current, u.id), v.verifier)) no(403, 'Your current password is not right.');
+    db.tx(() => { db.run('UPDATE users SET verifier = ? WHERE id = ?', verifier(b.proof, u.id), u.id); db.run('DELETE FROM sessions WHERE user_id = ?', u.id); db.audit(u.id, u.org_id, 'user.password', u.id); start(c, u.id); }); return c.json({ ok: true });
+  });
+  app.post('/me/mfa/start', need(ANY), (c) => { const u = c.get('user'); if (u.totp_on) no(409, 'Two-step sign-in is already on.'); const s = newTotpSecret(); db.run('UPDATE users SET totp_secret = ? WHERE id = ?', Buffer.from(seal(db.key, Buffer.from(s), u.id)).toString('base64'), u.id); return c.json({ secret: s, uri: `otpauth://totp/Make%20India%20Safe:${encodeURIComponent(u.email)}?secret=${s}&issuer=Make%20India%20Safe` }); });
+  app.post('/me/mfa/confirm', need(ANY), async (c) => {
+    const u = c.get('user'), b = await body(c, z.object({ code: z.string().regex(/^\d{6}$/) })), r = db.one<{ totp_secret: string | null; totp_last: number }>('SELECT totp_secret, totp_last FROM users WHERE id = ?', u.id)!;
+    if (!db.allow(`mfa:${u.id}`, 10, 15 * MIN)) no(429, 'Too many tries. Wait 15 minutes.'); if (!r.totp_secret) no(400, 'Start again.');
+    const step = checkTotp(new TextDecoder().decode(open(db.key, Buffer.from(r.totp_secret!, 'base64'), u.id)), b.code, r.totp_last); if (!step) no(403, 'That code is not right.');
+    db.run('UPDATE users SET totp_on = ?, totp_last = ? WHERE id = ?', u.totp_on ? 0 : 1, step, u.id); if (u.totp_on) db.run('UPDATE users SET totp_secret = NULL WHERE id = ?', u.id); db.audit(u.id, u.org_id, u.totp_on ? 'user.mfa_off' : 'user.mfa_on', u.id); return c.json({ mfa: !u.totp_on });
+  });
+
+  // ---- Organisations, people, settings ----
+  app.get('/organisations', need(ANY), (c) => { const u = c.get('user'), [w, a] = u.role === 'admin' ? ['1 = 1', []] : ['id = ?', [u.org_id!]]; return c.json(db.all(`SELECT id, name, kind, area, active FROM organisations WHERE ${w} ORDER BY name`, ...a)); });
+  app.post('/organisations', need(ADMIN), async (c) => {
+    const b = await body(c, z.object({ name: text(120, 2), kind: z.enum(['police', 'traffic', 'fire', 'medical', 'municipal', 'other']), area: text(160) })), oid = token(12);
+    if (db.one('SELECT 1 FROM organisations WHERE name = ?', b.name)) no(409, 'An organisation with this name already exists.');
+    db.tx(() => { db.run('INSERT INTO organisations (id, name, kind, area, created_at) VALUES (?, ?, ?, ?, ?)', oid, b.name, b.kind, b.area, Date.now()); db.audit(c.get('user').id, oid, 'organisation.create', oid, b.name); }); return c.json({ id: oid }, 201);
+  });
+  app.post('/organisations/:id/active', need(ADMIN), async (c) => { const b = await body(c, z.object({ active: z.boolean() })), o = c.req.param('id')!; db.tx(() => { if (!db.run('UPDATE organisations SET active = ? WHERE id = ?', b.active ? 1 : 0, o)) no(404, 'That organisation does not exist.'); db.audit(c.get('user').id, o, b.active ? 'organisation.enable' : 'organisation.disable', o); }); return c.json({ ok: true }); });
+  app.get('/people', need([...DESK, 'auditor']), (c) => { const [w, a] = scope(c.get('user'), 'u'); return c.json(db.all(`SELECT u.id, u.org_id AS orgId, o.name AS organisation, u.name, u.email, u.role, u.on_duty AS onDuty, u.active, u.totp_on AS mfa, u.last_login AS lastLogin, u.verifier IS NULL AS invited, (SELECT count(*) FROM incidents i WHERE i.assigned_to = u.id AND i.state IN ('assigned','acknowledged','on_scene')) AS openWork FROM users u LEFT JOIN organisations o ON o.id = u.org_id WHERE ${w} ORDER BY u.name`, ...a)); });
+  const canManage = (u: User, t: { role: Role; org_id: string | null }) => { if (u.role === 'admin') return; if (t.org_id !== u.org_id || ['admin', 'supervisor'].includes(t.role)) no(403, 'Only an administrator can do this.'); };
+  app.post('/people', need(LEAD), async (c) => {
+    const u = c.get('user'), b = await body(c, z.object({ orgId: id.optional(), name: text(80, 2), email: z.email().toLowerCase(), role: z.enum(ANY as [Role, ...Role[]]) })), org = b.role === 'admin' ? null : orgFor(u, b.orgId);
+    canManage(u, { role: b.role, org_id: org }); if (db.one('SELECT 1 FROM users WHERE email = ?', b.email)) no(409, 'Someone with this email already has an account.');
+    const uid = token(12), invite = token(24); db.tx(() => { db.run('INSERT INTO users (id, org_id, email, name, role, invite_hash, invite_expires, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', uid, org, b.email, b.name, b.role, sha256(invite), Date.now() + 3 * DAY, Date.now()); db.audit(u.id, org, 'user.invite', uid, { role: b.role }); });
+    return c.json({ id: uid, invite }, 201);
+  });
+  const person = (u: User, k: string) => { const p = db.one<User & { active: number }>('SELECT * FROM users WHERE id = ?', k) ?? no(404, 'That person does not exist.'); if (u.role !== 'admin' && p.org_id !== u.org_id) no(404, 'That person does not exist.'); canManage(u, p); return p; };
+  app.post('/people/:id/invite', need(LEAD), (c) => { const u = c.get('user'), p = person(u, c.req.param('id')!), invite = token(24); if (p.id === u.id) no(400, 'Change your own password in Settings.'); db.tx(() => { db.run('UPDATE users SET invite_hash = ?, invite_expires = ?, verifier = NULL, totp_on = 0, totp_secret = NULL WHERE id = ?', sha256(invite), Date.now() + 3 * DAY, p.id); db.run('DELETE FROM sessions WHERE user_id = ?', p.id); db.audit(u.id, p.org_id, 'user.reset', p.id); }); return c.json({ invite, email: p.email }); });
+  /** Work left by someone who lost access goes back to the desk with a new time limit. */
+  const release = (who: string, by: string) => { for (const i of db.all<{ id: string; ref: string; org_id: string; severity: Severity; synthetic: number }>("SELECT id, ref, org_id, severity, synthetic FROM incidents WHERE assigned_to = ? AND state IN ('assigned','acknowledged','on_scene')", who)) { db.run("UPDATE incidents SET state = 'verified', assigned_to = NULL, escalation = 0, due_at = ?, updated_at = ? WHERE id = ?", i.synthetic ? null : Date.now() + DUE[i.severity], Date.now(), i.id); db.note(i.id, by, 'released', 'The responder no longer has access. Assign someone else.'); db.audit(by, i.org_id, 'incident.release', i.id); db.alertUsers(db.staff(i.org_id, ['operator', 'supervisor']), i.id, `${i.ref} needs a new responder.`); } };
+  app.post('/people/:id/access', need(LEAD), async (c) => {
+    const u = c.get('user'), p = person(u, c.req.param('id')!), b = await body(c, z.object({ active: z.boolean() })); if (p.id === u.id) no(400, 'You cannot remove your own access.');
+    db.tx(() => { db.run('UPDATE users SET active = ?, on_duty = 0 WHERE id = ?', b.active ? 1 : 0, p.id); db.run('DELETE FROM sessions WHERE user_id = ?', p.id); db.audit(u.id, p.org_id, b.active ? 'user.restore' : 'user.revoke', p.id); if (!b.active) release(p.id, u.id); }); return c.json({ ok: true });
+  });
+  app.get('/settings', need(ADMIN), (c) => c.json(db.settings()));
+  app.put('/settings', need(ADMIN), async (c) => {
+    const days = z.number().int().min(1).max(3650), b = await body(c, z.strictObject({ 'public.advisories': z.boolean(), 'public.map': z.boolean(), 'public.stats': z.boolean(), 'public.reports': z.boolean(), 'public.welcome': text(300, 1), 'retention.dismissedDays': days, 'retention.evidenceDays': days, 'retention.incidentDays': days }).partial());
+    db.tx(() => { for (const [k, v] of Object.entries(b)) if (k in DEFAULT_SETTINGS) db.run('INSERT INTO settings VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', k, JSON.stringify(v)); db.audit(c.get('user').id, null, 'settings.change', '', b); }); return c.json(db.settings());
+  });
+  app.get('/categories', need(ANY), (c) => c.json(db.all('SELECT id, label, grp, severity, builtin, active FROM categories ORDER BY grp, label')));
+  app.post('/categories', need(ADMIN), async (c) => { const b = await body(c, z.object({ id: z.string().regex(/^[a-z][a-z_]{2,38}$/), label: text(80, 2), severity: z.enum(['low', 'medium', 'high', 'critical']) })); if (db.one('SELECT 1 FROM categories WHERE id = ?', b.id)) no(409, 'That category already exists.'); db.tx(() => { db.run("INSERT INTO categories (id, label, grp, severity) VALUES (?, ?, 'reported', ?)", b.id, b.label, b.severity); db.audit(c.get('user').id, null, 'category.create', b.id); }); return c.json({ ok: true }, 201); });
+
+  // ---- Cameras ----
+  const camOut = (r: Row) => { const { scene: s, key_hash: k, frame: _f, ...rest } = r; return { ...rest, scene: JSON.parse(String(s)), hasKey: !!k, online: Number(r['last_seen'] ?? 0) > Date.now() - 3 * MIN }; };
+  const CAM = 'k.id, k.org_id AS orgId, o.name AS organisation, k.name, k.place, k.lat, k.lon, k.source, k.owner, k.lawful_basis AS lawfulBasis, k.audio_allowed AS audioAllowed, k.scene, k.key_hash, k.last_seen, k.frame_at AS frameAt, k.active';
+  const camera = (u: User, k: string) => { const [w, a] = scope(u, 'k'); return db.one<Row & { id: string; org_id: string }>(`SELECT k.* FROM cameras k WHERE k.id = ? AND ${w}`, k, ...a) ?? no(404, 'That camera does not exist.'); };
+  app.get('/cameras', need([...DESK, 'auditor']), (c) => { const [w, a] = scope(c.get('user'), 'k'); return c.json(db.all(`SELECT ${CAM} FROM cameras k JOIN organisations o ON o.id = k.org_id WHERE ${w} ORDER BY k.name`, ...a).map(camOut)); });
+  app.post('/cameras', need(LEAD), async (c) => {
+    const u = c.get('user'), b = await body(c, cameraBody), org = orgFor(u, b.orgId), k = token(12), now = Date.now();
+    db.tx(() => { db.run('INSERT INTO cameras (id, org_id, name, place, lat, lon, source, owner, lawful_basis, authorised_by, authorised_at, audio_allowed, scene, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', k, org, b.name, b.place, b.lat, b.lon, b.source, b.owner, b.lawfulBasis, u.id, now, b.audioAllowed ? 1 : 0, JSON.stringify(b.scene), now); db.audit(u.id, org, 'camera.create', k, { owner: b.owner, basis: b.lawfulBasis, audio: b.audioAllowed }); }); return c.json({ id: k }, 201);
+  });
+  app.put('/cameras/:id/scene', need(LEAD), async (c) => { const u = c.get('user'), k = camera(u, c.req.param('id')!), b = await body(c, scene); db.tx(() => { db.run('UPDATE cameras SET scene = ? WHERE id = ?', JSON.stringify(b), k.id); db.audit(u.id, k.org_id, 'camera.scene', k.id, { zones: b.zones.length }); }); return c.json({ ok: true }); });
+  app.post('/cameras/:id/active', need(LEAD), async (c) => { const u = c.get('user'), k = camera(u, c.req.param('id')!), b = await body(c, z.object({ active: z.boolean() })); db.tx(() => { db.run('UPDATE cameras SET active = ?, key_hash = CASE WHEN ? THEN key_hash ELSE NULL END, frame = NULL, frame_at = NULL WHERE id = ?', b.active ? 1 : 0, b.active ? 1 : 0, k.id); db.audit(u.id, k.org_id, b.active ? 'camera.enable' : 'camera.disable', k.id); }); return c.json({ ok: true }); });
+  app.post('/cameras/:id/key', need(LEAD), (c) => { const u = c.get('user'), k = camera(u, c.req.param('id')!); if (k['source'] !== 'edge' || !k['active']) no(400, 'Only an active live camera can have a connection key.'); const t = `misk_${token(24)}`; db.tx(() => { db.run('UPDATE cameras SET key_hash = ? WHERE id = ?', sha256(t), k.id); db.audit(u.id, k.org_id, 'camera.key', k.id); }); return c.json({ key: t }); });
+  app.get('/cameras/:id/frame', need(DESK), (c) => {
+    const u = c.get('user'), k = camera(u, c.req.param('id')!); if (!k['frame']) no(404, 'No live picture has arrived from this camera in the last ten minutes.');
+    if (db.allow(`view:${u.id}:${k.id}`, 1, 10 * MIN)) db.audit(u.id, k.org_id, 'camera.view', k.id);
+    return new Response(open(db.key, new Uint8Array(k['frame'] as ArrayBuffer), k.id) as BodyInit, { headers: { 'content-type': 'image/jpeg', 'x-frame-at': String(k['frame_at']) } });
+  });
+
+  // ---- Edge devices: a machine beside an authorised camera ----
+  const device = (c: C) => { const t = c.req.header('authorization')?.replace(/^Bearer /, '') ?? ''; return db.one<Row & { id: string; org_id: string; lat: number; lon: number; place: string; name: string; audio_allowed: number }>('SELECT k.* FROM cameras k JOIN organisations o ON o.id = k.org_id WHERE k.key_hash = ? AND k.active = 1 AND o.active = 1', sha256(t)) ?? no(401, 'This connection key is not valid.'); };
+  app.get('/device/config', (c) => { const k = device(c); db.run('UPDATE cameras SET last_seen = ? WHERE id = ?', Date.now(), k.id); return c.json({ camera: k.name, scene: JSON.parse(String(k['scene'])), audioAllowed: !!k.audio_allowed }); });
+  app.put('/device/frame', async (c) => { const k = device(c), b = c.get('raw'); if (b.length > 400_000) no(413, 'A live picture can be at most 400 KB.'); if (kind(b) !== 'image/jpeg') no(400, 'A live picture must be a JPEG.'); if (!db.allow(`frame:${k.id}`, 12, MIN)) no(429, 'Send at most one picture every five seconds.'); db.run('UPDATE cameras SET frame = ?, frame_at = ?, last_seen = ? WHERE id = ?', seal(db.key, b, k.id).slice().buffer as ArrayBuffer, Date.now(), Date.now(), k.id); return c.json({ ok: true }); });
+  app.post('/device/events', async (c) => { const k = device(c); if (!db.allow(`events:${k.id}`, 60, 10 * MIN)) no(429, 'This camera has sent too many events. Wait ten minutes.'); const b = await body(c, analysisBody.omit({ cameraId: true, orgId: true, lat: true, lon: true, place: true, synthetic: true, basis: true })); if (b.recordedAt && b.recordedAt < Date.now() - DAY) no(400, 'A live camera cannot report events more than a day old.'); if (!k.audio_allowed && b.events.some((e) => e.type.endsWith('_audio'))) no(403, 'Audio is not authorised for this camera.'); return c.json({ incidents: record(b, { org: k.org_id, camera: k.id, lat: k.lat, lon: k.lon, place: k.place || k.name, origin: 'camera', actor: null, synthetic: false }) }, 201); });
+  app.post('/device/evidence/:incident', async (c) => { const k = device(c), i = db.one<{ id: string; org_id: string }>('SELECT id, org_id FROM incidents WHERE id = ? AND camera_id = ?', c.req.param('incident'), k.id) ?? no(404, 'That incident does not belong to this camera.'); return c.json(await addEvidence(c, i, null), 201); });
+
+  // ---- Incidents ----
+  interface New { org: string; category: string; severity: Severity; origin: string; camera?: string | null; lat: number | null; lon: number | null; place: string; summary: string; at: number; actor: string | null; confidence?: number; detection?: unknown; synthetic?: boolean }
+  function createIncident(n: New) {
+    const k = token(12), now = Date.now(), day = new Date(now + 5.5 * 3_600_000).toISOString().slice(2, 10).replaceAll('-', '');
+    let ref = ''; do ref = `MIS-${day}-${token(4).replace(/[-_]/g, '').slice(0, 4).toUpperCase().padEnd(4, '7')}`; while (db.one('SELECT 1 FROM incidents WHERE ref = ?', ref));
+    db.run("INSERT INTO incidents (id, ref, org_id, category, severity, state, origin, camera_id, lat, lon, place, summary, confidence, detection, synthetic, occurred_at, created_at, updated_at, due_at) VALUES (?, ?, ?, ?, ?, 'new', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      k, ref, n.org, n.category, n.severity, n.origin, n.camera ?? null, n.lat, n.lon, n.place, n.summary, n.confidence ?? null, n.detection ? JSON.stringify(n.detection) : null, n.synthetic ? 1 : 0, n.at, now, now, n.synthetic ? null : now + DUE[n.severity]);
+    db.note(k, n.actor, 'created', { analysis: 'Raised by video analysis.', camera: 'Raised by a live camera.', public: 'Reported by a member of the public.', manual: 'Entered by hand.' }[n.origin]);
+    db.audit(n.actor, n.org, 'incident.create', k, { ref, category: n.category, origin: n.origin });
+    if (!n.synthetic && ['high', 'critical'].includes(n.severity)) db.alertUsers(db.staff(n.org, ['operator', 'supervisor']), k, `${ref}: check a new ${n.severity} incident.`);
+    return { id: k, ref };
+  }
+  function record(b: Omit<z.infer<typeof analysisBody>, 'cameraId' | 'orgId' | 'lat' | 'lon' | 'place' | 'synthetic' | 'basis'>, x: { org: string; camera: string | null; lat: number | null; lon: number | null; place: string; origin: string; actor: string | null; synthetic: boolean; basis?: string }) {
+    return db.tx(() => b.events.map((e, n) => {
+      const cat = db.one<{ id: string; severity: Severity }>("SELECT id, severity FROM categories WHERE id = ? AND grp IN ('road','public','audio')", e.type) ?? no(400, `The event type "${e.type}" is not known.`);
+      const at = (b.recordedAt ?? Date.now()) + Math.round(e.startS * 1000);
+      // The same thing seen again by the same camera, or the same footage analysed again, adds to the open incident instead of raising another.
+      const dupe = db.one<{ id: string; ref: string; confidence: number }>("SELECT id, ref, confidence FROM incidents WHERE org_id = ? AND category = ? AND synthetic = ? AND state NOT IN ('dismissed','resolved') AND ((camera_id IS NOT NULL AND camera_id = ? AND abs(occurred_at - ?) < ?) OR (? IS NOT NULL AND json_extract(detection, '$.source') = ? AND abs(json_extract(detection, '$.startS') - ?) < 2)) LIMIT 1", x.org, cat.id, x.synthetic ? 1 : 0, x.camera, at, 10 * MIN, b.engine.sourceSha256, b.engine.sourceSha256, e.startS);
+      if (dupe) { db.run('UPDATE incidents SET seen = seen + 1, confidence = max(confidence, ?), updated_at = ? WHERE id = ?', e.confidence, Date.now(), dupe.id); return { event: n, id: dupe.id, ref: dupe.ref, duplicate: true }; }
+      const i = createIncident({ org: x.org, category: cat.id, severity: cat.severity, origin: x.origin, camera: x.camera, lat: x.lat, lon: x.lon, place: x.place, summary: e.explanation, at, actor: x.actor, confidence: e.confidence, synthetic: x.synthetic, detection: { source: b.engine.sourceSha256, startS: e.startS, endS: e.endS, bbox: e.bbox, engine: b.engine.version, models: b.engine.models, ...(x.basis ? { basis: x.basis } : {}) } });
+      return { event: n, ...i, duplicate: false };
+    }));
+  }
+  app.post('/incidents/analysis', need(DESK), async (c) => {
+    const u = c.get('user'), b = await body(c, analysisBody);
+    if (b.cameraId) { const k = camera(u, b.cameraId); if (!k['active']) no(400, 'That camera is switched off.'); if (!k['audio_allowed'] && b.events.some((e) => e.type.endsWith('_audio'))) no(403, 'Audio is not authorised for this camera.'); return c.json({ incidents: record(b, { org: k.org_id, camera: k.id, lat: Number(k['lat']), lon: Number(k['lon']), place: String(k['place'] || k['name']), origin: 'analysis', actor: u.id, synthetic: b.synthetic }) }, 201); }
+    if (b.events.some((e) => e.type.endsWith('_audio'))) no(403, 'Sound can be used only from a camera where audio is authorised.');
+    if (!b.place) no(400, 'Say where the footage was recorded.'); if (b.basis.length < 10) no(400, 'Say who allowed this footage to be used and on what legal basis.');
+    return c.json({ incidents: record(b, { org: orgFor(u, b.orgId), camera: null, lat: b.lat ?? null, lon: b.lon ?? null, place: b.place, origin: 'analysis', actor: u.id, synthetic: b.synthetic, basis: b.basis }) }, 201);
+  });
+  app.post('/incidents', need(DESK), async (c) => {
+    const u = c.get('user'), b = await body(c, z.object({ orgId: id.optional(), category: text(40, 1), severity: z.enum(['low', 'medium', 'high', 'critical']), summary: text(2000, 5), place: text(160, 2), lat: place.lat.nullable().default(null), lon: place.lon.nullable().default(null), occurredAt: when.optional() }));
+    if (!db.one('SELECT 1 FROM categories WHERE id = ? AND active = 1', b.category)) no(400, 'Choose a category from the list.');
+    return c.json(db.tx(() => createIncident({ org: orgFor(u, b.orgId), category: b.category, severity: b.severity, origin: 'manual', lat: b.lat, lon: b.lon, place: b.place, summary: b.summary, at: b.occurredAt ?? Date.now(), actor: u.id })), 201);
+  });
+  const LIST = "i.id, i.ref, i.org_id AS orgId, o.name AS organisation, i.category, c.label, i.severity, i.state, i.origin, i.camera_id AS cameraId, i.lat, i.lon, i.place, i.summary, i.confidence, i.synthetic, i.seen, i.occurred_at AS occurredAt, i.created_at AS createdAt, i.updated_at AS updatedAt, i.escalation, i.due_at AS dueAt, i.closed_at AS closedAt, i.outcome, i.legal_hold AS legalHold, i.assigned_to AS assignedTo, a.name AS assignee", FROM = 'FROM incidents i JOIN categories c ON c.id = i.category JOIN organisations o ON o.id = i.org_id LEFT JOIN users a ON a.id = i.assigned_to';
+  const filters = (c: C): [string, SqlStorageValue[]] => {
+    const [w, a] = scope(c.get('user')), q = c.req.query(), parts = [w], args: SqlStorageValue[] = [...a];
+    if (q['state'] === 'open') parts.push("i.state NOT IN ('resolved','dismissed')"); else if (q['state'] === 'closed') parts.push("i.state IN ('resolved','dismissed')"); else if (q['state']) { parts.push('i.state = ?'); args.push(q['state']); }
+    for (const [k, col] of [['severity', 'i.severity'], ['category', 'i.category'], ['org', 'i.org_id'], ['camera', 'i.camera_id'], ['origin', 'i.origin']] as const) if (q[k]) { parts.push(`${col} = ?`); args.push(q[k]); }
+    if (q['q']) { parts.push("(i.ref LIKE ? ESCAPE '!' OR i.place LIKE ? ESCAPE '!' OR i.summary LIKE ? ESCAPE '!')"); const s = `%${q['q'].slice(0, 80).replace(/[!%_]/g, '!$&')}%`; args.push(s, s, s); }
+    if (Number(q['from'])) { parts.push('i.occurred_at >= ?'); args.push(Number(q['from'])); } if (Number(q['to'])) { parts.push('i.occurred_at <= ?'); args.push(Number(q['to'])); }
+    return [parts.join(' AND '), args];
+  };
+  app.get('/incidents', need(ANY), (c) => { const [w, a] = filters(c), page = Math.max(0, Math.floor(Number(c.req.query('page')) || 0)); return c.json({ total: db.one(`SELECT count(*) n FROM incidents i WHERE ${w}`, ...a)!['n'], items: db.all(`SELECT ${LIST} ${FROM} WHERE ${w} ORDER BY i.created_at DESC, i.rowid DESC LIMIT 50 OFFSET ?`, ...a, page * 50) }); });
+  app.get('/incidents/:id', need(ANY), (c) => {
+    const u = c.get('user'), i = incident(u, c.req.param('id')!), report = db.one<{ contact: string | null }>('SELECT contact FROM public_reports WHERE incident_id = ?', i.id);
+    if (db.allow(`open:${u.id}:${i.id}`, 1, 10 * MIN)) db.audit(u.id, i.org_id, 'incident.view', i.id);
+    return c.json({ ...db.one(`SELECT ${LIST} ${FROM} WHERE i.id = ?`, i.id), detection: i['detection'] ? JSON.parse(String(i['detection'])) : null, verifiedBy: db.one('SELECT name FROM users WHERE id = ?', i['verified_by'] ?? '')?.['name'] ?? null,
+      contact: report?.contact && DESK.includes(u.role) ? new TextDecoder().decode(open(db.key, Buffer.from(report.contact, 'base64'), i.id)) : null,
+      timeline: db.all('SELECT t.at, t.kind, t.note, u.name AS actor FROM timeline t LEFT JOIN users u ON u.id = t.actor WHERE t.incident_id = ? ORDER BY t.id', i.id), evidence: db.all('SELECT id, type, bytes, sha256, caption, created_at AS createdAt FROM evidence WHERE incident_id = ? ORDER BY created_at', i.id), advisory: db.one('SELECT id, published FROM advisories WHERE incident_id = ?', i.id) });
+  });
+  const MOVES: Record<string, { from: string[]; to: string; roles: Role[] }> = {
+    verify: { from: ['new'], to: 'verified', roles: DESK }, dismiss: { from: ['new', 'verified'], to: 'dismissed', roles: DESK }, assign: { from: ['verified', 'assigned', 'acknowledged'], to: 'assigned', roles: DESK },
+    acknowledge: { from: ['assigned'], to: 'acknowledged', roles: [...LEAD, 'responder'] }, arrive: { from: ['assigned', 'acknowledged'], to: 'on_scene', roles: [...LEAD, 'responder'] }, resolve: { from: ['verified', 'assigned', 'acknowledged', 'on_scene'], to: 'resolved', roles: [...LEAD, 'responder'] }, reopen: { from: ['resolved', 'dismissed'], to: 'verified', roles: LEAD },
+  };
+  app.post('/incidents/:id/:move{verify|dismiss|assign|acknowledge|arrive|resolve|reopen}', need(ANY), async (c) => {
+    const u = c.get('user'), m = MOVES[c.req.param('move')!]!, move = c.req.param('move')!, b = await body(c, z.object({ note: text(1000).default(''), responderId: id.optional(), severity: z.enum(['low', 'medium', 'high', 'critical']).optional() }));
+    if (!m.roles.includes(u.role)) no(403, 'Your role does not allow this.');
+    return db.tx(() => {
+      const i = incident(u, c.req.param('id')!), now = Date.now(); if (!m.from.includes(i.state)) no(409, 'Someone has already moved this incident on. Reload to see where it stands.');
+      if (['dismiss', 'resolve', 'reopen'].includes(move) && b.note.length < 3) no(400, 'Add a short reason.');
+      let who = i.assigned_to; const sev = move === 'verify' && b.severity ? b.severity : i.severity;
+      if (move === 'assign') { const r = db.one<{ id: string; name: string }>("SELECT id, name FROM users WHERE id = ? AND org_id = ? AND role = 'responder' AND active = 1", b.responderId ?? '', i.org_id) ?? no(400, 'Choose a responder from this organisation.'); who = r.id; db.alertUsers([r.id], i.id, `${i.ref} is assigned to you.`); }
+      if (move === 'reopen') who = null; const closing = ['resolved', 'dismissed'].includes(m.to), due = !i['synthetic'] && (m.to === 'verified' || m.to === 'assigned') ? now + DUE[sev] : null;
+      db.run('UPDATE incidents SET state = ?, severity = ?, assigned_to = ?, due_at = ?, updated_at = ?, closed_at = ?, outcome = ?, verified_by = CASE WHEN ? THEN ? ELSE verified_by END, verified_at = CASE WHEN ? THEN ? ELSE verified_at END, escalation = CASE WHEN ? THEN 0 ELSE escalation END WHERE id = ?', m.to, sev, who, due, now, closing ? now : null, closing ? b.note : null, move === 'verify' ? 1 : 0, u.id, move === 'verify' ? 1 : 0, now, ['verify', 'assign', 'reopen'].includes(move) ? 1 : 0, i.id);
+      if (move === 'dismiss' && db.run('UPDATE advisories SET published = 0, updated_at = ? WHERE incident_id = ? AND published = 1', now, i.id)) db.audit(u.id, i.org_id, 'advisory.withdraw', i.id, 'The incident was dismissed.');
+      if (closing) db.run('UPDATE advisories SET expires_at = min(coalesce(expires_at, ?), ?) WHERE incident_id = ? AND published = 1', now + DAY, now + DAY, i.id);
+      db.note(i.id, u.id, m.to === 'verified' && move === 'reopen' ? 'reopened' : m.to, move === 'assign' ? `To ${db.one('SELECT name FROM users WHERE id = ?', who)!['name']}. ${b.note}`.trim() : sev === i.severity ? b.note : `Severity changed from ${i.severity} to ${sev}. ${b.note}`.trim()); db.audit(u.id, i.org_id, `incident.${move}`, i.id, { from: i.state, to: m.to, ...(sev === i.severity ? {} : { severity: `${i.severity} to ${sev}` }) }); return c.json({ state: m.to });
+    });
+  });
+  app.post('/incidents/:id/notes', need(ANY), async (c) => { const u = c.get('user'); if (u.role === 'auditor') no(403, 'Your role does not allow this.'); const i = incident(u, c.req.param('id')!), b = await body(c, z.object({ note: text(1000, 1) })); db.tx(() => { db.note(i.id, u.id, 'note', b.note); db.run('UPDATE incidents SET updated_at = ? WHERE id = ?', Date.now(), i.id); db.audit(u.id, i.org_id, 'incident.note', i.id); }); return c.json({ ok: true }, 201); });
+  app.post('/incidents/:id/hold', need(LEAD), async (c) => { const u = c.get('user'), i = incident(u, c.req.param('id')!), b = await body(c, z.object({ on: z.boolean(), note: text(300, 3) })); db.tx(() => { db.run('UPDATE incidents SET legal_hold = ? WHERE id = ?', b.on ? 1 : 0, i.id); db.note(i.id, u.id, b.on ? 'hold_on' : 'hold_off', b.note); db.audit(u.id, i.org_id, b.on ? 'incident.hold' : 'incident.unhold', i.id, b.note); }); return c.json({ ok: true }); });
+
+  // ---- Evidence ----
+  function kind(b: Uint8Array) { return b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff ? 'image/jpeg' : b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47 ? 'image/png' : null; }
+  async function addEvidence(c: C, i: { id: string; org_id: string }, actor: string | null) {
+    const b = c.get('raw'), type = kind(b) ?? no(400, 'Evidence must be a JPEG or PNG picture.'); if (b.length > 1_500_000) no(413, 'That picture is too large. The limit is 1.5 MB.');
+    const hash = sha256(b), claimed = c.req.header('x-sha256'); if (claimed && claimed !== hash) no(400, 'The picture was damaged on the way. Try again.');
+    return db.tx(() => {
+      const have = db.one<{ id: string }>('SELECT id FROM evidence WHERE incident_id = ? AND sha256 = ?', i.id, hash); if (have) return { id: have.id, sha256: hash };
+      if (Number(db.one('SELECT count(*) n FROM evidence WHERE incident_id = ?', i.id)!['n']) >= 20) no(409, 'This incident already has 20 pictures.');
+      const k = token(12); db.run('INSERT INTO evidence VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', k, i.id, type, b.length, hash, decodeURIComponent(c.req.header('x-caption') ?? '').slice(0, 200), seal(db.key, b, k).slice().buffer as ArrayBuffer, actor, Date.now()); db.note(i.id, actor, 'evidence_added'); db.audit(actor, i.org_id, 'evidence.add', k, { incident: i.id, sha256: hash }); return { id: k, sha256: hash };
+    });
+  }
+  app.post('/incidents/:id/evidence', need([...DESK, 'responder']), async (c) => { const u = c.get('user'); return c.json(await addEvidence(c, incident(u, c.req.param('id')!), u.id), 201); });
+  const evidence = (u: User, k: string) => { const e = db.one<{ id: string; incident_id: string; type: string; sha256: string; data: ArrayBuffer }>('SELECT * FROM evidence WHERE id = ?', k) ?? no(404, 'That evidence does not exist.'); return { e, i: incident(u, e.incident_id) }; };
+  app.get('/evidence/:id', need(ANY), (c) => { const u = c.get('user'), { e, i } = evidence(u, c.req.param('id')!), b = open(db.key, new Uint8Array(e.data), e.id); if (sha256(b) !== e.sha256) no(409, 'This evidence no longer matches its fingerprint and cannot be relied on.'); db.audit(u.id, i.org_id, 'evidence.view', e.id, { incident: i.id }); return new Response(b as BodyInit, { headers: { 'content-type': e.type, 'content-disposition': `inline; filename="${i.ref}-${e.id}"` } }); });
+  app.delete('/evidence/:id', need(LEAD), async (c) => { const u = c.get('user'), { e, i } = evidence(u, c.req.param('id')!), b = await body(c, z.object({ reason: text(300, 3) })); if (i.legal_hold) no(409, 'This incident is on legal hold, so its evidence cannot be deleted.'); db.tx(() => { db.run('DELETE FROM evidence WHERE id = ?', e.id); db.note(i.id, u.id, 'evidence_deleted', b.reason); db.audit(u.id, i.org_id, 'evidence.delete', e.id, { sha256: e.sha256, reason: b.reason }); }); return c.json({ ok: true }); });
+
+  // ---- What the public sees ----
+  const advisory = z.object({ incidentId: id.nullable().default(null), title: text(120, 4), message: text(1000, 10), level: z.enum(['info', 'caution', 'danger']), area: text(160), lat: place.lat.nullable().default(null), lon: place.lon.nullable().default(null), hours: z.number().min(1).max(720).nullable().default(24) });
+  app.get('/advisories', need([...DESK, 'auditor']), (c) => { const [w, a] = scope(c.get('user'), 'x'); return c.json(db.all(`SELECT x.id, x.incident_id AS incidentId, i.ref, x.title, x.message, x.level, x.area, x.lat, x.lon, x.published, x.published_at AS publishedAt, x.expires_at AS expiresAt, u.name AS publishedBy FROM advisories x LEFT JOIN incidents i ON i.id = x.incident_id LEFT JOIN users u ON u.id = x.published_by WHERE ${w} ORDER BY x.updated_at DESC LIMIT 200`, ...a)); });
+  app.post('/advisories', need(DESK), async (c) => {
+    const u = c.get('user'), b = await body(c, advisory), k = token(12); let org = u.org_id;
+    db.tx(() => {
+      if (b.incidentId) { const i = incident(u, b.incidentId); org = i.org_id; if (['new', 'dismissed'].includes(i.state)) no(409, 'Verify the incident before writing a notice about it.'); if (i['synthetic']) no(409, 'Test incidents cannot be made public.'); if (db.one('SELECT 1 FROM advisories WHERE incident_id = ?', i.id)) no(409, 'This incident already has a notice.'); }
+      // Rounded to about a kilometre, so a notice never pins an exact address.
+      const near = (x: number | null) => (x === null ? null : Math.round(x * 100) / 100);
+      db.run('INSERT INTO advisories (id, org_id, incident_id, title, message, level, area, lat, lon, expires_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', k, org, b.incidentId, b.title, b.message, b.level, b.area, near(b.lat), near(b.lon), b.hours ? Date.now() + b.hours * 3_600_000 : null, Date.now()); db.audit(u.id, org, 'advisory.draft', k);
+    }); return c.json({ id: k }, 201);
+  });
+  app.post('/advisories/:id/publish', need(ADMIN), async (c) => { const u = c.get('user'), b = await body(c, z.object({ on: z.boolean() })), k = c.req.param('id')!; db.tx(() => { const x = db.one<{ org_id: string | null; incident_id: string | null; state: string | null; synthetic: number | null }>('SELECT x.org_id, x.incident_id, i.state, i.synthetic FROM advisories x LEFT JOIN incidents i ON i.id = x.incident_id WHERE x.id = ?', k) ?? no(404, 'That notice does not exist.'); if (b.on && x.incident_id && (x.synthetic || ['new', 'dismissed'].includes(x.state ?? ''))) no(409, 'The incident behind this notice was dismissed or is not verified, so it cannot be made public.'); db.run('UPDATE advisories SET published = ?, published_by = ?, published_at = ?, updated_at = ? WHERE id = ?', b.on ? 1 : 0, b.on ? u.id : null, b.on ? Date.now() : null, Date.now(), k); db.audit(u.id, x.org_id, b.on ? 'advisory.publish' : 'advisory.withdraw', k); }); return c.json({ ok: true }); });
+  app.delete('/advisories/:id', need(ADMIN), (c) => { const k = c.req.param('id')!; db.tx(() => { if (!db.run('DELETE FROM advisories WHERE id = ?', k)) no(404, 'That notice does not exist.'); db.audit(c.get('user').id, null, 'advisory.delete', k); }); return c.json({ ok: true }); });
+
+  // ---- Alerts, overview, reports, audit ----
+  app.get('/alerts', need(ANY), (c) => c.json(db.all('SELECT id, incident_id AS incidentId, at, text, read_at AS readAt FROM alerts WHERE user_id = ? ORDER BY id DESC LIMIT 50', c.get('user').id)));
+  app.post('/alerts/read', need(ANY), (c) => { db.run('UPDATE alerts SET read_at = ? WHERE user_id = ? AND read_at IS NULL', Date.now(), c.get('user').id); return c.json({ ok: true }); });
+  app.get('/overview', need(ANY), (c) => {
+    const [w, a] = scope(c.get('user')), now = Date.now(), n = (q: string, ...x: SqlStorageValue[]) => Number(db.one(`SELECT count(*) n FROM incidents i WHERE ${w} AND i.synthetic = 0 AND ${q}`, ...a, ...x)!['n']), [kw, ka] = scope(c.get('user'), 'k');
+    const t = db.one(`SELECT avg(i.verified_at - i.created_at) v, avg(i.closed_at - i.created_at) r FROM incidents i WHERE ${w} AND i.synthetic = 0 AND i.created_at > ? AND i.state != 'dismissed'`, ...a, now - 30 * DAY)!;
+    return c.json({ toCheck: n("i.state = 'new'"), active: n("i.state IN ('verified','assigned','acknowledged','on_scene')"), overdue: n("i.escalation > 0 AND i.state NOT IN ('resolved','dismissed')"), resolved30d: n("i.state = 'resolved' AND i.closed_at > ?", now - 30 * DAY), dismissed30d: n("i.state = 'dismissed' AND i.closed_at > ?", now - 30 * DAY), averageCheckMs: t['v'], averageCloseMs: t['r'],
+      cameras: db.one(`SELECT count(*) total, coalesce(sum(k.last_seen > ?), 0) online FROM cameras k WHERE k.active = 1 AND ${kw}`, now - 3 * MIN, ...ka), urgent: db.all(`SELECT ${LIST} ${FROM} WHERE ${w} AND i.synthetic = 0 AND i.state NOT IN ('resolved','dismissed') ORDER BY i.escalation DESC, CASE i.severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END, i.created_at LIMIT 8`, ...a),
+      daily: db.all(`SELECT date((i.occurred_at + 19800000) / 1000, 'unixepoch') day, count(*) n FROM incidents i WHERE ${w} AND i.synthetic = 0 AND i.state != 'dismissed' AND i.occurred_at > ? GROUP BY day ORDER BY day`, ...a, now - 14 * DAY) });
+  });
+  app.get('/hotspots', need([...DESK, 'auditor']), (c) => { const [w, a] = scope(c.get('user')), days = Math.min(365, Math.max(1, Number(c.req.query('days')) || 90)); return c.json(db.all(`SELECT round(avg(i.lat), 5) lat, round(avg(i.lon), 5) lon, count(*) n, sum(i.severity IN ('high','critical')) serious, max(i.occurred_at) latest FROM incidents i WHERE ${w} AND i.synthetic = 0 AND i.lat IS NOT NULL AND i.state NOT IN ('new','dismissed') AND i.occurred_at > ? GROUP BY round(i.lat / 0.005), round(i.lon / 0.005) ORDER BY n DESC LIMIT 200`, ...a, Date.now() - days * DAY)); });
+  app.get('/reports/incidents.csv', need([...LEAD, 'auditor']), (c) => {
+    const u = c.get('user'), [w, a] = filters(c), cols = ['ref', 'organisation', 'label', 'severity', 'state', 'origin', 'place', 'lat', 'lon', 'occurredAt', 'createdAt', 'closedAt', 'escalation', 'assignee', 'outcome', 'synthetic'];
+    // A leading =, +, - or @ would run as a formula in a spreadsheet, so it is quoted. Real negative numbers are left alone.
+    const cell = (v: unknown, k: string) => { const s = v === null || v === undefined ? '' : k.endsWith('At') ? new Date(Number(v)).toISOString() : String(v); return `"${(typeof v === 'string' && /^[=+\-@\t\r]/.test(s) ? `'${s}` : s).replaceAll('"', '""')}"`; };
+    const rows = db.all(`SELECT ${LIST} ${FROM} WHERE ${w} ORDER BY i.created_at DESC LIMIT 5000`, ...a); db.audit(u.id, u.org_id, 'report.export', '', { rows: rows.length });
+    return new Response(`\ufeff${[cols.join(','), ...rows.map((r) => cols.map((k) => cell(r[k], k)).join(','))].join('\r\n')}`, { headers: { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': 'attachment; filename="incidents.csv"' } });
+  });
+  app.get('/audit', need(['admin', 'auditor']), (c) => { const u = c.get('user'), before = Number(c.req.query('before')) || Number.MAX_SAFE_INTEGER, w = u.role === 'admin' ? '1 = 1' : 'x.org_id = ?', a = u.role === 'admin' ? [] : [u.org_id!]; return c.json(db.all(`SELECT x.seq, x.at, u.name AS actor, o.name AS organisation, x.action, x.target, x.detail FROM audit x LEFT JOIN users u ON u.id = x.actor LEFT JOIN organisations o ON o.id = x.org_id WHERE x.seq < ? AND ${w} ORDER BY x.seq DESC LIMIT 100`, before, ...a)); });
+  app.get('/audit/verify', need(['admin', 'auditor']), (c) => c.json(db.verifyAudit()));
+  return app;
+}

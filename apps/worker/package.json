@@ -1,0 +1,1 @@
+{"name":"@mis/worker","version":"1.0.0","private":true,"type":"module","scripts":{"typecheck":"tsc -p .","test":"vitest run"},"dependencies":{"hono":"^5.0.5","zod":"^4.6.7"}}

@@ -1,0 +1,21 @@
+{
+ "dataset": "COCO val2017",
+ "images": 600,
+ "classes": [
+  "person",
+  "bicycle",
+  "car",
+  "motorcycle",
+  "bus",
+  "truck",
+  "dog",
+  "cow",
+  "backpack",
+  "handbag",
+  "suitcase"
+ ],
+ "ap": 0.386,
+ "ap50": 0.561,
+ "median_ms": 62,
+ "threads": 4
+}
