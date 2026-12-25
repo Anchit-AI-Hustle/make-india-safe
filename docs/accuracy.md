@@ -28,4 +28,4 @@ Night, rain, fog, heavy occlusion and shaking cameras. There was no openly licen
 
 ## Speed
 
-The detector takes about 62 ms for each picture on the 4-core test machine. The whole engine ran slower than real time on that machine when analysing every sampled frame, so the live runner skips to the newest picture instead of falling behind.
+The detector takes about 62 ms for each picture on the 4-core test machine. The whole engine ran slower than real time on that machine when analysing every sampled frame, so the live runner skips to the newest picture instead of falling behind. The time windows of the rules stretch to match. Below about two pictures a second short events are missed, and the runner writes a warning when it drops below one.

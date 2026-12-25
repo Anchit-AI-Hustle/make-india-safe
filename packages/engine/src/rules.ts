@@ -66,7 +66,9 @@ export class RuleEngine {
   }
 
   private at(k: Track, t: number) { let p = k.points[0]!; for (const q of k.points) if (q.t <= t + 1e-6) p = q; else break; return p; }
-  private since(k: Track, s: number) { const end = k.points[k.points.length - 1]!.t; return k.points.filter((p) => p.t >= end - s - 1e-6); }
+  /** Usual time between pictures. A slow machine skips pictures, so time windows stretch to hold enough of them. */
+  private pace = 0; private steps: number[] = []; private lastT: number | null = null;
+  private since(k: Track, window: number) { const s = Math.max(window, this.pace * 4), end = k.points[k.points.length - 1]!.t; return k.points.filter((p) => p.t >= end - s - 1e-6); }
   /** Displacement over the window in box heights, corrected for frame aspect. */
   private moved(k: Track, s: number) {
     const w = this.since(k, s); if (w.length < 2) return 0;
@@ -85,14 +87,15 @@ export class RuleEngine {
     const a = this.toGround(foot(w[0]!.box)), b = this.toGround(foot(w[w.length - 1]!.box));
     return [(b[0] - a[0]) / dt, (b[1] - a[1]) / dt];
   }
-  private speedAt(k: Track, t: number, s = 0.8) {
-    const w = k.points.filter((p) => p.t >= t - s && p.t <= t + 1e-6); if (w.length < 2) return null;
+  private speedAt(k: Track, t: number, window = 0.8) {
+    const s = Math.max(window, this.pace * 2), w = k.points.filter((p) => p.t >= t - s && p.t <= t + 1e-6); if (w.length < 2) return null;
     const a = centre(w[0]!.box), b = centre(w[w.length - 1]!.box), h = median(w.map((p) => p.box[3] - p.box[1]));
     return Math.hypot((b[0] - a[0]) * this.aspect, b[1] - a[1]) / Math.max(h, 1e-3) / Math.max(w[w.length - 1]!.t - w[0]!.t, 1e-3);
   }
 
   step(o: FrameObservation) {
-    const t = o.t, live = this.tracker.update(t, o.detections.filter((d) => d.cls !== 'traffic light'));
+    const t = o.t; if (this.lastT !== null) { this.steps.push(t - this.lastT); if (this.steps.length > 9) this.steps.shift(); this.pace = median(this.steps); } this.lastT = t;
+    const live = this.tracker.update(t, o.detections.filter((d) => d.cls !== 'traffic light'));
     const known = live.filter((k) => k.hits >= 3), box = (k: Track) => k.points[k.points.length - 1]!.box, conf = (k: Track) => median(k.points.slice(-5).map((p) => p.score));
     const cars = known.filter((k) => VEHICLES.has(k.cls)), folk = known.filter((k) => k.cls === 'person');
     cars.forEach((k) => this.vehicles.add(k.id)); folk.forEach((k) => this.people.add(k.id));

@@ -49,9 +49,12 @@ export class Tracker {
   tracks: Track[] = [];
   finished: Track[] = [];
   private next = 1;
+  private gap = 0; private lastT: number | null = null;
   constructor(private high = 0.45, private maxMissS = 1.2) {}
 
   update(t: number, dets: Detection[]): Track[] {
+    // Smoothed time between pictures, so one missed picture on a slow machine does not end a track.
+    if (this.lastT !== null) this.gap = this.gap ? 0.8 * this.gap + 0.2 * (t - this.lastT) : t - this.lastT; this.lastT = t;
     const predicted = this.tracks.map((k) => {
       const last = k.points[k.points.length - 1]!, dt = t - last.t;
       return last.box.map((x, i) => x + k.v[i]! * dt) as Box;
@@ -70,7 +73,7 @@ export class Tracker {
     for (const i of free) this.tracks[i]!.misses++;
     for (const d of left) this.tracks.push({ id: this.next++, cls: d.cls, points: [{ t, box: d.box, score: d.score }], misses: 0, hits: 1, votes: { [d.cls]: d.score }, v: [0, 0, 0, 0] });
     this.tracks = this.tracks.filter((k) => {
-      if (t - k.points[k.points.length - 1]!.t <= this.maxMissS) return true;
+      if (t - k.points[k.points.length - 1]!.t <= Math.max(this.maxMissS, this.gap * 2.5)) return true;
       this.finished.push(k); return false;
     });
     return this.tracks.filter((k) => k.misses === 0 || k.points[k.points.length - 1]!.t === t);

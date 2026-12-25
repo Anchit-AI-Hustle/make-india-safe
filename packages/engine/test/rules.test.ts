@@ -88,3 +88,16 @@ describe('findings of the independent review', () => {
   it('says how much of a long file was analysed', async () => { const { analyse } = await import('../src/engine.ts'); expect((await analyse(picture(false, 1200), models, { sampleFps: 1 })).source).toMatchObject({ durationS: 1200, analysedS: 600 }); });
   it('keeps watching when the ground points are unusable', async () => { const { analyse } = await import('../src/engine.ts'); expect((await analyse(picture(false), models, { scene: { zones: [], ground: { image: [[0, 0], [0.1, 0.1], [0.2, 0.2], [0.3, 0.3]], metres: [[0, 0], [1, 0], [1, 1], [0, 1]] } } })).contract).toBe('engine/v1'); });
 });
+
+describe('a slow machine that skips pictures', () => {
+  it.each([2.2, 1.6, 1.1])('still sees a standing animal at about %s pictures a second', (fps) => {
+    const r = new RuleEngine({ zones: [{ id: 'z', name: 'the road', kind: 'road', polygon: [[0, 0], [1, 0], [1, 1], [0, 1]] }] }, DEFAULT_RULES, 16 / 9, {});
+    for (let n = 0; n < 15; n++) r.step({ t: n / fps + (n % 3) * 0.04, detections: [{ cls: 'cow', score: 0.8, box: [0.4, 0.4, 0.6, 0.7] }] });
+    expect(r.finish([]).map((e) => e.type)).toEqual(['animal_on_road']);
+  });
+  it('does not call a glimpse an event', () => {
+    const r = new RuleEngine({ zones: [{ id: 'z', name: 'the road', kind: 'road', polygon: [[0, 0], [1, 0], [1, 1], [0, 1]] }] }, DEFAULT_RULES, 16 / 9, {});
+    for (let n = 0; n < 15; n++) r.step({ t: n / 1.6, detections: n < 2 ? [{ cls: 'cow', score: 0.8, box: [0.4, 0.4, 0.6, 0.7] }] : [] });
+    expect(r.finish([])).toEqual([]);
+  });
+});
