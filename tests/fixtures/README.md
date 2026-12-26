@@ -1,0 +1,1 @@
+`street.jpg` is a 1930s photograph of West Washington Market, New York, from the COCO val2017 set (image 567197), listed there as "No known copyright restrictions". Source: http://farm4.staticflickr.com/3044/3110606120_36aa6bdc13_z.jpg

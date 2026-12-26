@@ -1,0 +1,331 @@
+{
+ "clips": 45,
+ "ordinary_clips": 20,
+ "ordinary_clips_with_any_alert": 1,
+ "seconds_of_work_per_second_of_video": 0.77,
+ "rows": [
+  {
+   "kind": "FrontEndCarCollision",
+   "seconds": 2.76,
+   "took": 2.9,
+   "pictures": 12,
+   "raised": []
+  },
+  {
+   "kind": "FrontEndCarCollision",
+   "seconds": 2.25,
+   "took": 1.79,
+   "pictures": 10,
+   "raised": []
+  },
+  {
+   "kind": "FrontEndCarCollision",
+   "seconds": 2.0,
+   "took": 1.59,
+   "pictures": 9,
+   "raised": [
+    "fire"
+   ]
+  },
+  {
+   "kind": "FrontEndCarCollision",
+   "seconds": 1.76,
+   "took": 1.52,
+   "pictures": 8,
+   "raised": []
+  },
+  {
+   "kind": "FrontEndCarCollision",
+   "seconds": 1.26,
+   "took": 1.11,
+   "pictures": 6,
+   "raised": []
+  },
+  {
+   "kind": "FrontEndCarCollision",
+   "seconds": 4.26,
+   "took": 2.95,
+   "pictures": 18,
+   "raised": []
+  },
+  {
+   "kind": "FrontEndCarCollision",
+   "seconds": 3.01,
+   "took": 1.94,
+   "pictures": 13,
+   "raised": []
+  },
+  {
+   "kind": "FrontEndCarCollision",
+   "seconds": 1.75,
+   "took": 1.45,
+   "pictures": 8,
+   "raised": []
+  },
+  {
+   "kind": "FrontEndCarCollision",
+   "seconds": 1.26,
+   "took": 1.0,
+   "pictures": 6,
+   "raised": []
+  },
+  {
+   "kind": "FrontEndCarCollision",
+   "seconds": 2.5,
+   "took": 1.59,
+   "pictures": 11,
+   "raised": [
+    "fire"
+   ]
+  },
+  {
+   "kind": "FrontEndCarCollision",
+   "seconds": 2.25,
+   "took": 1.56,
+   "pictures": 10,
+   "raised": [
+    "fire"
+   ]
+  },
+  {
+   "kind": "FrontEndCarCollision",
+   "seconds": 2.77,
+   "took": 1.69,
+   "pictures": 12,
+   "raised": []
+  },
+  {
+   "kind": "FrontEndCarCollision",
+   "seconds": 2.02,
+   "took": 1.52,
+   "pictures": 9,
+   "raised": []
+  },
+  {
+   "kind": "FrontEndCarCollision",
+   "seconds": 3.01,
+   "took": 2.32,
+   "pictures": 13,
+   "raised": []
+  },
+  {
+   "kind": "FrontEndCarCollision",
+   "seconds": 1.26,
+   "took": 0.95,
+   "pictures": 6,
+   "raised": []
+  },
+  {
+   "kind": "FrontEndCarCollision",
+   "seconds": 1.52,
+   "took": 1.19,
+   "pictures": 7,
+   "raised": []
+  },
+  {
+   "kind": "PedestrianAccident",
+   "seconds": 4.01,
+   "took": 3.15,
+   "pictures": 17,
+   "raised": []
+  },
+  {
+   "kind": "RearEndCarCollision",
+   "seconds": 3.76,
+   "took": 2.62,
+   "pictures": 16,
+   "raised": []
+  },
+  {
+   "kind": "RearEndCarCollision",
+   "seconds": 1.75,
+   "took": 1.81,
+   "pictures": 8,
+   "raised": []
+  },
+  {
+   "kind": "RearEndCarCollision",
+   "seconds": 2.25,
+   "took": 1.66,
+   "pictures": 10,
+   "raised": []
+  },
+  {
+   "kind": "RearEndCarCollision",
+   "seconds": 3.25,
+   "took": 2.33,
+   "pictures": 14,
+   "raised": []
+  },
+  {
+   "kind": "RearEndCarCollision",
+   "seconds": 2.25,
+   "took": 1.96,
+   "pictures": 10,
+   "raised": []
+  },
+  {
+   "kind": "RearEndCarCollision",
+   "seconds": 2.25,
+   "took": 1.69,
+   "pictures": 10,
+   "raised": []
+  },
+  {
+   "kind": "StaticObjectCollision",
+   "seconds": 2.76,
+   "took": 2.19,
+   "pictures": 12,
+   "raised": []
+  },
+  {
+   "kind": "StaticObjectCollision",
+   "seconds": 4.01,
+   "took": 2.77,
+   "pictures": 17,
+   "raised": []
+  },
+  {
+   "kind": "TrafficVideo",
+   "seconds": 1.01,
+   "took": 0.97,
+   "pictures": 5,
+   "raised": []
+  },
+  {
+   "kind": "TrafficVideo",
+   "seconds": 2.26,
+   "took": 1.8,
+   "pictures": 10,
+   "raised": []
+  },
+  {
+   "kind": "TrafficVideo",
+   "seconds": 3.51,
+   "took": 2.73,
+   "pictures": 15,
+   "raised": []
+  },
+  {
+   "kind": "TrafficVideo",
+   "seconds": 2.26,
+   "took": 1.82,
+   "pictures": 10,
+   "raised": []
+  },
+  {
+   "kind": "TrafficVideo",
+   "seconds": 2.26,
+   "took": 1.8,
+   "pictures": 10,
+   "raised": [
+    "fire"
+   ]
+  },
+  {
+   "kind": "TrafficVideo",
+   "seconds": 3.02,
+   "took": 2.33,
+   "pictures": 13,
+   "raised": []
+  },
+  {
+   "kind": "TrafficVideo",
+   "seconds": 2.26,
+   "took": 2.33,
+   "pictures": 10,
+   "raised": []
+  },
+  {
+   "kind": "TrafficVideo",
+   "seconds": 1.01,
+   "took": 1.06,
+   "pictures": 5,
+   "raised": []
+  },
+  {
+   "kind": "TrafficVideo",
+   "seconds": 1.76,
+   "took": 1.34,
+   "pictures": 8,
+   "raised": []
+  },
+  {
+   "kind": "TrafficVideo",
+   "seconds": 2.77,
+   "took": 2.2,
+   "pictures": 12,
+   "raised": []
+  },
+  {
+   "kind": "TrafficVideo",
+   "seconds": 2.25,
+   "took": 1.69,
+   "pictures": 10,
+   "raised": []
+  },
+  {
+   "kind": "TrafficVideo",
+   "seconds": 5.27,
+   "took": 3.86,
+   "pictures": 22,
+   "raised": []
+  },
+  {
+   "kind": "TrafficVideo",
+   "seconds": 5.52,
+   "took": 3.48,
+   "pictures": 23,
+   "raised": []
+  },
+  {
+   "kind": "TrafficVideo",
+   "seconds": 3.51,
+   "took": 2.7,
+   "pictures": 15,
+   "raised": []
+  },
+  {
+   "kind": "TrafficVideo",
+   "seconds": 3.26,
+   "took": 2.77,
+   "pictures": 14,
+   "raised": []
+  },
+  {
+   "kind": "TrafficVideo",
+   "seconds": 0.75,
+   "took": 0.8,
+   "pictures": 4,
+   "raised": []
+  },
+  {
+   "kind": "TrafficVideo",
+   "seconds": 2.02,
+   "took": 1.55,
+   "pictures": 9,
+   "raised": []
+  },
+  {
+   "kind": "TrafficVideo",
+   "seconds": 2.0,
+   "took": 1.55,
+   "pictures": 9,
+   "raised": []
+  },
+  {
+   "kind": "TrafficVideo",
+   "seconds": 2.75,
+   "took": 2.09,
+   "pictures": 12,
+   "raised": []
+  },
+  {
+   "kind": "TrafficVideo",
+   "seconds": 2.26,
+   "took": 1.81,
+   "pictures": 10,
+   "raised": []
+  }
+ ]
+}

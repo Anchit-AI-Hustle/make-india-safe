@@ -1,521 +1,372 @@
-"""SQLite WAL database layer, migrations, and immutable audit logging for Make India Safe."""
+"""SQLite storage: schema, transactions and the tamper-evident audit record."""
 
 import hashlib
 import json
-import os
 import sqlite3
-import threading
 import uuid
-from datetime import datetime, timezone
-from pathlib import Path
-from typing import Any, Dict, List, Optional
+from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
+from typing import Any, Dict, Iterator, Optional
 
-BASE_DIR = Path(__file__).resolve().parent.parent
-DEFAULT_DB_PATH = BASE_DIR / "data" / "make_india_safe.db"
+from .config import db_path
 
-_DB_LOCK = threading.Lock()
+SCHEMA_VERSION = 2
 
 
 def utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
 
 
-def get_db_path() -> str:
-    return os.environ.get("MIS_DB_PATH", str(DEFAULT_DB_PATH))
+def ahead(**delta) -> str:
+    return (datetime.now(timezone.utc) + timedelta(**delta)).isoformat(timespec="milliseconds")
+
+
+def new_id(prefix: str) -> str:
+    return f"{prefix}_{uuid.uuid4().hex[:16]}"
 
 
 def get_connection() -> sqlite3.Connection:
-    db_path = get_db_path()
-    Path(db_path).parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(db_path, timeout=30.0, check_same_thread=False)
+    path = db_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(path, timeout=30.0, check_same_thread=False, isolation_level=None)
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON;")
-    conn.execute("PRAGMA journal_mode = WAL;")
-    conn.execute("PRAGMA synchronous = NORMAL;")
+    conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA journal_mode = WAL")
+    conn.execute("PRAGMA synchronous = NORMAL")
     return conn
 
 
-SCHEMA_SQL = """
-CREATE TABLE IF NOT EXISTS users (
+@contextmanager
+def read() -> Iterator[sqlite3.Connection]:
+    conn = get_connection()
+    try:
+        yield conn
+    finally:
+        conn.close()
+
+
+@contextmanager
+def write() -> Iterator[sqlite3.Connection]:
+    """One writer at a time, so a check and the change that depends on it cannot be split by another request."""
+    conn = get_connection()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        yield conn
+        if conn.in_transaction:
+            conn.execute("COMMIT")
+    except BaseException:
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
+        raise
+    finally:
+        conn.close()
+
+
+SCHEMA = """
+CREATE TABLE users (
     id TEXT PRIMARY KEY,
-    email TEXT UNIQUE NOT NULL,
+    login TEXT UNIQUE NOT NULL,               -- staff: email. citizen: keyed fingerprint of the phone number, or email
+    phone_sealed BLOB,
     full_name TEXT NOT NULL,
     password_hash TEXT NOT NULL,
     role TEXT NOT NULL,
-    jurisdiction TEXT NOT NULL DEFAULT 'IN-DL-NCR',
+    areas TEXT NOT NULL DEFAULT '[]',         -- staff only: cities they cover, or IN-ALL
     language TEXT NOT NULL DEFAULT 'en',
-    location_radius_km REAL NOT NULL DEFAULT 10.0,
-    alerts_enabled INTEGER NOT NULL DEFAULT 1,
+    city TEXT NOT NULL DEFAULT '',
+    active INTEGER NOT NULL DEFAULT 1,
+    must_change_password INTEGER NOT NULL DEFAULT 0,
+    totp_sealed BLOB,
+    totp_on INTEGER NOT NULL DEFAULT 0,
+    totp_last_step INTEGER NOT NULL DEFAULT 0,
+    consented_at TEXT,
+    created_by TEXT,
     created_at TEXT NOT NULL
 );
-
-CREATE TABLE IF NOT EXISTS cameras (
-    id TEXT PRIMARY KEY,
-    name TEXT NOT NULL,
-    city TEXT NOT NULL,
-    lat REAL NOT NULL,
-    lon REAL NOT NULL,
-    rtsp_endpoint TEXT NOT NULL,
-    legal_auth_ref TEXT NOT NULL,
-    sensor_type TEXT NOT NULL DEFAULT 'rgb_cctv',
-    privacy_mask_zones TEXT NOT NULL DEFAULT '[]',
-    adapter_status TEXT NOT NULL DEFAULT 'awaiting_authorized_credentials',
-    health_status TEXT NOT NULL DEFAULT 'offline_awaiting_credentials',
-    created_at TEXT NOT NULL
+CREATE TABLE sessions (
+    token_hash TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL
 );
+CREATE INDEX sessions_user ON sessions(user_id);
+CREATE TABLE sign_in_failures (key TEXT NOT NULL, at TEXT NOT NULL);
+CREATE INDEX failures_key ON sign_in_failures(key, at);
 
-CREATE TABLE IF NOT EXISTS sensor_nodes (
-    id TEXT PRIMARY KEY,
-    name TEXT NOT NULL,
-    sensor_type TEXT NOT NULL,
-    checkpoint_name TEXT NOT NULL,
-    city TEXT NOT NULL,
-    lat REAL NOT NULL,
-    lon REAL NOT NULL,
-    adapter_status TEXT NOT NULL DEFAULT 'awaiting_authorized_credentials',
-    last_heartbeat TEXT,
-    last_signal_summary TEXT,
-    created_at TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS taxonomy_categories (
-    id TEXT PRIMARY KEY,
-    code TEXT UNIQUE NOT NULL,
+CREATE TABLE categories (
+    code TEXT PRIMARY KEY,
     label TEXT NOT NULL,
     domain TEXT NOT NULL,
     observable_cues TEXT NOT NULL,
-    default_severity TEXT NOT NULL,
-    requires_human_verification INTEGER NOT NULL DEFAULT 1,
+    default_severity TEXT NOT NULL CHECK (default_severity IN ('low','medium','high','critical')),
+    public_layer TEXT,                        -- NULL means incidents of this kind are never shown to the public
     updated_at TEXT NOT NULL
 );
-
-CREATE TABLE IF NOT EXISTS incidents (
+CREATE TABLE devices (
     id TEXT PRIMARY KEY,
-    source_type TEXT NOT NULL,
-    source_id TEXT,
-    category_code TEXT NOT NULL,
-    title TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('camera','xray','thermal','acoustic','trace')),
+    name TEXT NOT NULL,
     city TEXT NOT NULL,
     lat REAL NOT NULL,
     lon REAL NOT NULL,
-    observed_sensor_cue TEXT NOT NULL,
-    ai_triage_score REAL NOT NULL,
-    severity TEXT NOT NULL,
-    verification_status TEXT NOT NULL DEFAULT 'pending_human_verification',
-    verified_by TEXT,
-    verified_at TEXT,
-    verification_note TEXT,
-    evidence_sha256 TEXT NOT NULL,
-    evidence_summary TEXT NOT NULL,
-    is_public_approved INTEGER NOT NULL DEFAULT 0,
-    status TEXT NOT NULL DEFAULT 'open',
+    legal_auth_ref TEXT NOT NULL,
+    stream_sealed BLOB,
+    traffic_direction TEXT,                   -- cameras only: [dx, dy] in the picture
+    key_hash TEXT UNIQUE,
+    last_seen_at TEXT,
+    snapshot_sealed BLOB,
+    snapshot_at TEXT,
+    active INTEGER NOT NULL DEFAULT 1,
+    created_by TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE incidents (
+    id TEXT PRIMARY KEY,
+    source_type TEXT NOT NULL,
+    source_id TEXT,
+    category_code TEXT NOT NULL REFERENCES categories(code),
+    title TEXT NOT NULL,
+    city TEXT NOT NULL,
+    lat REAL,
+    lon REAL,
+    observed_cue TEXT NOT NULL,
+    score REAL,                               -- NULL when a person, not a model, raised it
+    severity TEXT NOT NULL CHECK (severity IN ('low','medium','high','critical')),
+    is_test INTEGER NOT NULL DEFAULT 0,
+    verification_status TEXT NOT NULL DEFAULT 'pending_human_verification'
+        CHECK (verification_status IN ('pending_human_verification','verified','dismissed_false_positive')),
+    verified_by TEXT, verified_at TEXT, verification_note TEXT,
+    status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','dispatched','resolved','closed')),
+    is_public INTEGER NOT NULL DEFAULT 0,
+    public_note TEXT NOT NULL DEFAULT '',
+    resolved_by TEXT, resolved_at TEXT, resolution_note TEXT,
+    created_by TEXT NOT NULL,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
-    FOREIGN KEY (category_code) REFERENCES taxonomy_categories(code)
+    CHECK (is_public = 0 OR (verification_status = 'verified' AND is_test = 0)),
+    CHECK (status NOT IN ('dispatched','resolved') OR verification_status = 'verified')
 );
-
-CREATE INDEX IF NOT EXISTS idx_incidents_status ON incidents(status, verification_status);
-CREATE INDEX IF NOT EXISTS idx_incidents_city ON incidents(city, is_public_approved);
-
-CREATE TABLE IF NOT EXISTS dispatches (
+CREATE INDEX incidents_queue ON incidents(status, verification_status, created_at);
+CREATE INDEX incidents_public ON incidents(is_public, city);
+CREATE TABLE evidence (
     id TEXT PRIMARY KEY,
-    incident_id TEXT NOT NULL,
+    incident_id TEXT NOT NULL REFERENCES incidents(id),
+    kind TEXT NOT NULL,
+    media_type TEXT NOT NULL,
+    sha256 TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    content_sealed BLOB,                      -- NULL once the retention period has passed
+    created_by TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    delete_after TEXT NOT NULL,
+    deleted_at TEXT
+);
+CREATE INDEX evidence_incident ON evidence(incident_id);
+CREATE TABLE dispatches (
+    id TEXT PRIMARY KEY,
+    incident_id TEXT NOT NULL REFERENCES incidents(id),
     unit_type TEXT NOT NULL,
     unit_callsign TEXT NOT NULL,
+    notes TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'dispatched' CHECK (status IN ('dispatched','acknowledged','arrived','closed')),
     assigned_by TEXT NOT NULL,
-    status TEXT NOT NULL DEFAULT 'dispatched',
-    acknowledged_at TEXT,
-    arrived_at TEXT,
-    closed_at TEXT,
-    notes TEXT,
     created_at TEXT NOT NULL,
-    FOREIGN KEY (incident_id) REFERENCES incidents(id) ON DELETE CASCADE
+    acknowledged_at TEXT, arrived_at TEXT, closed_at TEXT
 );
-
-CREATE TABLE IF NOT EXISTS public_visibility_controls (
+CREATE INDEX dispatches_incident ON dispatches(incident_id);
+CREATE TABLE reports (
+    id TEXT PRIMARY KEY,
+    reporter_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+    tracking_hash TEXT UNIQUE NOT NULL,
+    report_type TEXT NOT NULL,
+    is_sos INTEGER NOT NULL DEFAULT 0,
+    description_sealed BLOB NOT NULL,
+    city TEXT NOT NULL,
+    lat REAL,
+    lon REAL,
+    status TEXT NOT NULL DEFAULT 'received' CHECK (status IN ('received','seen','incident_raised','closed')),
+    incident_id TEXT REFERENCES incidents(id),
+    handled_by TEXT, handled_at TEXT, handling_note TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX reports_open ON reports(status, is_sos, created_at);
+CREATE TABLE public_layers (
     layer_key TEXT PRIMARY KEY,
     label TEXT NOT NULL,
+    description TEXT NOT NULL,
     enabled INTEGER NOT NULL DEFAULT 0,
     locked_private INTEGER NOT NULL DEFAULT 0,
-    description TEXT NOT NULL,
     updated_by TEXT,
-    updated_at TEXT NOT NULL
+    updated_at TEXT NOT NULL,
+    CHECK (NOT (enabled = 1 AND locked_private = 1))
 );
-
-CREATE TABLE IF NOT EXISTS public_advisories (
+CREATE TABLE advisories (
     id TEXT PRIMARY KEY,
     title TEXT NOT NULL,
     body TEXT NOT NULL,
     advisory_type TEXT NOT NULL,
     severity TEXT NOT NULL,
     city TEXT NOT NULL,
-    lat REAL,
-    lon REAL,
-    radius_km REAL NOT NULL DEFAULT 5.0,
-    published INTEGER NOT NULL DEFAULT 1,
     published_by TEXT NOT NULL,
     created_at TEXT NOT NULL,
     retracted_at TEXT
 );
-
-CREATE TABLE IF NOT EXISTS citizen_reports (
-    id TEXT PRIMARY KEY,
-    reporter_user_id TEXT,
-    report_type TEXT NOT NULL,
-    is_sos INTEGER NOT NULL DEFAULT 0,
-    description TEXT NOT NULL,
-    city TEXT NOT NULL,
-    lat REAL NOT NULL,
-    lon REAL NOT NULL,
-    evidence_sha256 TEXT,
-    status TEXT NOT NULL DEFAULT 'received',
-    linked_incident_id TEXT,
-    created_at TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS civil_defense_assets (
+CREATE TABLE places (                          -- hospitals, shelters and other points, entered by staff
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
-    asset_type TEXT NOT NULL,
+    place_type TEXT NOT NULL,
     city TEXT NOT NULL,
     lat REAL NOT NULL,
     lon REAL NOT NULL,
-    status TEXT NOT NULL DEFAULT 'operational',
-    capacity_note TEXT,
+    status TEXT NOT NULL,
+    source_note TEXT NOT NULL,
+    created_by TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
-
-CREATE TABLE IF NOT EXISTS road_engineering_fixes (
+CREATE TABLE road_fixes (
     id TEXT PRIMARY KEY,
     corridor_name TEXT NOT NULL,
     city TEXT NOT NULL,
-    lat REAL NOT NULL,
-    lon REAL NOT NULL,
-    issue_type TEXT NOT NULL,
+    lat REAL, lon REAL,
+    issue TEXT NOT NULL,
     intervention TEXT NOT NULL,
-    status TEXT NOT NULL DEFAULT 'proposed',
-    baseline_note TEXT NOT NULL,
-    post_fix_note TEXT,
+    status TEXT NOT NULL CHECK (status IN ('proposed','approved','in_progress','completed')),
+    created_by TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
-
-CREATE TABLE IF NOT EXISTS evidence_vault (
+CREATE TABLE notices (                         -- copies of notices already issued in the official systems
     id TEXT PRIMARY KEY,
-    incident_id TEXT NOT NULL,
-    artifact_type TEXT NOT NULL,
-    sha256_hash TEXT NOT NULL,
-    retention_days INTEGER NOT NULL DEFAULT 180,
-    custody_state TEXT NOT NULL DEFAULT 'sealed',
-    created_by TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('fine','case')),
+    incident_id TEXT NOT NULL REFERENCES incidents(id),
+    official_ref TEXT NOT NULL,
+    title TEXT NOT NULL,
+    legal_sections TEXT NOT NULL,
+    office TEXT NOT NULL,
+    amount_inr INTEGER,
+    city TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'recorded',
+    claim_hash TEXT UNIQUE,
+    claimed_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+    citizen_note TEXT NOT NULL DEFAULT '',
+    acknowledged_at TEXT,
+    recorded_by TEXT NOT NULL,
     created_at TEXT NOT NULL,
-    FOREIGN KEY (incident_id) REFERENCES incidents(id) ON DELETE CASCADE
+    updated_at TEXT NOT NULL,
+    UNIQUE (kind, official_ref)
 );
-
-CREATE TABLE IF NOT EXISTS idempotency_keys (
-    idem_key TEXT PRIMARY KEY,
-    endpoint TEXT NOT NULL,
-    response_json TEXT NOT NULL,
-    created_at TEXT NOT NULL
+CREATE TABLE idempotency (
+    caller TEXT NOT NULL,
+    key TEXT NOT NULL,
+    request_hash TEXT NOT NULL,
+    response_sealed BLOB NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (caller, key)
 );
-
-CREATE TABLE IF NOT EXISTS audit_logs (
-    id TEXT PRIMARY KEY,
+CREATE TABLE webhook_inbox (
+    delivery_id TEXT PRIMARY KEY,
+    event_type TEXT NOT NULL,
+    incident_id TEXT NOT NULL,
+    received_at TEXT NOT NULL
+);
+CREATE TABLE audit (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
     actor_id TEXT NOT NULL,
     actor_role TEXT NOT NULL,
     action TEXT NOT NULL,
     target_type TEXT NOT NULL,
-    target_id TEXT,
+    target_id TEXT NOT NULL,
     detail_json TEXT NOT NULL,
     prev_hash TEXT NOT NULL,
     entry_hash TEXT NOT NULL,
     created_at TEXT NOT NULL
 );
-
-CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at DESC);
-
-CREATE TABLE IF NOT EXISTS enforcement_fines (
-    id TEXT PRIMARY KEY,
-    incident_id TEXT NOT NULL,
-    challan_number TEXT UNIQUE NOT NULL,
-    offense_section TEXT NOT NULL,
-    offense_label TEXT NOT NULL,
-    amount_inr INTEGER NOT NULL,
-    recipient_label TEXT NOT NULL,
-    recipient_phone TEXT,
-    city TEXT NOT NULL,
-    delivery_channel TEXT NOT NULL DEFAULT 'sms_and_citizen_portal',
-    status TEXT NOT NULL DEFAULT 'issued',
-    citizen_note TEXT,
-    evidence_sha256 TEXT NOT NULL,
-    issued_by TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL,
-    FOREIGN KEY (incident_id) REFERENCES incidents(id) ON DELETE CASCADE
-);
-
-CREATE TABLE IF NOT EXISTS legal_cases (
-    id TEXT PRIMARY KEY,
-    incident_id TEXT NOT NULL,
-    case_number TEXT UNIQUE NOT NULL,
-    legal_sections TEXT NOT NULL,
-    case_title TEXT NOT NULL,
-    police_station TEXT NOT NULL,
-    investigating_officer TEXT NOT NULL,
-    recipient_label TEXT NOT NULL,
-    recipient_phone TEXT,
-    city TEXT NOT NULL,
-    bsa_sec63_hash TEXT NOT NULL,
-    status TEXT NOT NULL DEFAULT 'filed',
-    acknowledged_at TEXT,
-    filed_by TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL,
-    FOREIGN KEY (incident_id) REFERENCES incidents(id) ON DELETE CASCADE
-);
-
-CREATE TABLE IF NOT EXISTS citizen_notifications (
-    id TEXT PRIMARY KEY,
-    incident_id TEXT,
-    notif_type TEXT NOT NULL,
-    title TEXT NOT NULL,
-    message TEXT NOT NULL,
-    city TEXT NOT NULL,
-    recipient_label TEXT NOT NULL DEFAULT 'Nearby Citizens',
-    delivery_channel TEXT NOT NULL DEFAULT 'sms_push_portal',
-    reference_id TEXT,
-    status TEXT NOT NULL DEFAULT 'delivered',
-    created_at TEXT NOT NULL
-);
-
-CREATE INDEX IF NOT EXISTS idx_notif_created ON citizen_notifications(created_at DESC);
-
-CREATE TABLE IF NOT EXISTS drishti_webhook_inbox (
-    delivery_id TEXT PRIMARY KEY,
-    event_type TEXT NOT NULL,
-    verified INTEGER NOT NULL DEFAULT 0,
-    incident_id TEXT,
-    payload_json TEXT NOT NULL,
-    received_at TEXT NOT NULL
-);
+CREATE TRIGGER audit_no_update BEFORE UPDATE ON audit BEGIN SELECT RAISE(ABORT, 'the audit record cannot be changed'); END;
+CREATE TRIGGER audit_no_delete BEFORE DELETE ON audit BEGIN SELECT RAISE(ABORT, 'the audit record cannot be changed'); END;
 """
 
-
-def append_audit(
-    conn: sqlite3.Connection,
-    actor_id: str,
-    actor_role: str,
-    action: str,
-    target_type: str,
-    target_id: Optional[str],
-    detail: Dict[str, Any],
-) -> str:
-    row = conn.execute(
-        "SELECT entry_hash FROM audit_logs ORDER BY created_at DESC, id DESC LIMIT 1"
-    ).fetchone()
-    prev_hash = row["entry_hash"] if row else "0" * 64
-    created_at = utc_now()
-    entry_id = f"aud_{uuid.uuid4().hex[:12]}"
-    detail_json = json.dumps(detail, sort_keys=True)
-    payload = f"{prev_hash}|{entry_id}|{actor_id}|{actor_role}|{action}|{target_type}|{target_id or ''}|{detail_json}|{created_at}"
-    entry_hash = hashlib.sha256(payload.encode("utf-8")).hexdigest()
-    conn.execute(
-        """
-        INSERT INTO audit_logs
-            (id, actor_id, actor_role, action, target_type, target_id, detail_json, prev_hash, entry_hash, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """,
-        (
-            entry_id,
-            actor_id,
-            actor_role,
-            action,
-            target_type,
-            target_id,
-            detail_json,
-            prev_hash,
-            entry_hash,
-            created_at,
-        ),
-    )
-    return entry_id
+CATEGORIES = [
+    ("road_crash", "Road crash", "road_safety", "Vehicles in contact and stopped, or an obstructed carriageway", "high", "road_incidents"),
+    ("wrong_way", "Wrong-way driving", "road_safety", "A vehicle moving against the permitted direction", "high", "road_incidents"),
+    ("road_hazard", "Road hazard", "road_safety", "Obstruction, damage or water on the road", "medium", "road_incidents"),
+    ("fire_smoke", "Fire or smoke", "hazard", "Visible flames or smoke, or a thermal alarm", "critical", "hazards"),
+    ("flood", "Flooding", "hazard", "Standing or moving water where people or vehicles pass", "high", "hazards"),
+    ("crowd_surge", "Crowd risk", "public_safety", "More people than the set limit, or sudden crowd movement", "high", "hazards"),
+    ("physical_altercation", "Possible physical altercation", "public_safety", "People who appear to be in a physical struggle", "high", None),
+    ("medical_fall", "Possible fall or collapse", "public_safety", "A person who went from upright to lying and stayed down", "high", None),
+    ("unattended_object", "Unattended bag", "public_safety", "A bag that stays still with nobody near it", "medium", None),
+    ("perimeter_trespass", "Person in a restricted area", "public_safety", "A person inside an area marked as restricted", "medium", None),
+    ("checkpoint_xray_cue", "X-ray scanner alarm", "checkpoint", "An alarm from a real scanner, for an officer to inspect", "critical", None),
+    ("etd_trace_alert", "Explosive trace alarm", "checkpoint", "An alarm from a real trace detector, for a trained officer to check", "critical", None),
+    ("acoustic_distress", "Distress or impulse sound", "public_safety", "An alarm from an authorised acoustic sensor", "high", None),
+    ("other_incident", "Other safety incident", "public_safety", "Anything observable that fits no other category", "medium", None),
+]
+LAYERS = [
+    ("road_incidents", "Road incidents", "Verified crashes, wrong-way driving and road hazards that someone chose to publish.", 0),
+    ("hazards", "Fire, flood and crowd hazards", "Verified hazards that someone chose to publish.", 0),
+    ("road_closures", "Road closures", "Advisories of the road closure type.", 0),
+    ("weather", "Weather and air quality", "Advisories of the weather type.", 0),
+    ("public_places", "Hospitals and shelters", "Hospitals and shelters entered by staff.", 0),
+    ("raw_cctv", "Camera pictures", "Never public.", 1),
+    ("tactical_ops", "Responder positions", "Never public.", 1),
+    ("suspect_ids", "Identities and number plates", "Never public.", 1),
+    ("unverified_sensors", "Unverified alerts", "Never public.", 1),
+]
 
 
 def init_db() -> None:
-    from .auth import hash_password
+    """Creates the database. A database from the earlier version is moved aside, never deleted.
 
-    with _DB_LOCK:
-        conn = get_connection()
-        try:
-            conn.executescript(SCHEMA_SQL)
-            now = utc_now()
+    The earlier version shipped accounts with published passwords and let anyone sign up as
+    staff, so none of its accounts can be trusted and none is carried over.
+    """
+    path = db_path()
+    if path.exists():
+        with read() as conn:
+            version = conn.execute("PRAGMA user_version").fetchone()[0]
+            used = conn.execute("SELECT COUNT(*) FROM sqlite_master").fetchone()[0]
+            if used and version == 0:
+                conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        if version == SCHEMA_VERSION:
+            return
+        if version > SCHEMA_VERSION:
+            raise RuntimeError(f"The database is newer (version {version}) than this program")
+        if used:
+            path.rename(path.with_name(f"{path.stem}.earlier-version-{datetime.now():%Y%m%d%H%M%S}{path.suffix}"))
+            for tail in ("-wal", "-shm"):
+                path.with_name(path.name + tail).unlink(missing_ok=True)
+    conn = get_connection()
+    try:
+        now = utc_now()
+        conn.executescript("BEGIN IMMEDIATE;" + SCHEMA)
+        conn.executemany("INSERT INTO categories VALUES (?,?,?,?,?,?,?)", [(*c, now) for c in CATEGORIES])
+        conn.executemany("INSERT INTO public_layers (layer_key, label, description, locked_private, updated_at) VALUES (?,?,?,?,?)", [(*x, now) for x in LAYERS])
+        conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        conn.execute("COMMIT")
+    finally:
+        conn.close()
 
-            # Seed taxonomy categories if empty
-            count_tax = conn.execute("SELECT COUNT(*) AS c FROM taxonomy_categories").fetchone()["c"]
-            if count_tax == 0:
-                taxonomy_seed = [
-                    ("tax_crash", "road_crash", "Road Crash / Collision", "road_safety", "Sudden vehicle deceleration, trajectory intersection, stationary obstruction", "high"),
-                    ("tax_wrongway", "wrong_way", "Wrong-Way Driving", "road_safety", "Sustained vehicle centroid motion opposing calibrated lane vector", "high"),
-                    ("tax_crowd", "crowd_surge", "Crowd Surge / Bottleneck", "public_safety", "Rapid optical-flow density spike and multi-directional compression", "high"),
-                    ("tax_fire", "fire_smoke", "Fire / Smoke Anomaly", "hazard", "Thermal/HSV flame hue rise paired with expanding low-contrast plume", "critical"),
-                    ("tax_bag", "unattended_object", "Unattended Object", "counter_terror", "Static foreground blob persisted beyond dwell threshold without owner proximity", "medium"),
-                    ("tax_fight", "physical_altercation", "Physical Altercation", "public_safety", "Clustered high-velocity limb/motion bursts in public zone", "high"),
-                    ("tax_trespass", "perimeter_trespass", "Perimeter Trespassing", "infrastructure", "Motion crossing restricted zone boundary mask", "medium"),
-                    ("tax_xray", "checkpoint_xray_cue", "Checkpoint X-Ray / MMW Cue", "counter_terror", "Dual-energy scanner silhouette cue requiring officer bag inspection", "critical"),
-                    ("tax_etd", "etd_trace_alert", "Explosive Trace (ETD) Hit", "counter_terror", "Physical swab ETD analyzer reading above threshold; bomb squad escalation", "critical"),
-                    ("tax_acoustic", "acoustic_distress", "Acoustic Gunshot / Distress", "public_safety", "Authorized acoustic sensor impulse signature matching distress profile", "high"),
-                    ("tax_fall", "medical_fall", "Medical Collapse / Fall", "ems", "Rapid vertical bounding-box collapse followed by prolonged immobility", "high"),
-                ]
-                for tid, code, label, domain, cues, sev in taxonomy_seed:
-                    conn.execute(
-                        """
-                        INSERT INTO taxonomy_categories
-                            (id, code, label, domain, observable_cues, default_severity, requires_human_verification, updated_at)
-                        VALUES (?, ?, ?, ?, ?, ?, 1, ?)
-                        """,
-                        (tid, code, label, domain, cues, sev, now),
-                    )
 
-            # Seed public visibility controls with hard-locked private layers
-            count_vis = conn.execute("SELECT COUNT(*) AS c FROM public_visibility_controls").fetchone()["c"]
-            if count_vis == 0:
-                layers = [
-                    ("road_closures", "Road Closures & Diversions", 1, 0, "Verified road closures and safe detour corridors."),
-                    ("verified_crashes", "Verified Crash Zones", 1, 0, "Human-verified traffic crash locations only."),
-                    ("hazard_zones", "Flood / Fire / Weather Hazards", 1, 0, "Official environmental and civil hazard exclusion polygons."),
-                    ("aqi_weather", "Air Quality & Weather Advisories", 1, 0, "Public city-level weather and AQI guidance."),
-                    ("raw_cctv", "Raw CCTV Streams", 0, 1, "Hard-locked: raw camera feeds can never be exposed to public clients."),
-                    ("tactical_ops", "Tactical Police & Defense Units", 0, 1, "Hard-locked: active tactical positions remain strictly private."),
-                    ("suspect_ids", "Unverified Identities / Plates", 0, 1, "Hard-locked: personal identifiers can never leak to public apps."),
-                    ("unverified_sensors", "Unverified AI / ETD Sensor Hits", 0, 1, "Hard-locked: requires mandatory human verification first."),
-                ]
-                for key, label, enabled, locked, desc in layers:
-                    conn.execute(
-                        """
-                        INSERT INTO public_visibility_controls
-                            (layer_key, label, enabled, locked_private, description, updated_by, updated_at)
-                        VALUES (?, ?, ?, ?, ?, 'system_seed', ?)
-                        """,
-                        (key, label, enabled, locked, desc, now),
-                    )
+_FIELDS = ("actor_id", "actor_role", "action", "target_type", "target_id", "detail_json", "prev_hash", "created_at")
 
-            # Seed demo users (clearly labeled demo/sandbox credentials in README)
-            count_users = conn.execute("SELECT COUNT(*) AS c FROM users").fetchone()["c"]
-            if count_users == 0:
-                demo_users = [
-                    ("usr_nat_cmd", "commander@make-india-safe.local", "National Command Desk", "MisAdmin#2026!", "national_commander", "IN-ALL"),
-                    ("usr_state_dl", "state-dl@make-india-safe.local", "Delhi-NCR State Ops", "MisState#2026!", "state_admin", "IN-DL-NCR"),
-                    ("usr_traffic", "traffic@make-india-safe.local", "Traffic Operations", "MisTraffic#2026!", "traffic_ops", "IN-DL-NCR"),
-                    ("usr_auditor", "auditor@make-india-safe.local", "Compliance Auditor", "MisAudit#2026!", "auditor", "IN-ALL"),
-                    ("usr_citizen", "citizen@make-india-safe.local", "Citizen Test Account", "MisCitizen#2026!", "citizen", "Noida"),
-                ]
-                for uid, email, name, pwd, role, jur in demo_users:
-                    conn.execute(
-                        """
-                        INSERT INTO users (id, email, full_name, password_hash, role, jurisdiction, created_at)
-                        VALUES (?, ?, ?, ?, ?, ?, ?)
-                        """,
-                        (uid, email, name, hash_password(pwd), role, jur, now),
-                    )
 
-            # Seed realistic adapter stubs explicitly marked awaiting_authorized_credentials
-            count_cams = conn.execute("SELECT COUNT(*) AS c FROM cameras").fetchone()["c"]
-            if count_cams == 0:
-                cams = [
-                    ("cam_dnd_01", "DND Flyway Toll Plaza Bay 2", "Noida", 28.5892, 77.3168, "rtsp://placeholder.nhai.local/dnd-bay-2", "AUTH-PENDING-NHAI-2026-01", "rgb_cctv"),
-                    ("cam_nh24_04", "NH-24 Sector 62 Junction", "Noida", 28.6279, 77.3649, "rtsp://placeholder.smartcity.local/noida-s62", "AUTH-PENDING-NOIDA-2026-04", "rgb_cctv"),
-                    ("cam_igi_t3", "IGI Terminal 3 Curbside West", "New Delhi", 28.5562, 77.1000, "rtsp://placeholder.airport.local/igi-t3-w", "AUTH-PENDING-CISF-2026-07", "rgb_cctv"),
-                ]
-                for cid, name, city, lat, lon, rtsp, ref, stype in cams:
-                    conn.execute(
-                        """
-                        INSERT INTO cameras
-                            (id, name, city, lat, lon, rtsp_endpoint, legal_auth_ref, sensor_type, privacy_mask_zones, adapter_status, health_status, created_at)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, '["residential_balconies"]', 'awaiting_authorized_credentials', 'offline_awaiting_credentials', ?)
-                        """,
-                        (cid, name, city, lat, lon, rtsp, ref, stype, now),
-                    )
+def _entry_hash(row: Dict[str, Any]) -> str:
+    return hashlib.sha256(json.dumps([row[k] for k in _FIELDS]).encode()).hexdigest()
 
-            count_nodes = conn.execute("SELECT COUNT(*) AS c FROM sensor_nodes").fetchone()["c"]
-            if count_nodes == 0:
-                nodes = [
-                    ("sen_xray_01", "Secondary Toll Bay X-Ray Portal", "xray_mmw", "Yamuna Expressway Entry", "Noida", 28.5355, 77.3910),
-                    ("sen_lwir_01", "Substation Perimeter LWIR Thermal", "thermal_lwir", "Sector 63 Grid Hub", "Noida", 28.6208, 77.3812),
-                    ("sen_acou_01", "Transit Concourse Acoustic Array", "acoustic_distress", "Rajiv Chowk Metro Gate", "New Delhi", 28.6328, 77.2197),
-                    ("sen_etd_01", "Rail Parcel Bay ETD Swab Station", "etd_trace", "New Delhi Railway Station", "New Delhi", 28.6429, 77.2191),
-                ]
-                for sid, name, stype, cp, city, lat, lon in nodes:
-                    conn.execute(
-                        """
-                        INSERT INTO sensor_nodes
-                            (id, name, sensor_type, checkpoint_name, city, lat, lon, adapter_status, last_heartbeat, last_signal_summary, created_at)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, 'awaiting_authorized_credentials', NULL, 'Adapter ready; awaiting authorized hardware credentials', ?)
-                        """,
-                        (sid, name, stype, cp, city, lat, lon, now),
-                    )
 
-            count_cd = conn.execute("SELECT COUNT(*) AS c FROM civil_defense_assets").fetchone()["c"]
-            if count_cd == 0:
-                assets = [
-                    ("cd_hosp_01", "District Trauma Hospital Noida", "hospital", "Noida", 28.5961, 77.3422, "operational", "Placeholder capacity metadata; connect hospital registry"),
-                    ("cd_shlt_01", "Community Relief Shelter Sec-21", "shelter", "Noida", 28.5920, 77.3350, "standby", "Designated civil-defense assembly point"),
-                    ("cd_pwr_01", "Sector 63 Power Substation", "power_grid", "Noida", 28.6212, 77.3820, "operational", "Critical infrastructure watch perimeter"),
-                    ("cd_brg_01", "Kalindi Kunj Bridge Corridor", "transit_bridge", "New Delhi", 28.5450, 77.3130, "operational", "Evacuation route corridor reference"),
-                ]
-                for aid, name, atype, city, lat, lon, status, note in assets:
-                    conn.execute(
-                        """
-                        INSERT INTO civil_defense_assets
-                            (id, name, asset_type, city, lat, lon, status, capacity_note, updated_at)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                        """,
-                        (aid, name, atype, city, lat, lon, status, note, now),
-                    )
+def audit(conn: sqlite3.Connection, actor: Dict[str, Any], action: str, target_type: str, target_id: str, detail: Optional[Dict[str, Any]] = None) -> None:
+    """Adds one entry inside the caller's write transaction. Never put personal details in `detail`."""
+    last = conn.execute("SELECT entry_hash FROM audit ORDER BY seq DESC LIMIT 1").fetchone()
+    row = {
+        "actor_id": actor["id"], "actor_role": actor["role"], "action": action, "target_type": target_type, "target_id": target_id,
+        "detail_json": json.dumps(detail or {}, sort_keys=True), "prev_hash": last["entry_hash"] if last else "0" * 64, "created_at": utc_now(),
+    }
+    conn.execute(f"INSERT INTO audit ({','.join(_FIELDS)}, entry_hash) VALUES ({','.join('?' * len(_FIELDS))}, ?)", (*(row[k] for k in _FIELDS), _entry_hash(row)))
 
-            count_fixes = conn.execute("SELECT COUNT(*) AS c FROM road_engineering_fixes").fetchone()["c"]
-            if count_fixes == 0:
-                conn.execute(
-                    """
-                    INSERT INTO road_engineering_fixes
-                        (id, corridor_name, city, lat, lon, issue_type, intervention, status, baseline_note, post_fix_note, updated_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        "fix_noida_01",
-                        "Sector 62 Service Lane Merge",
-                        "Noida",
-                        28.6279,
-                        77.3649,
-                        "near_miss_greyspot",
-                        "Channelizer islands + reflective wrong-way signage + pedestrian refuge",
-                        "proposed",
-                        "Baseline awaiting authorized traffic telemetry feed",
-                        None,
-                        now,
-                    ),
-                )
 
-            count_adv = conn.execute("SELECT COUNT(*) AS c FROM public_advisories").fetchone()["c"]
-            if count_adv == 0:
-                conn.execute(
-                    """
-                    INSERT INTO public_advisories
-                        (id, title, body, advisory_type, severity, city, lat, lon, radius_km, published, published_by, created_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'usr_state_dl', ?)
-                    """,
-                    (
-                        "adv_demo_01",
-                        "Platform Notice: Sandbox Deployment",
-                        "This instance runs with local ingestion adapters awaiting authorized government camera, sensor, and dispatch credentials. Emergency helplines remain active on 112.",
-                        "official_advisory",
-                        "info",
-                        "Noida",
-                        28.5355,
-                        77.3910,
-                        15.0,
-                        now,
-                    ),
-                )
-
-            conn.commit()
-        finally:
-            conn.close()
+def verify_audit(conn: sqlite3.Connection) -> Dict[str, Any]:
+    """Recomputes the whole chain and reports the first entry that does not fit."""
+    prev, count = "0" * 64, 0
+    for r in conn.execute("SELECT * FROM audit ORDER BY seq"):
+        if r["prev_hash"] != prev or _entry_hash(dict(r)) != r["entry_hash"]:
+            return {"intact": False, "entries": count, "first_bad_entry": r["seq"]}
+        prev, count = r["entry_hash"], count + 1
+    return {"intact": True, "entries": count, "last_hash": prev}

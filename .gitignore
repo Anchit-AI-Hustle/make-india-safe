@@ -1,8 +1,12 @@
 __pycache__/
 *.pyc
 backend/data/
+*.db
+*.db-*
+*.key
 .venv/
 node_modules/
 .expo/
 .env
 .DS_Store
+browser-pictures/

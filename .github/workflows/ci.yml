@@ -6,18 +6,69 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   backend-tests:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-      - name: Install backend dependencies
-        run: pip install -r backend/requirements.txt httpx
-      - name: Run API, RBAC, and CV benchmark tests
-        run: python -m unittest discover -s tests -v
-      - name: Verify zero em-dashes or en-dashes
+        with: { python-version: "3.11", cache: pip, cache-dependency-path: backend/requirements.txt }
+      - run: pip install -r backend/requirements.txt
+      - name: Tests of accounts, permissions, workflow and analysis
+        run: python -m unittest discover -s tests -t . -v
+      - name: No em or en dashes in our text
+        env: { LC_ALL: C.UTF-8 }
         run: |
-          python -c "import pathlib, sys; bad=[str(p) for p in pathlib.Path('.').rglob('*') if p.is_file() and '.git' not in p.parts and any(c in p.read_text(errors='ignore') for c in ('\u2014','\u2013'))]; sys.exit('Dashes found: '+str(bad)) if bad else print('Zero em/en dashes verified.')"
+          ! git grep -nI -e $'\u2013' -e $'\u2014' -- ':!*package-lock.json' ':!web/assets/vendor'
+
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11", cache: pip, cache-dependency-path: backend/requirements.txt }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: pip install -r backend/requirements.txt
+      - run: npm install --no-save --no-package-lock playwright@1.63.0 && npx playwright install --with-deps chromium
+      - name: Walk through every page at three sizes
+        run: |
+          (cd backend && MIS_DB_PATH=/tmp/walk.db MIS_SETUP_CODE=local-setup-code-123 python -m uvicorn app.main:app --port 8000 &)
+          curl -sf --retry 30 --retry-delay 1 --retry-all-errors http://127.0.0.1:8000/api/health
+          node tests/browser.js
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: browser-pictures, path: browser-pictures }
+
+  container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f backend/Dockerfile -t mis .
+      - name: Refuses to start in production without a data key
+        run: |
+          ! docker run --rm mis
+      - name: Starts as an ordinary user and answers
+        run: |
+          docker run -d --name mis -p 8000:8000 -e MIS_DATA_KEY="$(openssl rand -base64 32)" mis
+          curl -sf --retry 30 --retry-delay 1 --retry-all-errors http://127.0.0.1:8000/api/health
+          test "$(docker exec mis id -u)" != 0
+
+  mobile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults: { run: { working-directory: mobile } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: mobile/package-lock.json }
+      - run: npm ci
+      - run: npm run typecheck
+      - name: The app bundles
+        run: npx expo export --platform android --output-dir /tmp/bundle

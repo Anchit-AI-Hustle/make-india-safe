@@ -1,125 +1,60 @@
-"""Controlled service-to-service API client connecting Make India Safe to Drishti AI.
-
-Features:
-- Authenticated requests via X-Drishti-API-Key and X-Drishti-API-Version: v1
-- Idempotency-Key propagation
-- Exponential backoff retries
-- Graceful local CPU OpenCV fallback when Drishti AI is unreachable, clearly labeled
-"""
+"""Optional link to a separate Drishti AI service. It stays off until its secrets are set on the server."""
 
 import hashlib
 import hmac
 import os
 import time
 import uuid
+from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
 import httpx
 
 
-def get_drishti_base_url() -> str:
-    return os.environ.get("DRISHTI_API_BASE_URL", "http://127.0.0.1:8001").rstrip("/")
+def settings() -> Optional[Dict[str, str]]:
+    url, key = os.environ.get("DRISHTI_API_BASE_URL", "").rstrip("/"), os.environ.get("DRISHTI_API_KEY", "")
+    return {"url": url, "key": key} if url and key else None
 
 
-def get_drishti_api_key() -> str:
-    return os.environ.get("DRISHTI_API_KEY", "drishti_live_mis_integration_key_2026")
+def webhook_secret() -> Optional[str]:
+    secret = os.environ.get("DRISHTI_WEBHOOK_SECRET", "")
+    return secret if len(secret) >= 16 else None
 
 
-def get_drishti_webhook_secret() -> str:
-    return os.environ.get("DRISHTI_WEBHOOK_SECRET", "drishti_mis_webhook_secret_2026")
+def signature_ok(secret: str, timestamp: str, body: bytes, signature: str) -> bool:
+    expected = "sha256=" + hmac.new(secret.encode(), timestamp.encode() + b"." + body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected.encode(), signature.strip().encode())
 
 
-def verify_drishti_signature(timestamp: str, raw_body: bytes, signature_header: str) -> bool:
-    if not timestamp or not signature_header or not signature_header.startswith("sha256="):
-        return False
-    secret = get_drishti_webhook_secret()
-    expected = "sha256=" + hmac.new(
-        secret.encode("utf-8"),
-        f"{timestamp}.{raw_body.decode('utf-8')}".encode("utf-8"),
-        hashlib.sha256,
-    ).hexdigest()
-    return hmac.compare_digest(expected, signature_header.strip())
+def _iso(text: str) -> float:
+    at = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    return (at if at.tzinfo else at.replace(tzinfo=timezone.utc)).timestamp()
 
 
-def check_drishti_health(timeout_sec: float = 3.0) -> Dict[str, Any]:
-    url = f"{get_drishti_base_url()}/api/v1/health"
-    t0 = time.perf_counter()
+def recent(timestamp: str, within: float = 300) -> bool:
+    """Accepts an ISO time or seconds since 1970, no more than five minutes away from now."""
     try:
-        with httpx.Client(timeout=timeout_sec) as client:
-            resp = client.get(url, headers={"X-Drishti-API-Version": "v1"})
-            latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
-            if resp.status_code == 200:
-                return {
-                    "connected": True,
-                    "base_url": get_drishti_base_url(),
-                    "latency_ms": latency_ms,
-                    "remote_health": resp.json(),
-                }
-            return {
-                "connected": False,
-                "base_url": get_drishti_base_url(),
-                "latency_ms": latency_ms,
-                "error": f"HTTP {resp.status_code}",
-            }
-    except Exception as exc:
-        return {
-            "connected": False,
-            "base_url": get_drishti_base_url(),
-            "latency_ms": round((time.perf_counter() - t0) * 1000.0, 2),
-            "error": str(exc)[:240],
-        }
+        at = float(timestamp) if timestamp.replace(".", "", 1).isdigit() else _iso(timestamp)
+    except ValueError:
+        return False
+    return abs(time.time() - at) <= within
 
 
-def request_drishti_video_analysis(
-    scenario: str,
-    condition: str = "daylight_clear",
-    city: str = "Noida",
-    lat: float = 28.5701,
-    lon: float = 77.3112,
-    camera_id: Optional[str] = None,
-    idempotency_key: Optional[str] = None,
-    max_retries: int = 2,
-) -> Dict[str, Any]:
-    """Call Drishti AI /api/v1/analyze/video/synthetic with auth, retries, and idempotency."""
-    url = f"{get_drishti_base_url()}/api/v1/analyze/video/synthetic"
-    idem = idempotency_key or f"mis-{uuid.uuid4().hex[:12]}"
-    headers = {
-        "Content-Type": "application/json",
-        "X-Drishti-API-Key": get_drishti_api_key(),
-        "X-Drishti-API-Version": "v1",
-        "Idempotency-Key": idem,
-    }
-    payload = {
-        "scenario": scenario,
-        "condition": condition,
-        "num_frames": 6,
-        "camera_id": camera_id,
-        "city": city,
-        "lat": lat,
-        "lon": lon,
-        "dispatch_webhooks": False,
-    }
-    last_err = ""
-    for attempt in range(1, max_retries + 1):
-        try:
-            with httpx.Client(timeout=8.0) as client:
-                resp = client.post(url, json=payload, headers=headers)
-                if 200 <= resp.status_code < 300:
-                    return {
-                        "engine_used": "drishti_ai_remote",
-                        "attempts": attempt,
-                        "idempotency_key": idem,
-                        "result": resp.json(),
-                    }
-                last_err = f"HTTP {resp.status_code}: {resp.text[:240]}"
-        except Exception as exc:
-            last_err = str(exc)[:240]
-        if attempt < max_retries:
-            time.sleep(0.15 * attempt)
+def health() -> Dict[str, Any]:
+    s = settings()
+    if not s:
+        return {"configured": False, "connected": False}
+    try:
+        r = httpx.get(f"{s['url']}/api/v1/health", timeout=3, headers={"X-Drishti-API-Version": "v1"})
+        return {"configured": True, "connected": r.status_code == 200}
+    except httpx.HTTPError:
+        return {"configured": True, "connected": False}
 
-    return {
-        "engine_used": "drishti_unavailable",
-        "attempts": max_retries,
-        "idempotency_key": idem,
-        "error": last_err,
-    }
+
+def analyse_synthetic(scenario: str, condition: str, city: str) -> Dict[str, Any]:
+    s = settings()
+    r = httpx.post(f"{s['url']}/api/v1/analyze/video/synthetic", timeout=20,
+                   json={"scenario": scenario, "condition": condition, "num_frames": 6, "city": city, "dispatch_webhooks": False},
+                   headers={"X-Drishti-API-Key": s["key"], "X-Drishti-API-Version": "v1", "Idempotency-Key": f"mis-{uuid.uuid4().hex}"})
+    r.raise_for_status()
+    return r.json()
