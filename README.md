@@ -1,23 +1,52 @@
 # Make India Safe
 
-Public safety and road-safety command platform with a sanitized Citizen Safety Portal/PWA, Government Command Admin Panel, multi-sensor ingestion adapters, mandatory human verification (`409 Conflict` on unverified dispatch), SHA-256 evidence hashing, and Expo React Native mobile scaffold.
+A control room for public safety incidents, and a public site and phone app that show only what staff publish.
 
-## Structure
-- `backend/`: FastAPI + SQLite WAL + OpenCV CPU cue pipeline + multi-sensor adapters
-- `web/`: Responsive Desktop Web + Mobile Web PWA (`manifest.json`, `sw.js`, Leaflet OSM maps)
-- `mobile/`: Expo / React Native scaffold for iOS and Android (`app.json`, `eas.json`, `App.tsx`)
-- `docs/`: Architecture and legal compliance notes
-- `tests/`: Automated API/RBAC/public-lock tests and real OpenCV benchmark suite
+Not running anywhere yet. It needs a host that can run a container and keep a disk.
 
-## Run Locally
+- [How it is built](docs/ARCHITECTURE.md)
+- [What it detects, and how well](docs/ACCURACY.md)
+- [Privacy, security and breach response](docs/PRIVACY_AND_SECURITY.md)
+- [Third-party models, data and licences](NOTICE.md)
+
+## Run it on your computer
+
+Python 3.11 or newer.
+
 ```bash
 cd backend
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-uvicorn app.main:app --reload --port 8000
+MIS_SETUP_CODE="choose-a-long-code" uvicorn app.main:app --port 8000
 ```
 
-Open `http://127.0.0.1:8000/` for both the Citizen Portal and Command Admin Panel.
+Open http://127.0.0.1:8000, choose Account, and use the code to create the first commander. The database starts empty. There is no sample data.
 
-## Adapter Status
-All external NHAI/Smart City RTSP, X-ray/MMW, LWIR thermal, acoustic, and ETD adapters return `awaiting_authorized_credentials` until authorized credentials are supplied via environment variables.
+## Settings
+
+| Name | Meaning |
+| --- | --- |
+| `MIS_ENV` | `production` makes the data key compulsory and adds HTTPS-only headers |
+| `MIS_DATA_KEY` | 32 random bytes in base64 (`openssl rand -base64 32`). Encrypts evidence and contact details |
+| `MIS_SETUP_CODE` | Creates the first commander. Remove it afterwards |
+| `MIS_DB_PATH` | Where the database file is |
+| `MIS_TRUSTED_PROXIES` | How many proxies stand in front of the server. Wrong values weaken the limits on sign-in tries |
+| `MIS_CORS_ORIGINS` | Only if the website is on another address. Also set `mis-api` in `web/index.html` |
+| `DRISHTI_API_BASE_URL`, `DRISHTI_API_KEY`, `DRISHTI_WEBHOOK_SECRET` | Optional connection to Drishti |
+
+## Connect a camera
+
+Add it under Cameras and sensors, with the owner's permission reference. Then run this next to the camera with the key you are shown. The camera address can stay on that machine.
+
+```bash
+cd backend
+MIS_SERVER="https://your-server" MIS_DEVICE_KEY="the key" MIS_STREAM="rtsp://camera-address" python -m app.runner
+```
+
+## Tests
+
+```bash
+python -m unittest discover -s tests -t .
+node tests/browser.js   # needs Playwright and a server on an empty database, see the top of the file
+cd mobile && npm ci && npm run typecheck
+```

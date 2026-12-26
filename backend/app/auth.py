@@ -1,129 +1,95 @@
-"""Authentication, PBKDF2 password hashing, HMAC-signed bearer tokens, and RBAC."""
+"""Sessions, roles and areas. The database is asked on every request, so removing access takes effect at once."""
 
-import base64
-import hashlib
-import hmac
 import json
-import os
 import secrets
-import time
-from typing import Dict, List, Optional
+import sqlite3
+from typing import Any, Dict, Optional
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-bearer_scheme = HTTPBearer(auto_error=False)
+from .config import ALL_AREAS, CITIZEN_SESSION_DAYS, STAFF_SESSION_HOURS, trusted_proxies
+from .crypto import digest
+from .db import ahead, read, utc_now
 
-_RUNTIME_SECRET = os.environ.get("MIS_SECRET_KEY") or secrets.token_urlsafe(32)
-TOKEN_TTL_SECONDS = int(os.environ.get("MIS_TOKEN_TTL_SECONDS", "28800"))
+bearer = HTTPBearer(auto_error=False)
 
-ADMIN_ROLES = {
-    "national_commander",
-    "state_admin",
-    "traffic_ops",
-    "police_ops",
-    "fire_ems",
-    "border_customs",
-    "civil_defense",
-    "auditor",
-}
-
-DISPATCH_ROLES = {
-    "national_commander",
-    "state_admin",
-    "traffic_ops",
-    "police_ops",
-    "fire_ems",
-    "border_customs",
-    "civil_defense",
-}
+COMMANDER = "national_commander"
+MANAGERS = {COMMANDER, "state_admin"}
+FIELD = {"traffic_ops", "police_ops", "fire_ems", "border_customs", "civil_defense"}
+OPERATORS = MANAGERS | FIELD
+STAFF = OPERATORS | {"auditor"}
+PUBLISHERS = MANAGERS | {"civil_defense"}
+FINE_ROLES = MANAGERS | {"traffic_ops", "police_ops"}
+CASE_ROLES = MANAGERS | {"police_ops"}
+AUDIT_READERS = {COMMANDER, "auditor"}
 
 
-def hash_password(password: str, salt: Optional[str] = None) -> str:
-    salt_hex = salt or secrets.token_hex(16)
-    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), bytes.fromhex(salt_hex), 120_000)
-    return f"pbkdf2_sha256$120000${salt_hex}${dk.hex()}"
+def client_ip(request: Request) -> str:
+    hops = trusted_proxies()
+    seen = [x.strip() for x in request.headers.get("x-forwarded-for", "").split(",") if x.strip()]
+    if hops and len(seen) >= hops:
+        return seen[-hops]
+    return request.client.host if request.client else "unknown"
 
 
-def verify_password(password: str, stored_hash: str) -> bool:
-    try:
-        algo, iters_s, salt_hex, expected_hex = stored_hash.split("$")
-        if algo != "pbkdf2_sha256":
-            return False
-        dk = hashlib.pbkdf2_hmac(
-            "sha256",
-            password.encode("utf-8"),
-            bytes.fromhex(salt_hex),
-            int(iters_s),
-        )
-        return hmac.compare_digest(dk.hex(), expected_hex)
-    except Exception:
-        return False
+def open_session(conn: sqlite3.Connection, user: sqlite3.Row) -> str:
+    token = secrets.token_urlsafe(32)
+    ends = ahead(days=CITIZEN_SESSION_DAYS) if user["role"] == "citizen" else ahead(hours=STAFF_SESSION_HOURS)
+    conn.execute("INSERT INTO sessions VALUES (?,?,?,?)", (digest(token), user["id"], utc_now(), ends))
+    return token
 
 
-def _b64url_encode(raw: bytes) -> str:
-    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
-
-
-def _b64url_decode(val: str) -> bytes:
-    pad = "=" * (-len(val) % 4)
-    return base64.urlsafe_b64decode(val + pad)
-
-
-def create_access_token(user_id: str, email: str, role: str, jurisdiction: str) -> str:
-    payload = {
-        "sub": user_id,
-        "email": email,
-        "role": role,
-        "jurisdiction": jurisdiction,
-        "exp": int(time.time()) + TOKEN_TTL_SECONDS,
-        "iss": "make-india-safe",
-    }
-    body = _b64url_encode(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
-    sig = hmac.new(_RUNTIME_SECRET.encode("utf-8"), body.encode("ascii"), hashlib.sha256).digest()
-    return f"{body}.{_b64url_encode(sig)}"
-
-
-def decode_access_token(token: str) -> Dict:
-    try:
-        body, sig_b64 = token.split(".", 1)
-    except ValueError:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Malformed bearer token")
-    expected_sig = hmac.new(_RUNTIME_SECRET.encode("utf-8"), body.encode("ascii"), hashlib.sha256).digest()
-    if not hmac.compare_digest(_b64url_encode(expected_sig), sig_b64):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token signature")
-    payload = json.loads(_b64url_decode(body).decode("utf-8"))
-    if payload.get("iss") != "make-india-safe":
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token issuer mismatch")
-    if int(payload.get("exp", 0)) < int(time.time()):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token expired")
-    return payload
-
-
-def get_current_user(credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme)) -> Dict:
-    if not credentials or credentials.scheme.lower() != "bearer":
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required")
-    return decode_access_token(credentials.credentials)
-
-
-def get_optional_user(credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme)) -> Optional[Dict]:
-    if not credentials or credentials.scheme.lower() != "bearer":
+def _user_for(token: str) -> Optional[Dict[str, Any]]:
+    with read() as conn:
+        row = conn.execute(
+            "SELECT u.*, s.token_hash FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ? AND u.active = 1",
+            (digest(token), utc_now()),
+        ).fetchone()
+    if not row:
         return None
-    try:
-        return decode_access_token(credentials.credentials)
-    except HTTPException:
-        return None
+    user = dict(row)
+    user["areas"] = json.loads(user["areas"])
+    return user
 
 
-def require_roles(allowed_roles: List[str]):
-    allowed = set(allowed_roles)
+def signed_in(cred: Optional[HTTPAuthorizationCredentials] = Depends(bearer)) -> Dict[str, Any]:
+    user = _user_for(cred.credentials) if cred else None
+    if not user:
+        raise HTTPException(401, "Please sign in")
+    return user
 
-    def _checker(user: Dict = Depends(get_current_user)) -> Dict:
-        if user.get("role") not in allowed:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail=f"Role '{user.get('role')}' is not authorized for this resource",
-            )
+
+def maybe_signed_in(cred: Optional[HTTPAuthorizationCredentials] = Depends(bearer)) -> Optional[Dict[str, Any]]:
+    return _user_for(cred.credentials) if cred else None
+
+
+def need(roles):
+    allowed = set(roles)
+
+    def check(user: Dict[str, Any] = Depends(signed_in)) -> Dict[str, Any]:
+        if user["role"] not in allowed:
+            raise HTTPException(403, "Your role does not allow this")
+        if user["must_change_password"]:
+            raise HTTPException(403, "Change your temporary password first")
         return user
 
-    return _checker
+    return check
+
+
+def covers(user: Dict[str, Any], city: str) -> bool:
+    """Whether a staff member covers a city. A record with no city is shown to all staff, so nothing is missed."""
+    return ALL_AREAS in user["areas"] or not city or city.strip().lower() in {a.lower() for a in user["areas"]}
+
+
+def in_area(user: Dict[str, Any], column: str = "city"):
+    """The same rule as `covers`, as an SQL condition and its values."""
+    if ALL_AREAS in user["areas"]:
+        return "1=1", []
+    names = [a.lower() for a in user["areas"]]
+    return f"({column} = '' OR lower({column}) IN ({','.join('?' * len(names)) or 'NULL'}))", names
+
+
+def must_cover(user: Dict[str, Any], city: str) -> None:
+    if not covers(user, city):
+        raise HTTPException(403, "This city is outside the areas you cover")

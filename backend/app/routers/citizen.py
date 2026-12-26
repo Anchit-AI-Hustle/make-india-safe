@@ -1,288 +1,179 @@
-"""Citizen Safety public API routes for Make India Safe.
+"""The public side: only what staff chose to publish, plus a citizen's own reports and notices."""
 
-Exposes ONLY government-approved public advisories, verified public incidents,
-and official emergency helplines. Raw CCTV, tactical ops, suspect IDs, and
-unverified sensor hits can never appear in any citizen endpoint.
-"""
+from typing import Any, Dict, Optional
 
-import uuid
-from typing import Dict, Optional
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from ..auth import client_ip, maybe_signed_in, signed_in
+from ..crypto import digest, new_code, seal, unseal
+from ..db import audit, new_id, read, utc_now, write
+from ..records import fetch, once, rows
+from ..schemas import Claim, Contest, Report, Settings
 
-from ..auth import get_current_user, get_optional_user
-from ..db import append_audit, get_connection, utc_now
-from ..schemas import CitizenReportRequest, CitizenSettingsUpdateRequest, FineCitizenRespondRequest
-from ..security import compute_sha256, sanitize_incident_for_public
+router = APIRouter(prefix="/api/citizen", tags=["public"])
 
-router = APIRouter(prefix="/api/citizen", tags=["citizen"])
-
-INDIA_HELPLINES = [
-    {"number": "112", "label": "National Emergency Response (Unified)"},
+HELPLINES = [
+    {"number": "112", "label": "All emergencies"},
     {"number": "100", "label": "Police"},
-    {"number": "101", "label": "Fire & Rescue"},
-    {"number": "102", "label": "Ambulance / Maternal"},
-    {"number": "108", "label": "Emergency Medical / Disaster"},
-    {"number": "1098", "label": "Childline India"},
-    {"number": "1930", "label": "Cyber Crime Helpline"},
+    {"number": "101", "label": "Fire"},
+    {"number": "108", "label": "Ambulance"},
+    {"number": "1098", "label": "Child helpline"},
+    {"number": "181", "label": "Women helpline"},
+    {"number": "1930", "label": "Cyber crime"},
 ]
+GUIDES = [
+    {"id": "guide_fire", "title": "Fire or smoke", "steps": ["Stay low, under the smoke.", "Use the stairs, never the lift.", "Once you are outside, call 101 or 112."]},
+    {"id": "guide_crash", "title": "Road crash", "steps": ["Move to a safe place away from traffic if you can.", "Call 112 or 108.", "Do not move someone who is badly hurt unless there is fire or another immediate danger."]},
+    {"id": "guide_flood", "title": "Flooded road", "steps": ["Do not walk or drive through moving water.", "Go to higher ground and follow official advice."]},
+]
+NOT_AN_EMERGENCY_CALL = "This report is not an emergency call. If anyone is in danger, call 112 now."
+GATED = {"road_closure": "road_closures", "weather": "weather"}
+
+
+def _layers(conn) -> Dict[str, bool]:
+    return {r["layer_key"]: bool(r["enabled"]) for r in conn.execute("SELECT layer_key, enabled FROM public_layers WHERE locked_private = 0")}
+
+
+def _advisories(conn, on: Dict[str, bool], city: Optional[str]):
+    found = rows(conn.execute("SELECT id, title, body, advisory_type, severity, city, created_at FROM advisories WHERE retracted_at IS NULL AND (? IS NULL OR lower(city) = lower(?)) ORDER BY created_at DESC LIMIT 100", (city, city)))
+    return [a for a in found if a["advisory_type"] not in GATED or on[GATED[a["advisory_type"]]]]
 
 
 @router.get("/feed")
-def public_feed(city: Optional[str] = Query(default=None)):
-    conn = get_connection()
-    try:
-        controls = {
-            r["layer_key"]: bool(r["enabled"]) and not bool(r["locked_private"])
-            for r in conn.execute("SELECT layer_key, enabled, locked_private FROM public_visibility_controls").fetchall()
-        }
-        if city:
-            adv_rows = conn.execute(
-                "SELECT id, title, body, advisory_type, severity, city, lat, lon, radius_km, created_at FROM public_advisories WHERE published = 1 AND lower(city) = lower(?) ORDER BY created_at DESC",
-                (city,),
-            ).fetchall()
-        else:
-            adv_rows = conn.execute(
-                "SELECT id, title, body, advisory_type, severity, city, lat, lon, radius_km, created_at FROM public_advisories WHERE published = 1 ORDER BY created_at DESC"
-            ).fetchall()
-
-        advisories = [dict(r) for r in adv_rows]
-        banner_status = "emergency" if any(a["severity"] == "critical" for a in advisories) else (
-            "advisory" if any(a["severity"] in ("advisory", "high") for a in advisories) else "normal"
-        )
-        return {
-            "banner_status": banner_status,
-            "advisories": advisories,
-            "visible_layers": {k: v for k, v in controls.items() if k not in ("raw_cctv", "tactical_ops", "suspect_ids", "unverified_sensors")},
-            "helplines": INDIA_HELPLINES,
-        }
-    finally:
-        conn.close()
+def feed(city: Optional[str] = Query(default=None, max_length=80)):
+    with read() as conn:
+        on = _layers(conn)
+        advisories = _advisories(conn, on, city)
+    worst = {a["severity"] for a in advisories}
+    return {"banner_status": "emergency" if "critical" in worst else "advisory" if worst & {"advisory", "high"} else "normal", "advisories": advisories, "visible_layers": on, "helplines": HELPLINES}
 
 
 @router.get("/map")
-def public_safe_map(city: Optional[str] = Query(default=None)):
-    conn = get_connection()
-    try:
-        controls = {
-            r["layer_key"]: bool(r["enabled"]) and not bool(r["locked_private"])
-            for r in conn.execute("SELECT layer_key, enabled, locked_private FROM public_visibility_controls").fetchall()
-        }
-        public_incidents = []
-        if controls.get("verified_crashes") or controls.get("hazard_zones") or controls.get("road_closures"):
-            if city:
-                rows = conn.execute(
-                    "SELECT * FROM incidents WHERE verification_status = 'verified' AND is_public_approved = 1 AND lower(city) = lower(?) ORDER BY verified_at DESC",
-                    (city,),
-                ).fetchall()
-            else:
-                rows = conn.execute(
-                    "SELECT * FROM incidents WHERE verification_status = 'verified' AND is_public_approved = 1 ORDER BY verified_at DESC"
-                ).fetchall()
-            public_incidents = [sanitize_incident_for_public(dict(r)) for r in rows]
-
-        shelters = [
-            dict(r)
-            for r in conn.execute(
-                "SELECT id, name, asset_type, city, lat, lon, status FROM civil_defense_assets WHERE asset_type IN ('hospital', 'shelter')"
-            ).fetchall()
-        ]
-        return {
-            "verified_public_incidents": public_incidents,
-            "public_services": shelters,
-            "raw_cctv_exposed": False,
-        }
-    finally:
-        conn.close()
+def public_map(city: Optional[str] = Query(default=None, max_length=80)):
+    with read() as conn:
+        on = _layers(conn)
+        shown = [r for r in conn.execute(
+            "SELECT i.*, c.label, c.public_layer FROM incidents i JOIN categories c ON c.code = i.category_code"
+            " WHERE i.is_public = 1 AND i.verification_status = 'verified' AND i.is_test = 0 AND i.status IN ('open','dispatched') AND (? IS NULL OR lower(i.city) = lower(?)) ORDER BY i.verified_at DESC LIMIT 300", (city, city))
+            if on.get(r["public_layer"])]
+        places = rows(conn.execute("SELECT id, name, place_type, city, lat, lon, status FROM places WHERE place_type IN ('hospital','shelter') AND (? IS NULL OR lower(city) = lower(?))", (city, city))) if on["public_places"] else []
+    return {
+        "verified_public_incidents": [{
+            "id": r["id"], "category": r["label"], "city": r["city"], "severity": r["severity"], "note": r["public_note"], "verified_at": r["verified_at"],
+            "lat": None if r["lat"] is None else round(r["lat"], 3), "lon": None if r["lon"] is None else round(r["lon"], 3),
+        } for r in shown],
+        "public_services": places,
+    }
 
 
 @router.get("/alerts")
-def public_alerts():
-    conn = get_connection()
-    try:
-        advisories = [
-            dict(r)
-            for r in conn.execute(
-                "SELECT id, title, body, advisory_type, severity, city, lat, lon, radius_km, created_at FROM public_advisories WHERE published = 1 ORDER BY created_at DESC"
-            ).fetchall()
-        ]
-        return {
-            "alerts": advisories,
-            "helplines": INDIA_HELPLINES,
-            "offline_guides": [
-                {"id": "guide_fire", "title": "Fire / Smoke Evacuation", "steps": ["Stay low beneath smoke.", "Use stairs, never lifts.", "Call 101 or 112 once outside."]},
-                {"id": "guide_crash", "title": "Road Crash First Aid", "steps": ["Move to a safe shoulder if able.", "Call 112 / 108 immediately.", "Do not move seriously injured people unless fire threatens."]},
-                {"id": "guide_flood", "title": "Waterlogging / Flash Flood", "steps": ["Avoid driving or walking through moving water.", "Move to higher ground and follow official advisories."]},
-            ],
-        }
-    finally:
-        conn.close()
+def alerts():
+    with read() as conn:
+        return {"alerts": _advisories(conn, _layers(conn), None), "helplines": HELPLINES, "offline_guides": GUIDES}
 
 
 @router.post("/reports", status_code=201)
-def submit_report(
-    body: CitizenReportRequest,
-    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
-    user: Optional[Dict] = Depends(get_optional_user),
-):
-    conn = get_connection()
-    try:
-        if idempotency_key:
-            cached = conn.execute(
-                "SELECT response_json FROM idempotency_keys WHERE idem_key = ? AND endpoint = '/api/citizen/reports'",
-                (idempotency_key,),
-            ).fetchone()
-            if cached:
-                import json
-                return json.loads(cached["response_json"])
+def send_report(body: Report, request: Request, idempotency_key: Optional[str] = Header(default=None), user: Optional[Dict] = Depends(maybe_signed_in)):
+    if (body.lat is None) != (body.lon is None):
+        raise HTTPException(422, "Send both latitude and longitude, or neither")
+    sos = body.report_type == "sos"
+    actor = user or {"id": "anonymous", "role": "public"}
+    caller = user["id"] if user else "ip:" + digest(client_ip(request))
+    with write() as conn:
+        def make() -> Dict[str, Any]:
+            rid, now, code = new_id("rep"), utc_now(), new_code(12)
+            conn.execute("INSERT INTO reports (id, reporter_id, tracking_hash, report_type, is_sos, description_sealed, city, lat, lon, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                         (rid, user["id"] if user else None, digest(code), body.report_type, int(sos), seal(body.description.encode(), "report"), body.city, body.lat, body.lon, now))
+            audit(conn, actor, "sos_received" if sos else "report_received", "report", rid)
+            return {"id": rid, "status": "received", "is_sos": sos, "tracking_code": code, "message": NOT_AN_EMERGENCY_CALL, "emergency_helpline": "112", "created_at": now}
+        return once(conn, caller, idempotency_key, "report:" + body.model_dump_json(), make)
 
-        rid = f"rep_{uuid.uuid4().hex[:10]}"
-        now = utc_now()
-        digest = compute_sha256({"description": body.description, "lat": body.lat, "lon": body.lon, "created_at": now})
-        reporter_id = user["sub"] if user else None
-        conn.execute(
-            """
-            INSERT INTO citizen_reports
-                (id, reporter_user_id, report_type, is_sos, description, city, lat, lon, evidence_sha256, status, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'received', ?)
-            """,
-            (rid, reporter_id, body.report_type, 1 if body.is_sos else 0, body.description, body.city, body.lat, body.lon, digest, now),
-        )
-        append_audit(
-            conn,
-            reporter_id or "anonymous_citizen",
-            user["role"] if user else "citizen",
-            "citizen_sos" if body.is_sos else "citizen_report",
-            "citizen_report",
-            rid,
-            {"city": body.city, "is_sos": body.is_sos},
-        )
-        result = {
-            "id": rid,
-            "is_sos": body.is_sos,
-            "status": "received",
-            "evidence_sha256": digest,
-            "emergency_helpline": "112",
-            "created_at": now,
-        }
-        if idempotency_key:
-            import json
-            conn.execute(
-                "INSERT INTO idempotency_keys (idem_key, endpoint, response_json, created_at) VALUES (?, '/api/citizen/reports', ?, ?)",
-                (idempotency_key, json.dumps(result), now),
-            )
-        conn.commit()
-        return result
-    finally:
-        conn.close()
+
+@router.get("/reports/status")
+def report_status(code: str = Query(min_length=8, max_length=24)):
+    with read() as conn:
+        r = conn.execute("SELECT report_type, status, created_at, handled_at FROM reports WHERE tracking_hash = ?", (digest(code.strip().upper()),)).fetchone()
+    if not r:
+        raise HTTPException(404, "No report has this code")
+    return dict(r)
 
 
 @router.get("/reports/my")
-def my_reports(user: Dict = Depends(get_current_user)):
-    conn = get_connection()
-    try:
-        rows = [
-            dict(r)
-            for r in conn.execute(
-                "SELECT id, report_type, is_sos, description, city, status, created_at FROM citizen_reports WHERE reporter_user_id = ? ORDER BY created_at DESC",
-                (user["sub"],),
-            ).fetchall()
-        ]
-        return {"reports": rows}
-    finally:
-        conn.close()
+def my_reports(user: Dict = Depends(signed_in)):
+    with read() as conn:
+        found = conn.execute("SELECT * FROM reports WHERE reporter_id = ? ORDER BY created_at DESC LIMIT 100", (user["id"],)).fetchall()
+    return {"reports": [{**{k: r[k] for k in ("id", "report_type", "city", "status", "created_at", "handled_at")}, "is_sos": bool(r["is_sos"]), "description": unseal(r["description_sealed"], "report").decode()} for r in found]}
 
 
 @router.put("/settings")
-def update_settings(body: CitizenSettingsUpdateRequest, user: Dict = Depends(get_current_user)):
-    conn = get_connection()
-    try:
-        row = conn.execute("SELECT * FROM users WHERE id = ?", (user["sub"],)).fetchone()
-        if not row:
-            raise HTTPException(status_code=404, detail="User not found")
-        conn.execute(
-            "UPDATE users SET language = ?, location_radius_km = ?, alerts_enabled = ?, jurisdiction = ? WHERE id = ?",
-            (
-                body.language if body.language is not None else row["language"],
-                body.location_radius_km if body.location_radius_km is not None else row["location_radius_km"],
-                (1 if body.alerts_enabled else 0) if body.alerts_enabled is not None else row["alerts_enabled"],
-                body.jurisdiction if body.jurisdiction is not None else row["jurisdiction"],
-                user["sub"],
-            ),
-        )
-        conn.commit()
-        return {"updated": True}
-    finally:
-        conn.close()
+def settings(body: Settings, user: Dict = Depends(signed_in)):
+    changes = body.model_dump(exclude_none=True)
+    if changes:
+        with write() as conn:
+            conn.execute(f"UPDATE users SET {', '.join(f'{k} = ?' for k in changes)} WHERE id = ?", (*changes.values(), user["id"]))
+    return {"updated": True}
+
+
+NOTICE = "id, kind, official_ref, title, legal_sections, office, amount_inr, city, status, citizen_note, acknowledged_at, created_at, updated_at"
 
 
 @router.get("/notices")
-def citizen_notices(city: Optional[str] = Query(default=None)):
-    """Returns direct deliveries to people: help dispatched, alerts, e-Challan fines, and e-FIR case notices."""
-    conn = get_connection()
-    try:
-        if city:
-            notifs = [dict(r) for r in conn.execute("SELECT id, incident_id, notif_type, title, message, city, recipient_label, delivery_channel, reference_id, status, created_at FROM citizen_notifications WHERE lower(city) = lower(?) ORDER BY created_at DESC LIMIT 50", (city,)).fetchall()]
-            fines = [dict(r) for r in conn.execute("SELECT id, incident_id, challan_number, offense_section, offense_label, amount_inr, recipient_label, city, delivery_channel, status, citizen_note, evidence_sha256, created_at, updated_at FROM enforcement_fines WHERE lower(city) = lower(?) ORDER BY created_at DESC LIMIT 50", (city,)).fetchall()]
-            cases = [dict(r) for r in conn.execute("SELECT id, incident_id, case_number, legal_sections, case_title, police_station, investigating_officer, recipient_label, city, bsa_sec63_hash, status, acknowledged_at, created_at, updated_at FROM legal_cases WHERE lower(city) = lower(?) ORDER BY created_at DESC LIMIT 50", (city,)).fetchall()]
-        else:
-            notifs = [dict(r) for r in conn.execute("SELECT id, incident_id, notif_type, title, message, city, recipient_label, delivery_channel, reference_id, status, created_at FROM citizen_notifications ORDER BY created_at DESC LIMIT 50").fetchall()]
-            fines = [dict(r) for r in conn.execute("SELECT id, incident_id, challan_number, offense_section, offense_label, amount_inr, recipient_label, city, delivery_channel, status, citizen_note, evidence_sha256, created_at, updated_at FROM enforcement_fines ORDER BY created_at DESC LIMIT 50").fetchall()]
-            cases = [dict(r) for r in conn.execute("SELECT id, incident_id, case_number, legal_sections, case_title, police_station, investigating_officer, recipient_label, city, bsa_sec63_hash, status, acknowledged_at, created_at, updated_at FROM legal_cases ORDER BY created_at DESC LIMIT 50").fetchall()]
-        return {"notifications": notifs, "fines": fines, "cases": cases}
-    finally:
-        conn.close()
+def my_notices(user: Dict = Depends(signed_in)):
+    with read() as conn:
+        found = rows(conn.execute(f"SELECT {NOTICE} FROM notices WHERE claimed_by = ? ORDER BY created_at DESC", (user["id"],)))
+    return {"fines": [n for n in found if n["kind"] == "fine"], "cases": [n for n in found if n["kind"] == "case"]}
 
 
-@router.post("/fines/{fine_id}/respond")
-def respond_to_fine(fine_id: str, body: FineCitizenRespondRequest, user: Optional[Dict] = Depends(get_optional_user)):
-    conn = get_connection()
-    try:
-        row = conn.execute("SELECT * FROM enforcement_fines WHERE id = ?", (fine_id,)).fetchone()
-        if not row:
-            raise HTTPException(status_code=404, detail="Fine / e-Challan not found")
+@router.post("/notices/claim")
+def claim(body: Claim, user: Dict = Depends(signed_in)):
+    """The code is a long random value that staff hand to the recipient, and it works once."""
+    if user["role"] != "citizen":
+        raise HTTPException(403, "Sign in with a citizen account")
+    with write() as conn:
+        n = conn.execute("SELECT id FROM notices WHERE claim_hash = ?", (digest(body.code.upper()),)).fetchone()
+        if not n:
+            raise HTTPException(404, "This code is not valid or was already used")
+        conn.execute("UPDATE notices SET claimed_by = ?, claim_hash = NULL, updated_at = ? WHERE id = ?", (user["id"], utc_now(), n["id"]))
+        audit(conn, user, "notice_claimed", "notice", n["id"])
+    return {"id": n["id"]}
+
+
+def _mine(conn, user: Dict, notice_id: str, kind: str):
+    n = fetch(conn, "notices", notice_id, "Notice")
+    if n["claimed_by"] != user["id"] or n["kind"] != kind:
+        raise HTTPException(404, "Notice not found")
+    return n
+
+
+@router.post("/fines/{notice_id}/respond")
+def contest(notice_id: str, body: Contest, user: Dict = Depends(signed_in)):
+    """Records an objection for staff to read. Payment happens only on the official portal."""
+    with write() as conn:
+        if _mine(conn, user, notice_id, "fine")["status"] != "recorded":
+            raise HTTPException(409, "This fine can no longer be contested here")
+        conn.execute("UPDATE notices SET status = 'contested', citizen_note = ?, updated_at = ? WHERE id = ?", (body.note, utc_now(), notice_id))
+        audit(conn, user, "fine_contested", "notice", notice_id)
+    return {"id": notice_id, "status": "contested"}
+
+
+@router.post("/cases/{notice_id}/acknowledge")
+def acknowledge(notice_id: str, user: Dict = Depends(signed_in)):
+    with write() as conn:
+        _mine(conn, user, notice_id, "case")
         now = utc_now()
-        new_status = "paid" if body.action == "pay" else "contested"
-        conn.execute(
-            "UPDATE enforcement_fines SET status = ?, citizen_note = ?, updated_at = ? WHERE id = ?",
-            (new_status, body.note, now, fine_id),
-        )
-        append_audit(conn, user["sub"] if user else "citizen_portal", user["role"] if user else "citizen", f"fine_{new_status}", "fine", fine_id, {"challan_number": row["challan_number"], "note": body.note})
-        conn.commit()
-        return {"id": fine_id, "challan_number": row["challan_number"], "status": new_status, "updated_at": now}
-    finally:
-        conn.close()
-
-
-@router.post("/cases/{case_id}/acknowledge")
-def acknowledge_case(case_id: str, user: Optional[Dict] = Depends(get_optional_user)):
-    conn = get_connection()
-    try:
-        row = conn.execute("SELECT * FROM legal_cases WHERE id = ?", (case_id,)).fetchone()
-        if not row:
-            raise HTTPException(status_code=404, detail="Case / e-FIR not found")
-        now = utc_now()
-        conn.execute(
-            "UPDATE legal_cases SET status = 'under_investigation', acknowledged_at = ?, updated_at = ? WHERE id = ?",
-            (now, now, case_id),
-        )
-        append_audit(conn, user["sub"] if user else "citizen_portal", user["role"] if user else "citizen", "case_acknowledged", "legal_case", case_id, {"case_number": row["case_number"]})
-        conn.commit()
-        return {"id": case_id, "case_number": row["case_number"], "status": "under_investigation", "acknowledged_at": now}
-    finally:
-        conn.close()
+        conn.execute("UPDATE notices SET acknowledged_at = COALESCE(acknowledged_at, ?), updated_at = ? WHERE id = ?", (now, now, notice_id))
+        audit(conn, user, "case_acknowledged", "notice", notice_id)
+    return {"id": notice_id, "acknowledged": True}
 
 
 @router.delete("/account")
-def delete_my_account(user: Dict = Depends(get_current_user)):
-    if user.get("role") != "citizen":
-        raise HTTPException(status_code=403, detail="Only citizen accounts can self-delete via this endpoint")
-    conn = get_connection()
-    try:
-        conn.execute("DELETE FROM citizen_reports WHERE reporter_user_id = ?", (user["sub"],))
-        conn.execute("DELETE FROM users WHERE id = ?", (user["sub"],))
-        append_audit(conn, user["sub"], "citizen", "delete_account", "user", user["sub"], {})
-        conn.commit()
-        return {"deleted": True}
-    finally:
-        conn.close()
+def delete_account(user: Dict = Depends(signed_in)):
+    if user["role"] != "citizen":
+        raise HTTPException(403, "Ask an administrator to close a staff account")
+    with write() as conn:
+        audit(conn, user, "account_deleted", "user", user["id"])
+        conn.execute("DELETE FROM idempotency WHERE caller = ?", (user["id"],))
+        # Reports already raised as incidents stay, without the link to this person. The rest go.
+        conn.execute("DELETE FROM reports WHERE reporter_id = ? AND incident_id IS NULL", (user["id"],))
+        conn.execute("DELETE FROM users WHERE id = ?", (user["id"],))
+    return {"deleted": True}

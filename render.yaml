@@ -1,3 +1,5 @@
+# The free plan has no disk, so everything stored is lost whenever the service restarts.
+# Use it to try the product. For real use, choose a plan with a disk and mount it at /data.
 services:
   - type: web
     name: make-india-safe-api
@@ -5,7 +7,15 @@ services:
     dockerfilePath: ./backend/Dockerfile
     dockerContext: .
     plan: free
-    healthCheckPath: /health
+    healthCheckPath: /api/health
     envVars:
+      - key: MIS_ENV
+        value: production
+      - key: MIS_TRUSTED_PROXIES
+        value: "1"
+      - key: MIS_DATA_KEY
+        generateValue: true
+      - key: MIS_SETUP_CODE
+        sync: false
       - key: MIS_CORS_ORIGINS
         value: https://make-india-safe.anchit-tandon.com

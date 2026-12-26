@@ -44,14 +44,8 @@
       <key>NSAllowsLocalNetworking</key>
       <true/>
     </dict>
-    <key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-    <string>Allow $(PRODUCT_NAME) to access your location</string>
-    <key>NSLocationAlwaysUsageDescription</key>
-    <string>Allow $(PRODUCT_NAME) to access your location</string>
     <key>NSLocationWhenInUseUsageDescription</key>
-    <string>Used to show nearby verified public safety advisories and send coordinates when you press SOS.</string>
-    <key>NSUserNotificationUsageDescription</key>
-    <string>Used for government-verified safety advisories and emergency broadcasts.</string>
+    <string>Used only when you choose to add your position to a report.</string>
     <key>UILaunchStoryboardName</key>
     <string>SplashScreen</string>
     <key>UIRequiredDeviceCapabilities</key>

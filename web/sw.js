@@ -1,33 +1,16 @@
-const CACHE_NAME = "make-india-safe-v7";
-const CORE_ASSETS = ["/", "/index.html", "/styles.css?v=7", "/assets/crime-action-hub.js?v=7", "/app.js?v=7", "/manifest.json"];
+// Keeps the app itself and the emergency numbers usable without a connection.
+// API answers are never stored, because they can hold personal data.
+const CACHE = "mis-v8";
+const FILES = ["./", "styles.css", "app.js", "lib.js", "public.js", "staff.js", "map.js", "icon.svg", "manifest.json", "assets/vendor/leaflet/leaflet.js", "assets/vendor/leaflet/leaflet.css"];
 
-self.addEventListener("install", (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(CORE_ASSETS))
-  );
-  self.skipWaiting();
-});
-
-self.addEventListener("activate", (event) => {
-  event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
-    )
-  );
-  self.clients.claim();
-});
-
-self.addEventListener("fetch", (event) => {
-  if (event.request.method !== "GET") return;
-  event.respondWith(
-    fetch(event.request)
-      .then((res) => {
-        if (res.ok && event.request.url.startsWith(self.location.origin)) {
-          const clone = res.clone();
-          caches.open(CACHE_NAME).then((c) => c.put(event.request, clone));
-        }
-        return res;
-      })
-      .catch(() => caches.match(event.request).then((m) => m || caches.match("/index.html")))
-  );
+self.addEventListener("install", (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())));
+self.addEventListener("activate", (e) => e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())));
+self.addEventListener("fetch", (e) => {
+  const url = new URL(e.request.url), base = new URL("./", self.location);
+  const path = url.pathname.slice(base.pathname.length) || "./";
+  if (e.request.method !== "GET" || url.origin !== base.origin || !FILES.includes(path)) return;
+  e.respondWith(fetch(e.request).then((r) => {
+    if (r.ok) { const copy = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); }
+    return r;
+  }).catch(() => caches.match(e.request, { ignoreSearch: true })));
 });

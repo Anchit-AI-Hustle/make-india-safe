@@ -1,0 +1,6 @@
+**
+!backend/app
+!backend/models
+!backend/requirements.txt
+!web
+**/__pycache__

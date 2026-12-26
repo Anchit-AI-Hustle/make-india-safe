@@ -1,145 +1,251 @@
-"""Pydantic schemas for Make India Safe API."""
+"""Request bodies. Unknown fields are refused, so a client cannot slip in a value such as a role."""
 
-from typing import List, Optional
-from pydantic import BaseModel, Field
+from typing import Annotated, List, Literal, Optional
 
-
-class LoginRequest(BaseModel):
-    email: str
-    password: str
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 
-class PhonePinSignupRequest(BaseModel):
+def _text(low: int, high: int):
+    return Annotated[str, StringConstraints(strip_whitespace=True, min_length=low, max_length=high)]
+
+
+Name = _text(2, 120)
+City = _text(2, 80)
+CityOrBlank = _text(0, 80)
+Note = _text(0, 1000)
+Reason = _text(3, 1000)
+Email = Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, max_length=200, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")]
+Password = Annotated[str, StringConstraints(min_length=12, max_length=200)]
+Pin = Annotated[str, StringConstraints(pattern=r"^\d{6}$")]
+Lat = Annotated[float, Field(ge=-90, le=90, allow_inf_nan=False)]
+Lon = Annotated[float, Field(ge=-180, le=180, allow_inf_nan=False)]
+Severity = Literal["low", "medium", "high", "critical"]
+StaffRole = Literal["national_commander", "state_admin", "traffic_ops", "police_ops", "fire_ems", "border_customs", "civil_defense", "auditor"]
+UnitType = Literal["police", "ambulance", "fire", "disaster_response", "traffic", "bomb_disposal"]
+
+
+class Body(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class Setup(Body):
+    code: str = Field(max_length=200)
+    email: Email
+    full_name: Name
+    password: Password
+
+
+class Login(Body):
+    email: Email
+    password: str = Field(max_length=200)
+    otp: Optional[Annotated[str, StringConstraints(pattern=r"^\d{6}$")]] = None
+
+
+class PhoneSignup(Body):
     phone: str = Field(min_length=10, max_length=20)
-    pin: str = Field(pattern=r"^\d{4}$")
-    full_name: str = Field(default="Citizen User", min_length=1, max_length=120)
-    role: str = Field(default="citizen", pattern="^(citizen|national_commander|state_ops_admin|dispatcher)$")
-    jurisdiction: str = "Noida"
-    language: str = "en"
+    pin: Pin
+    full_name: Name
+    city: CityOrBlank = ""
+    language: Literal["en", "hi"] = "en"
+    consent: Literal[True]
 
 
-class PhonePinLoginRequest(BaseModel):
+class PhoneLogin(Body):
     phone: str = Field(min_length=10, max_length=20)
-    pin: str = Field(pattern=r"^\d{4}$")
+    pin: Pin
 
 
-class RegisterCitizenRequest(BaseModel):
-    email: str
-    full_name: str = Field(min_length=2, max_length=120)
-    password: str = Field(min_length=8, max_length=128)
-    jurisdiction: str = "Noida"
-    language: str = "en"
+class PasswordChange(Body):
+    current: str = Field(max_length=200)
+    new: Password
 
 
-class CameraCreateRequest(BaseModel):
-    name: str
-    city: str
-    lat: float
-    lon: float
-    rtsp_endpoint: str
-    legal_auth_ref: str
-    sensor_type: str = "rgb_cctv"
-    privacy_mask_zones: List[str] = Field(default_factory=list)
+class Otp(Body):
+    code: Annotated[str, StringConstraints(pattern=r"^\d{6}$")]
 
 
-class SensorIngestRequest(BaseModel):
-    node_id: str
-    sensor_type: str
-    observed_signal: str
-    ai_triage_score: float = Field(ge=0.0, le=1.0)
-    severity: str = "high"
-    lat: float
-    lon: float
-    city: str
-    payload_digest: Optional[str] = None
+class PasswordOnly(Body):
+    password: str = Field(max_length=200)
 
 
-class IncidentCreateRequest(BaseModel):
-    source_type: str = "camera_cv"
-    source_id: Optional[str] = None
-    category_code: str
-    title: str
-    city: str
-    lat: float
-    lon: float
-    observed_sensor_cue: str
-    ai_triage_score: float = Field(ge=0.0, le=1.0)
-    severity: str = "medium"
-    evidence_summary: str
+class StaffCreate(Body):
+    email: Email
+    full_name: Name
+    role: StaffRole
+    areas: List[City] = Field(min_length=1, max_length=50)
 
 
-class IncidentVerifyRequest(BaseModel):
-    decision: str = Field(pattern="^(verify|dismiss)$")
-    note: str = ""
-    approve_public: bool = False
+class StaffUpdate(Body):
+    active: Optional[bool] = None
+    role: Optional[StaffRole] = None
+    areas: Optional[List[City]] = Field(default=None, min_length=1, max_length=50)
+    reset_password: bool = False
+    reset_two_step: bool = False
 
 
-class DispatchRequest(BaseModel):
-    incident_id: str
-    unit_type: str
-    unit_callsign: str
-    notes: str = ""
+class DeviceCreate(Body):
+    kind: Literal["camera", "xray", "thermal", "acoustic", "trace"]
+    name: Name
+    city: City
+    lat: Lat
+    lon: Lon
+    legal_auth_ref: _text(4, 160)
+    stream_url: Optional[Annotated[str, StringConstraints(strip_whitespace=True, max_length=500, pattern=r"^(rtsps?|https?)://\S+$")]] = None
+    traffic_direction: Optional[Annotated[List[Annotated[float, Field(ge=-1, le=1)]], Field(min_length=2, max_length=2)]] = None
 
 
-class PublicToggleRequest(BaseModel):
+class DeviceReading(Body):
+    """An alarm from a real instrument. The instrument decides that it is an alarm; this program only records it."""
+    category_code: _text(2, 40)
+    observed: _text(3, 500)
+    score: Optional[Annotated[float, Field(ge=0, le=1)]] = None
+    severity: Optional[Severity] = None
+    reading_id: _text(4, 80)
+    still_base64: Optional[Annotated[str, StringConstraints(max_length=6_000_000)]] = None
+    is_test: bool = False
+
+
+class IncidentCreate(Body):
+    category_code: _text(2, 40)
+    title: _text(3, 160)
+    city: City
+    lat: Optional[Lat] = None
+    lon: Optional[Lon] = None
+    observed_cue: _text(3, 1000)
+    severity: Severity = "medium"
+    is_test: bool = False
+
+
+class Decision(Body):
+    decision: Literal["verify", "dismiss"]
+    note: Reason
+
+
+class Publish(Body):
+    public: bool
+    note: _text(0, 300) = ""
+
+
+class Dispatch(Body):
+    incident_id: _text(4, 40)
+    unit_type: UnitType
+    unit_callsign: _text(2, 60)
+    notes: Note = ""
+
+
+class DispatchProgress(Body):
+    status: Literal["acknowledged", "arrived", "closed"]
+
+
+class ReasonOnly(Body):
+    note: Reason
+
+
+class ReportAction(Body):
+    action: Literal["seen", "raise_incident", "close"]
+    note: Note = ""
+    category_code: Optional[_text(2, 40)] = None
+    severity: Severity = "high"
+
+
+class Toggle(Body):
     enabled: bool
 
 
-class AdvisoryCreateRequest(BaseModel):
-    title: str = Field(min_length=3, max_length=160)
-    body: str = Field(min_length=5, max_length=2000)
-    advisory_type: str = "official_advisory"
-    severity: str = "advisory"
-    city: str
-    lat: Optional[float] = None
-    lon: Optional[float] = None
-    radius_km: float = Field(default=5.0, ge=0.5, le=200.0)
+class Advisory(Body):
+    title: _text(3, 160)
+    body: _text(5, 2000)
+    advisory_type: Literal["official_advisory", "road_closure", "weather", "civil_defense"] = "official_advisory"
+    severity: Literal["info", "advisory", "high", "critical"] = "advisory"
+    city: City
 
 
-class CitizenReportRequest(BaseModel):
-    report_type: str = "road_hazard"
-    is_sos: bool = False
-    description: str = Field(min_length=3, max_length=1000)
-    city: str
-    lat: float
-    lon: float
-    evidence_note: Optional[str] = None
+class CategoryUpdate(Body):
+    label: Optional[_text(3, 80)] = None
+    observable_cues: Optional[_text(3, 300)] = None
+    default_severity: Optional[Severity] = None
 
 
-class CitizenSettingsUpdateRequest(BaseModel):
-    language: Optional[str] = None
-    location_radius_km: Optional[float] = Field(default=None, ge=1.0, le=100.0)
-    alerts_enabled: Optional[bool] = None
-    jurisdiction: Optional[str] = None
+class Place(Body):
+    name: Name
+    place_type: Literal["hospital", "shelter", "power", "bridge", "other"]
+    city: City
+    lat: Lat
+    lon: Lon
+    status: Literal["operational", "standby", "closed"] = "operational"
+    source_note: _text(3, 200)
 
 
-class TaxonomyUpdateRequest(BaseModel):
-    label: Optional[str] = None
-    observable_cues: Optional[str] = None
-    default_severity: Optional[str] = None
+class RoadFix(Body):
+    corridor_name: Name
+    city: City
+    lat: Optional[Lat] = None
+    lon: Optional[Lon] = None
+    issue: _text(3, 300)
+    intervention: _text(3, 300)
+    status: Literal["proposed", "approved", "in_progress", "completed"] = "proposed"
 
 
-class FineIssueRequest(BaseModel):
-    incident_id: str
-    offense_section: str = Field(min_length=2, max_length=120)
-    offense_label: str = Field(min_length=3, max_length=180)
-    amount_inr: int = Field(ge=100, le=500000)
-    recipient_label: str = Field(min_length=2, max_length=140)
-    recipient_phone: Optional[str] = None
-    delivery_channel: str = "sms_and_citizen_portal"
+class RoadFixStatus(Body):
+    status: Literal["proposed", "approved", "in_progress", "completed"]
 
 
-class LegalCaseCreateRequest(BaseModel):
-    incident_id: str
-    legal_sections: str = Field(min_length=2, max_length=160)
-    case_title: str = Field(min_length=3, max_length=180)
-    police_station: str = Field(min_length=2, max_length=140)
-    investigating_officer: str = Field(default="Duty Investigating Officer", min_length=2, max_length=120)
-    recipient_label: str = Field(min_length=2, max_length=140)
-    recipient_phone: Optional[str] = None
+class NoticeCreate(Body):
+    incident_id: _text(4, 40)
+    official_ref: _text(4, 80)
+    title: _text(3, 180)
+    legal_sections: _text(2, 160)
+    office: _text(2, 140)
+    amount_inr: Optional[Annotated[int, Field(ge=1, le=500_000)]] = None
 
 
-class FineCitizenRespondRequest(BaseModel):
-    action: str = Field(pattern="^(pay|contest)$")
-    note: str = ""
+class NoticeStatus(Body):
+    status: Literal["recorded", "paid", "cancelled", "closed"]
 
+
+class Claim(Body):
+    code: _text(12, 24)
+
+
+class Contest(Body):
+    action: Literal["contest"]
+    note: Reason
+
+
+class Report(Body):
+    report_type: Literal["sos", "road_hazard", "waterlogging", "public_safety_tip"] = "road_hazard"
+    description: _text(3, 1000)
+    city: CityOrBlank = ""
+    lat: Optional[Lat] = None
+    lon: Optional[Lon] = None
+
+
+class Settings(Body):
+    language: Optional[Literal["en", "hi"]] = None
+    city: Optional[CityOrBlank] = None
+
+
+class DrishtiRequest(Body):
+    scenario: Literal["collision_course", "fire_plume", "wrong_way", "crowd_surge", "unattended_object", "normal_benign"] = "collision_course"
+    condition: Literal["daylight_clear", "low_light_night", "fog_low_contrast", "crowded_scene"] = "daylight_clear"
+    city: City
+
+
+class DrishtiEvent(BaseModel):
+    """What a Drishti event must contain. Extra fields are ignored."""
+    id: Optional[_text(1, 80)] = None
+    event_type: _text(2, 80)
+    observed_event: _text(1, 1000) = "No description was sent"
+    confidence: Optional[Annotated[float, Field(ge=0, le=1)]] = None
+    severity: Severity = "high"
+    is_precursor_risk: bool = False
+    is_synthetic: bool = False
+    city: CityOrBlank = ""
+    lat: Optional[Lat] = None
+    lon: Optional[Lon] = None
+
+
+class DrishtiDelivery(BaseModel):
+    delivery_id: _text(1, 120)
+    event_type: _text(1, 80)
+    data: DrishtiEvent

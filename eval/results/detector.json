@@ -1,0 +1,17 @@
+{
+ "photos": 600,
+ "classes": [
+  "person",
+  "bicycle",
+  "car",
+  "motorcycle",
+  "bus",
+  "truck",
+  "backpack",
+  "handbag",
+  "suitcase"
+ ],
+ "ap": 0.347,
+ "ap50": 0.531,
+ "median_ms": 90
+}

@@ -1,0 +1,18 @@
+{
+ "fire": {
+  "pictures": 900,
+  "found": 310,
+  "false_alarms": 40,
+  "missed": 15,
+  "precision": 0.886,
+  "recall": 0.954
+ },
+ "smoke": {
+  "pictures": 900,
+  "found": 268,
+  "false_alarms": 61,
+  "missed": 14,
+  "precision": 0.815,
+  "recall": 0.95
+ }
+}
