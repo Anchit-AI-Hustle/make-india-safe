@@ -1,0 +1,1 @@
+{ "name": "Make India Safe", "short_name": "Make India Safe", "description": "Official safety notices and a way to report a danger you have seen.", "start_url": "/", "display": "standalone", "background_color": "#eef4fa", "theme_color": "#030712", "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }] }

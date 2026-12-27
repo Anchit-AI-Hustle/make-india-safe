@@ -1,0 +1,128 @@
+{
+ "fire": {
+  "threshold": 0.5,
+  "training_images": 4787,
+  "tests": {
+   "FASDD held out": {
+    "n": 900,
+    "positives": 325,
+    "tp": 307,
+    "fp": 43,
+    "fn": 18,
+    "tn": 532,
+    "precision": 0.877,
+    "recall": 0.945,
+    "false_alarm_rate": 0.075,
+    "auc": 0.986,
+    "ap": 0.977,
+    "brier": 0.048
+   }
+  },
+  "ordinary_road_photos_false_alarm_rate": 0.017
+ },
+ "smoke": {
+  "threshold": 0.5,
+  "training_images": 4787,
+  "tests": {
+   "FASDD held out": {
+    "n": 900,
+    "positives": 282,
+    "tp": 269,
+    "fp": 61,
+    "fn": 13,
+    "tn": 557,
+    "precision": 0.815,
+    "recall": 0.954,
+    "false_alarm_rate": 0.099,
+    "auc": 0.981,
+    "ap": 0.962,
+    "brier": 0.061
+   }
+  },
+  "ordinary_road_photos_false_alarm_rate": 0.0
+ },
+ "crash_region": {
+  "threshold": 0.66,
+  "training_images": 13828,
+  "tests": {
+   "Vehicle areas in CCTV crash frames, held out": {
+    "n": 2734,
+    "positives": 928,
+    "tp": 759,
+    "fp": 162,
+    "fn": 169,
+    "tn": 1644,
+    "precision": 0.824,
+    "recall": 0.818,
+    "false_alarm_rate": 0.09,
+    "auc": 0.935,
+    "ap": 0.87,
+    "brier": 0.098
+   },
+   "Unseen CCTV clips, whole clip": {
+    "n": 45,
+    "positives": 25,
+    "tp": 25,
+    "fp": 17,
+    "fn": 0,
+    "tn": 3,
+    "precision": 0.595,
+    "recall": 1.0,
+    "false_alarm_rate": 0.85,
+    "auc": 0.694,
+    "ap": 0.69,
+    "brier": 0.303
+   }
+  },
+  "ordinary_road_photos_false_alarm_rate": 0.019
+ },
+ "altercation": {
+  "threshold": 0.677,
+  "training_images": 3825,
+  "tests": {
+   "Mixed fight clips held out": {
+    "n": 999,
+    "positives": 426,
+    "tp": 356,
+    "fp": 25,
+    "fn": 70,
+    "tn": 548,
+    "precision": 0.934,
+    "recall": 0.836,
+    "false_alarm_rate": 0.044,
+    "auc": 0.969,
+    "ap": 0.963,
+    "brier": 0.068
+   },
+   "Bus violence test split": {
+    "n": 280,
+    "positives": 140,
+    "tp": 61,
+    "fp": 23,
+    "fn": 79,
+    "tn": 117,
+    "precision": 0.726,
+    "recall": 0.436,
+    "false_alarm_rate": 0.164,
+    "auc": 0.754,
+    "ap": 0.747,
+    "brier": 0.212
+   },
+   "UCF CCTV only": {
+    "n": 319,
+    "positives": 39,
+    "tp": 14,
+    "fp": 2,
+    "fn": 25,
+    "tn": 278,
+    "precision": 0.875,
+    "recall": 0.359,
+    "false_alarm_rate": 0.007,
+    "auc": 0.921,
+    "ap": 0.704,
+    "brier": 0.064
+   }
+  },
+  "ordinary_road_photos_false_alarm_rate": 0.0
+ }
+}

@@ -1,0 +1,17 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "make-india-safe",
+  "main": "apps/worker/src/index.ts",
+  "compatibility_date": "2026-12-17",
+  "compatibility_flags": ["nodejs_compat"],
+  "routes": [{ "pattern": "make-india-safe.anchit-tandon.com", "custom_domain": true }],
+  "workers_dev": true,
+  "build": { "command": "npm run build" },
+  "assets": { "directory": "apps/web/dist", "binding": "ASSETS", "not_found_handling": "single-page-application", "run_worker_first": ["/api/*"] },
+  "durable_objects": { "bindings": [{ "name": "CORE", "class_name": "Core" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Core"] }],
+  // The hash of a random 160-bit code. It cannot be turned back into the code, and it stops working once the first administrator exists.
+  "vars": { "SETUP_CODE_HASH": "a5cbdd22f71d0c167b2f0c37012089e93c319676699a8968881f1b64720d229d" },
+  "keep_vars": true,
+  "observability": { "enabled": true }
+}
