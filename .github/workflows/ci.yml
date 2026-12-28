@@ -1,23 +1,45 @@
-name: Make India Safe CI
-
+name: CI
 on:
-  push:
-    branches: [main]
+  push: { branches: [main] }
   pull_request:
-    branches: [main]
-
+permissions: { contents: read }
+concurrency: { group: 'ci-${{ github.ref }}', cancel-in-progress: true }
 jobs:
-  backend-tests:
+  unit:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-      - name: Install backend dependencies
-        run: pip install -r backend/requirements.txt httpx
-      - name: Run API, RBAC, and CV benchmark tests
-        run: python -m unittest discover -s tests -v
-      - name: Verify zero em-dashes or en-dashes
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm audit --omit=dev --audit-level=high
+      - name: No em or en dashes in our text
+        env: { LC_ALL: C.UTF-8 }
         run: |
-          python -c "import pathlib, sys; bad=[str(p) for p in pathlib.Path('.').rglob('*') if p.is_file() and '.git' not in p.parts and any(c in p.read_text(errors='ignore') for c in ('\u2014','\u2013'))]; sys.exit('Dashes found: '+str(bad)) if bad else print('Zero em/en dashes verified.')"
+          ! git grep -nI -e $'\u2013' -e $'\u2014' -- ':!*package-lock.json'
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build
+      - run: npm run e2e -- --trace off
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: npm run e2e:live
+  mobile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults: { run: { working-directory: mobile } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: mobile/package-lock.json }
+      - run: npm ci
+      - run: npm run typecheck

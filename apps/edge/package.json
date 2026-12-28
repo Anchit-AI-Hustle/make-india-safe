@@ -1,0 +1,1 @@
+{"name":"@mis/edge","version":"1.0.0","private":true,"type":"module","bin":{"mis-edge":"./src/cli.ts"},"scripts":{"typecheck":"tsc -p ."},"dependencies":{"@mis/engine":"*","onnxruntime-node":"^1.31.1"}}

@@ -1,23 +1,40 @@
 # Make India Safe
 
-Public safety and road-safety command platform with a sanitized Citizen Safety Portal/PWA, Government Command Admin Panel, multi-sensor ingestion adapters, mandatory human verification (`409 Conflict` on unverified dispatch), SHA-256 evidence hashing, and Expo React Native mobile scaffold.
+A public safety platform. Authorised cameras and recordings are analysed on the device that holds them. Possible incidents go to a control room, where a person checks each one before anyone is sent. The public sees only what an administrator chooses to publish.
 
-## Structure
-- `backend/`: FastAPI + SQLite WAL + OpenCV CPU cue pipeline + multi-sensor adapters
-- `web/`: Responsive Desktop Web + Mobile Web PWA (`manifest.json`, `sw.js`, Leaflet OSM maps)
-- `mobile/`: Expo / React Native scaffold for iOS and Android (`app.json`, `eas.json`, `App.tsx`)
-- `docs/`: Architecture and legal compliance notes
-- `tests/`: Automated API/RBAC/public-lock tests and real OpenCV benchmark suite
+**It does not replace 112**, it does not contact the emergency services, and it does not identify people.
 
-## Run Locally
+## What is here
+
+| Folder | What it does |
+| --- | --- |
+| `packages/engine` | The vision and sound engine, `engine/v1`. Runs in a browser or in Node. Shared with other products through a versioned contract. |
+| `apps/worker` | The API and database: Cloudflare Worker with one SQLite Durable Object. |
+| `apps/web` | The public site and the control room. |
+| `apps/edge` | A runner that sits beside an authorised camera. |
+| `mobile` | The public app for Android and iOS (Expo). |
+| `eval` | How the detectors were trained and measured, and the results. |
+| `e2e` | Browser tests, and a test of the camera runner on a network video stream. |
+
+## Run it
+
+Node 22 or later. The camera runner also needs `ffmpeg`.
+
 ```bash
-cd backend
-python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-uvicorn app.main:app --reload --port 8000
+npm ci
+npm run check                              # types, unit and API tests, build
+npx playwright install chromium && npm run e2e
+npm run e2e:live                           # camera runner against a real stream
+npm run edge -- --file clip.mp4            # analyse one file, no server needed
 ```
 
-Open `http://127.0.0.1:8000/` for both the Citizen Portal and Command Admin Panel.
+`node e2e/serve.mjs` starts the built app on an empty throwaway database with a setup code that is for tests only.
 
-## Adapter Status
-All external NHAI/Smart City RTSP, X-ray/MMW, LWIR thermal, acoustic, and ETD adapters return `awaiting_authorized_credentials` until authorized credentials are supplied via environment variables.
+## Read next
+
+- [Architecture](docs/architecture.md)
+- [What it can and cannot detect, with measurements](docs/accuracy.md)
+- [Privacy, security and breach response](docs/privacy-and-security.md)
+- [Using the engine from another product](docs/engine.md)
+- [Deploying](docs/deploy.md)
+- [Third-party models, data and licences](NOTICE.md)

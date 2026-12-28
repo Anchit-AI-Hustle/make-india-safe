@@ -1,0 +1,67 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Page } from '@playwright/test';
+import { fileURLToPath } from 'node:url';
+
+const CLIP = fileURLToPath(new URL('fixtures/cattle-still.webm', import.meta.url)), PASS = 'correct horse battery staple', SIZES = [[390, 844], [820, 1180], [1440, 900]] as const;
+const shots = process.env['SHOTS'];
+test.describe.configure({ mode: 'serial' });
+
+/** The background map comes from another server, so its pictures are the one failure that is not ours. */
+function watch(page: Page) { const bad: string[] = []; page.on('console', (m) => { if (['error', 'warning'].includes(m.type()) && !/openstreetmap/.test(m.text() + m.location().url)) bad.push(m.text()); }); page.on('pageerror', (e) => bad.push(e.message)); return bad; }
+async function inspect(page: Page, name: string) {
+  for (const [width, height] of SIZES) {
+    await page.setViewportSize({ width, height }); await page.waitForTimeout(150);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `${name} is wider than the screen at ${width}`).toBeLessThanOrEqual(0);
+    if (shots) await page.screenshot({ path: `${shots}/${name}-${width}.png`, fullPage: true });
+    const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).exclude('.leaflet-container').analyze();
+    expect(r.violations.map((v) => `${name} at ${width}: ${v.id} ${v.nodes.map((n) => n.target).join(' ')}`)).toEqual([]);
+  }
+}
+const signIn = async (page: Page, email: string) => { await page.goto('/control'); await page.getByLabel('Email').fill(email); await page.getByLabel('Password').fill(PASS); await page.getByRole('button', { name: 'Sign in' }).click(); await expect(page.getByRole('navigation', { name: /Control room/ }).first()).toBeAttached(); };
+let invite = '', ref = '';
+
+test('nothing is public before an administrator chooses it', async ({ page }) => {
+  const bad = watch(page); await page.goto('/'); await expect(page.getByText('This service is not set up yet.')).toBeVisible(); await expect(page.getByRole('link', { name: '112 All emergencies' })).toHaveAttribute('href', 'tel:112');
+  await inspect(page, 'public-empty'); await page.goto('/report'); await expect(page.getByText('Reports are not being accepted here yet')).toBeVisible(); await page.goto('/guides'); await inspect(page, 'guides'); await page.goto('/privacy'); await inspect(page, 'privacy'); expect(bad).toEqual([]);
+});
+
+test('the administrator sets up, invites a responder and adds a camera', async ({ page, browser }) => {
+  const bad = watch(page); await page.goto('/setup'); await inspect(page, 'setup');
+  await page.getByLabel('Setup code').fill('TEST-ONLY-SETUP-CODE'); await page.getByLabel('Your name').fill('Test Admin'); await page.getByLabel('Email').fill('admin@example.test'); await page.getByLabel('New password').fill(PASS); await page.getByLabel('Type it again').fill(PASS); await page.getByRole('button', { name: 'Create administrator' }).click();
+  await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible(); await inspect(page, 'overview-empty');
+  await page.goto('/control/people'); await page.getByRole('button', { name: 'Add an organisation' }).click(); await page.getByLabel('Name').fill('Test District Police'); await page.getByLabel('Area it covers').fill('Test District'); await page.getByRole('button', { name: 'Add', exact: true }).click(); await expect(page.getByText('Test District Police')).toBeVisible();
+  await page.getByRole('button', { name: 'Invite someone' }).click(); await page.getByLabel('Name').fill('Test Responder'); await page.getByLabel('Email').fill('responder@example.test'); await page.getByLabel('Role').selectOption('responder'); await page.getByLabel('Organisation').selectOption({ label: 'Test District Police' }); await page.getByRole('button', { name: 'Create invitation' }).click();
+  invite = await page.locator('dialog pre').innerText(); expect(invite).toContain('/join#invite='); await page.getByRole('button', { name: 'Close' }).click(); await inspect(page, 'people');
+  const other = await browser.newContext(), r = await other.newPage(); await r.goto(invite); await r.getByLabel('New password').fill(PASS); await r.getByLabel('Type it again').fill(PASS); await r.getByRole('button', { name: 'Set password' }).click(); await expect(r.getByRole('heading', { name: 'My work' })).toBeVisible(); await r.getByRole('button', { name: 'Go on duty' }).click(); await expect(r.getByRole('button', { name: 'Go off duty' })).toBeVisible(); await other.close();
+  await page.goto('/control/cameras'); await page.getByRole('button', { name: 'Add a camera' }).click(); await page.getByLabel('Organisation').selectOption({ label: 'Test District Police' }); await page.getByLabel('Name', { exact: true }).fill('Test gate'); await page.getByLabel('Place', { exact: true }).fill('Ring Road, km 4'); await page.getByRole('region', { name: 'Tap to set the position' }).click(); await page.getByLabel('Who owns the camera?').fill('Test District Police'); await page.getByLabel('Why is this use lawful?').fill('Test order, not a real camera'); await page.getByLabel(/I confirm that the owner/).check(); await page.getByRole('button', { name: 'Add camera' }).click();
+  await expect(page.getByRole('heading', { name: 'Test gate' })).toBeVisible(); await expect(page.getByText('Not connected')).toBeVisible(); await inspect(page, 'cameras'); expect(bad).toEqual([]);
+});
+
+test('real analysis in the browser raises an incident with a still', async ({ page }) => {
+  const bad = watch(page); await signIn(page, 'admin@example.test'); await page.setViewportSize({ width: 1440, height: 900 }); await page.goto('/control/analyse');
+  const sent: string[] = []; page.on('request', (q) => { if (q.method() !== 'GET') sent.push(`${q.method()} ${new URL(q.url()).pathname} ${q.postDataBuffer()?.length ?? 0}`); });
+  await page.getByLabel('Video or picture').setInputFiles(CLIP); await page.getByLabel('Which camera is it from?').selectOption({ label: 'Test gate' }); await page.getByText('This is test or made-up footage').click();
+  await page.getByRole('button', { name: 'Draw area' }).click(); const c = page.getByRole('img', { name: 'Camera view with marked areas' }), b = (await c.boundingBox())!; for (const [x, y] of [[0.01, 0.01], [0.99, 0.01], [0.99, 0.99], [0.01, 0.99]] as const) await c.click({ position: { x: b.width * x, y: b.height * y } }); await page.getByRole('button', { name: 'Finish area' }).click();
+  await page.getByRole('button', { name: 'Start' }).click(); await expect(page.getByRole('heading', { name: '4. Check what was found' })).toBeVisible({ timeout: 200_000 });
+  expect(sent, 'nothing may be uploaded before the person chooses').toEqual([]);
+  await expect(page.getByText('Animal on carriageway')).toBeVisible(); await inspect(page, 'analyse'); await page.getByRole('checkbox', { name: /Animal on carriageway/ }).check(); await page.getByRole('button', { name: 'Raise 1 incident' }).click();
+  await expect(page.getByText('Raised and waiting to be checked:')).toBeVisible(); await page.locator('.note.good a').click(); await expect(page.getByRole('heading', { name: 'Animal on carriageway' })).toBeVisible(); await expect(page.getByText('Test footage').first()).toBeVisible(); await expect(page.getByRole('img', { name: /Animal on carriageway at/ })).toBeVisible(); expect(bad).toEqual([]);
+});
+
+test('an incident is verified, assigned, handled, resolved and published', async ({ page, browser }) => {
+  const bad = watch(page); await signIn(page, 'admin@example.test'); await page.setViewportSize({ width: 1440, height: 900 }); await page.goto('/control/incidents'); await page.getByRole('button', { name: 'Add by hand' }).click();
+  const d = page.getByRole('dialog'); await d.getByLabel('Organisation').selectOption({ label: 'Test District Police' }); await d.getByLabel('Category').selectOption({ label: 'Animal on carriageway' }); await d.getByLabel('What was seen').fill('Two cattle standing in the left lane.'); await d.getByLabel('Place', { exact: true }).fill('Ring Road, km 4'); await d.getByRole('region', { name: 'Tap to set the position' }).click(); await d.getByRole('button', { name: 'Add incident' }).click();
+  await expect(page.getByText('Did this happen?')).toBeVisible(); const url = page.url(); ref = (await page.locator('.page-head').innerText()).match(/MIS-[\w-]+/)?.[0] ?? '';
+  await page.getByRole('button', { name: 'Yes, verify it' }).click(); await page.getByRole('button', { name: 'Verify', exact: true }).click(); await page.getByRole('button', { name: 'Assign a responder' }).click(); await page.getByRole('button', { name: 'Assign', exact: true }).click(); await expect(page.locator('.page-head').getByText('Assigned')).toBeVisible();
+  await page.getByRole('button', { name: 'Draft a public notice' }).click(); await page.getByLabel('Title').fill('Cattle on Ring Road'); await page.getByLabel('What should people do?').fill('Slow down near kilometre 4 and keep left.'); await page.getByLabel('Area').fill('Ring Road'); await page.getByRole('button', { name: 'Save draft' }).click(); await expect(page.getByText('A public notice is drafted.')).toBeVisible(); await inspect(page, 'incident');
+  const pub = await browser.newContext(), p = await pub.newPage(); await p.goto('/'); await expect(p.getByText('No notices are being published here yet')).toBeVisible();
+  await page.goto('/control/publish'); await page.getByText('Published notices').click(); await page.getByText('Map of notices').click(); await page.getByText('Accept reports from the public').click(); await page.getByRole('button', { name: 'Publish', exact: true }).click(); await expect(page.getByRole('button', { name: 'Withdraw' })).toBeVisible(); await inspect(page, 'publish');
+  const pbad = watch(p); await p.reload(); await expect(p.getByRole('heading', { name: 'Cattle on Ring Road' })).toBeVisible(); expect(await p.content()).not.toContain(ref || 'MIS-'); await inspect(p, 'public-notices');
+  await p.goto('/report'); await p.getByLabel('What did you see?').selectOption({ index: 1 }); await p.getByLabel('Describe it').fill('A tree has fallen across the road.'); await p.getByLabel('Where is it?').fill('Temple Road'); await inspect(p, 'report'); await p.getByRole('button', { name: 'Send report' }).click(); await expect(p.getByText('Your report was sent')).toBeVisible(); const code = await p.locator('.code').innerText(); await p.getByLabel('Report code').fill(code); await p.getByRole('button', { name: 'Check' }).click(); await expect(p.locator('.note.good')).toBeVisible(); expect(pbad).toEqual([]); await pub.close();
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } }), r = await ctx.newPage(), rbad = watch(r); await signIn(r, 'responder@example.test'); await inspect(r, 'responder'); await r.setViewportSize({ width: 390, height: 844 }); await r.getByRole('link', { name: /Animal on carriageway/ }).click(); await r.getByRole('button', { name: 'Accept this work' }).click(); await r.getByRole('button', { name: 'I have arrived' }).click(); await r.getByRole('button', { name: 'Close as resolved' }).click(); await r.getByLabel('What was the outcome?').fill('Cattle moved to the verge.'); await r.getByRole('button', { name: 'Resolve', exact: true }).click(); await expect(r.locator('.page-head').getByText('Resolved')).toBeVisible();
+  await r.goto('/control/people'); await expect(r.getByRole('heading', { name: 'My work' })).toBeVisible(); expect((await r.request.get('/api/v1/people')).status()).toBe(403); expect(rbad).toEqual([]); await ctx.close();
+  await page.goto(url); for (const k of ['Created', 'Verified', 'Assigned', 'Accepted', 'Arrived', 'Resolved']) await expect(page.locator('.timeline').getByText(k, { exact: true })).toBeVisible();
+  await page.goto('/control/records'); await page.getByRole('button', { name: 'Check for tampering' }).click(); await expect(page.getByText('The whole trail is intact.')).toBeVisible(); await inspect(page, 'records');
+  for (const n of ['', '/incidents', '/map', '/settings', '/accuracy']) { await page.goto(`/control${n}`); await expect(page.locator('h1')).toBeVisible(); await page.waitForTimeout(500); await inspect(page, `control${n.replace('/', '-')}`); }
+  await page.getByRole('link', { name: 'Settings' }).first().click(); await page.getByRole('button', { name: 'Sign out' }).click(); await expect(page.getByRole('heading', { name: 'Staff sign-in' })).toBeVisible(); await inspect(page, 'sign-in'); expect(bad.filter((x) => !/401/.test(x))).toEqual([]);
+});

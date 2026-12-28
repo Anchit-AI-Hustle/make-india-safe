@@ -9,22 +9,19 @@
       "bundleIdentifier": "com.anchittandon.makeindiasafe",
       "supportsTablet": true,
       "infoPlist": {
-        "NSLocationWhenInUseUsageDescription": "Used to show nearby verified public safety advisories and send coordinates when you press SOS.",
-        "NSUserNotificationUsageDescription": "Used for government-verified safety advisories and emergency broadcasts."
+        "NSLocationWhenInUseUsageDescription": "Used only when you choose to add your position to a report."
       }
     },
     "android": {
       "package": "com.anchittandon.makeindiasafe",
       "permissions": [
         "ACCESS_FINE_LOCATION",
-        "ACCESS_COARSE_LOCATION",
-        "POST_NOTIFICATIONS",
-        "FOREGROUND_SERVICE"
-      ]
+        "ACCESS_COARSE_LOCATION"
+      ],
+      "blockedPermissions": ["android.permission.SYSTEM_ALERT_WINDOW", "android.permission.READ_EXTERNAL_STORAGE", "android.permission.WRITE_EXTERNAL_STORAGE", "android.permission.FOREGROUND_SERVICE"]
     },
     "plugins": [
-      "expo-location",
-      "expo-notifications"
+      "expo-location"
     ]
   }
 }
