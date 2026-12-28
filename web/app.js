@@ -266,6 +266,7 @@ function stopCctvWallLoop() {
 
 function destroyMap() {
   stopCctvWallLoop();
+  if (window.GodsEye) window.GodsEye.stopMosaic();
   if (window.CrimeHub) window.CrimeHub.stopCrimeLoop();
   if (window.RLModules) window.RLModules.destroyCharts();
   if (state.mapInstance) {
@@ -1210,13 +1211,15 @@ async function renderAdmin() {
       } catch { updateConnPill(false); }
     }
     main.innerHTML = `
-      <div class="page-header"><div><h1 class="page-title">God's Eye World-to-Street Tactical Map</h1><p class="page-sub">Zoom 2 (World) to Zoom 22 (Ultra-HD Street/Lane Magnification) with Satellite Hybrid &amp; OSM layers.</p></div></div>
+      <div class="page-header"><div><h1 class="page-title">God's Eye World-to-Street Tactical Map</h1><p class="page-sub">India-first National Command Grid + Global Partner Corridors, Zoom 2 (World) to Zoom 22 (House/Street), Corridor Triangulation, and Embedded Real Street View 360.</p></div></div>
       ${localBannerHtml()}
+      <div id="gods-eye-console"></div>
       ${tacticalPillBarHtml(true)}
       <div class="map-frame"><div id="admin-map" class="map-box tall"></div></div>
       ${embeddedStreetViewBoxHtml(28.5417, 77.2387, "Outer Ring Rd / Greater Kailash, New Delhi")}
     `;
     initLeaflet("admin-map", [22.5937, 78.9629], buildAdminMarkers(mapData));
+    if (window.GodsEye && state.mapInstance) window.GodsEye.mount(state.mapInstance);
     return;
   }
 
