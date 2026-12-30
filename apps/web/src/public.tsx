@@ -20,7 +20,7 @@ export function PublicLayout() {
   return <div className="site">
     <a className="skip" href="#main">Skip to the main content</a>
     <header className="top"><Link to="/" className="brand"><Mark /><span>Make India Safe</span></Link>
-      <nav aria-label="Main"><NavLink to="/" end>Notices</NavLink><NavLink to="/report">Report</NavLink><NavLink to="/guides">Guides</NavLink></nav><a className="btn call" href="tel:112">Call 112</a></header>
+      <nav aria-label="Main"><NavLink to="/" end>Notices</NavLink><NavLink to="/gods-eye">God's Eye</NavLink><NavLink to="/report">Report</NavLink><NavLink to="/guides">Guides</NavLink></nav><a className="btn call" href="tel:112">Call 112</a></header>
     <main id="main" tabIndex={-1}><Outlet context={data} /></main>
     <footer><p>This service does not replace 112. In an emergency, always call.</p><p><Link to="/privacy">Privacy</Link><Link to="/control">Staff sign-in</Link></p></footer>
   </div>;
@@ -30,6 +30,15 @@ const usePublic = () => useOutletContext<ReturnType<typeof useLoad<PublicData>>>
 export function Notices() {
   const d = usePublic(), pins = useMemo(() => (d.data?.advisories ?? []).filter((a) => a.lat !== null).map((a) => ({ id: a.id, lat: a.lat!, lon: a.lon!, tone: ({ danger: 'critical', caution: 'medium', info: 'info' } as const)[a.level], title: a.title, text: a.area })), [d.data]);
   return <Page title="Safety notices" lead={d.data?.welcome}>
+    <section className="card ge-banner">
+      <div className="row between">
+        <div>
+          <h2>God's Eye India-First &amp; Global View</h2>
+          <p className="hint">Triangulate any street or city worldwide, inspect 12 India primary corridors + 7 global hubs, zoom 2-22, and rotate embedded Real Street View 360.</p>
+        </div>
+        <Link className="btn primary" to="/gods-eye">Open God's Eye Grid</Link>
+      </div>
+    </section>
     <div className="public-grid"><section aria-label="Current notices"><Loaded of={d}>{(p) => <>
       {p.needsSetup && <p className="note warn">This service is not set up yet. No organisation is watching it, so please do not rely on it.</p>}
       {!p.show.advisories ? <Empty title="No notices are being published here yet"><p>For any emergency, call 112.</p></Empty> : !p.advisories.length ? <Empty title="There are no active notices"><p>When an authority publishes one, it appears here.</p></Empty>

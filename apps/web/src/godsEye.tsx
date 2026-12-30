@@ -1,5 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { Camera } from './api.ts';
+import { PinMap, type Pin } from './map.tsx';
+import { Page } from './ui.tsx';
 
 export interface CorridorNode {
   id: string;
@@ -110,10 +112,12 @@ export function GodsEyeConsole({
   onTargetChange: (t: TargetLock) => void;
 }) {
   const [query, setQuery] = useState('');
+  const [scopeFilter, setScopeFilter] = useState<'all' | 'india' | 'global'>('all');
   const [status, setStatus] = useState('LOCKED (INDIA PRIMARY GRID)');
   const [handoffIdx, setHandoffIdx] = useState(0);
+  const [autoSweep, setAutoSweep] = useState(false);
 
-  const allNodes: CorridorNode[] = [
+  const allNodes: CorridorNode[] = useMemo(() => [
     ...cameras.filter((c) => c.active).map((c): CorridorNode => ({
       id: `LIVE-${c.id.slice(0, 6).toUpperCase()}`,
       region: 'live',
@@ -126,16 +130,40 @@ export function GodsEyeConsole({
       auth: c.online ? 'LIVE CONNECTED' : 'REGISTERED',
     })),
     ...CORRIDOR_NODES,
-  ];
+  ], [cameras]);
 
-  const nearest = allNodes
-    .map((n) => ({ ...n, distKm: haversineKm(target.lat, target.lon, n.lat, n.lon) }))
-    .sort((a, b) => a.distKm - b.distKm)
-    .slice(0, 3);
+  const filteredNodes = useMemo(
+    () => scopeFilter === 'all' ? allNodes : allNodes.filter((n) => n.region === scopeFilter || (scopeFilter === 'india' && n.region === 'live')),
+    [allNodes, scopeFilter]
+  );
+
+  const nearest = useMemo(
+    () => filteredNodes
+      .map((n) => ({ ...n, distKm: haversineKm(target.lat, target.lon, n.lat, n.lon) }))
+      .sort((a, b) => a.distKm - b.distKm)
+      .slice(0, 3),
+    [filteredNodes, target.lat, target.lon]
+  );
+
+  useEffect(() => {
+    if (!autoSweep) return;
+    const list = filteredNodes.length ? filteredNodes : CORRIDOR_NODES;
+    const timer = setInterval(() => {
+      setHandoffIdx((prev) => {
+        const next = (prev + 1) % list.length;
+        const n = list[next]!;
+        setStatus(`AUTO-SWEEP -> ${n.id} (${n.city}, ${n.country})`);
+        onTargetChange({ lat: n.lat, lon: n.lon, zoom: 18, label: `${n.id} - ${n.name}`, heading: n.bearing });
+        return next;
+      });
+    }, 6000);
+    return () => clearInterval(timer);
+  }, [autoSweep, filteredNodes, onTargetChange]);
 
   const acquire = async () => {
     const raw = query.trim();
     if (!raw) return;
+    setAutoSweep(false);
     const byId = allNodes.find((n) => n.id.toLowerCase() === raw.toLowerCase() || n.name.toLowerCase().includes(raw.toLowerCase()));
     if (byId) {
       setHandoffIdx(0);
@@ -165,6 +193,7 @@ export function GodsEyeConsole({
   };
 
   const handoffNext = () => {
+    setAutoSweep(false);
     if (!nearest.length) return;
     const next = (handoffIdx + 1) % nearest.length;
     setHandoffIdx(next);
@@ -174,66 +203,84 @@ export function GodsEyeConsole({
   };
 
   return (
-    <section className="card" style={{ marginBottom: '1rem' }}>
-      <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.75rem' }}>
+    <section className="card ge-console">
+      <div className="row between">
         <div>
-          <strong>God's Eye India-First &amp; Global Triangulation Console</strong>
-          <p className="hint" style={{ margin: '0.2rem 0 0' }}>
-            12 India primary corridors + 7 world hubs + {cameras.filter((c) => c.active).length} registered cameras. Lawful command mode: authorized corridors &amp; public Street View 360 only; private devices are never accessed.
+          <strong className="ge-title">God's Eye India-First &amp; Global Triangulation Console</strong>
+          <p className="hint">
+            12 India primary corridors + 7 global hubs + {cameras.filter((c) => c.active).length} registered cameras. Lawful command mode: authorized corridors &amp; public Street View 360 only; private devices are never accessed.
           </p>
         </div>
-        <span className="tag st-verified">{status}</span>
+        <span className="tag ge-status">{status}</span>
+      </div>
+
+      <div className="ge-hud">
+        <span>TARGET: <strong>{target.label}</strong></span>
+        <span>COORDS: <code>{target.lat.toFixed(5)}, {target.lon.toFixed(5)}</code></span>
+        <span>ZOOM: <code>Z{target.zoom}</code></span>
+        <span>HEADING: <code>{target.heading} deg</code></span>
       </div>
 
       <form
         className="row"
-        style={{ flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.75rem' }}
         onSubmit={(e) => { e.preventDefault(); void acquire(); }}
       >
         <input
-          style={{ flex: 1, minWidth: '240px' }}
+          className="ge-search"
           aria-label="Acquire any street, landmark, city worldwide, camera ID, or demo plate"
-          placeholder="Search any street, city worldwide, Camera ID (IND-DEL-01), or Demo Plate (DL-3C-AX-4821)"
+          placeholder="Search any street, city worldwide (GK2, CP, Mumbai, London, Tokyo), Camera ID (IND-DEL-01), or Demo Plate (DL-3C-AX-4821)"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
         <button type="submit" className="btn primary">Acquire &amp; Triangulate</button>
         <button type="button" className="btn" onClick={handoffNext}>Handoff Next Cam -&gt;</button>
+        <button type="button" className={`btn ${autoSweep ? 'primary' : ''}`} onClick={() => setAutoSweep((v) => !v)}>
+          {autoSweep ? 'Stop Auto-Sweep' : 'Auto-Sweep (6s)'}
+        </button>
       </form>
 
-      <div className="row" style={{ flexWrap: 'wrap', gap: '0.35rem', marginBottom: '0.75rem' }}>
-        {QUICK_HUBS.map((h) => (
-          <button
-            key={h.key}
-            type="button"
-            className="btn small"
-            onClick={() => {
-              setHandoffIdx(0);
-              setStatus(`JUMPED -> ${h.label.toUpperCase()}`);
-              onTargetChange({ lat: h.lat, lon: h.lon, zoom: h.zoom, label: h.label, heading: 0 });
-            }}
-          >
-            {h.label}
-          </button>
-        ))}
+      <div className="row between">
+        <div className="row">
+          {QUICK_HUBS.map((h) => (
+            <button
+              key={h.key}
+              type="button"
+              className="btn small"
+              onClick={() => {
+                setAutoSweep(false);
+                setHandoffIdx(0);
+                setStatus(`JUMPED -> ${h.label.toUpperCase()}`);
+                onTargetChange({ lat: h.lat, lon: h.lon, zoom: h.zoom, label: h.label, heading: 0 });
+              }}
+            >
+              {h.label}
+            </button>
+          ))}
+        </div>
+        <div className="seg" role="group" aria-label="Corridor scope">
+          <button type="button" aria-pressed={scopeFilter === 'all'} onClick={() => setScopeFilter('all')}>All ({allNodes.length})</button>
+          <button type="button" aria-pressed={scopeFilter === 'india'} onClick={() => setScopeFilter('india')}>India (12)</button>
+          <button type="button" aria-pressed={scopeFilter === 'global'} onClick={() => setScopeFilter('global')}>Global (7)</button>
+        </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.6rem' }}>
+      <div className="ge-nodes">
         {nearest.map((n, idx) => {
           const active = idx === handoffIdx % Math.max(1, nearest.length);
           return (
-            <div key={n.id} style={{ border: active ? '2px solid currentColor' : '1px solid rgba(128,128,128,0.35)', borderRadius: '8px', padding: '0.6rem' }}>
-              <div className="row" style={{ justifyContent: 'space-between', marginBottom: '0.25rem' }}>
+            <div key={n.id} className={`ge-node ${active ? 'active' : ''}`}>
+              <div className="row between">
                 <strong>{n.id}</strong>
                 <small>{n.distKm.toFixed(1)} km</small>
               </div>
-              <div style={{ fontSize: '0.88rem', fontWeight: 600 }}>{n.name}</div>
-              <p className="hint" style={{ margin: '0.2rem 0 0.5rem' }}>{n.city}, {n.country} | {n.auth}</p>
-              <div className="row" style={{ gap: '0.35rem', flexWrap: 'wrap' }}>
+              <div className="ge-node-name">{n.name}</div>
+              <p className="hint">{n.city}, {n.country} | {n.auth}</p>
+              <div className="row">
                 <button
                   type="button"
                   className="btn small primary"
                   onClick={() => {
+                    setAutoSweep(false);
                     setHandoffIdx(idx);
                     setStatus(`LOCKED: ${n.id}`);
                     onTargetChange({ lat: n.lat, lon: n.lon, zoom: 19, label: `${n.id} - ${n.name}`, heading: n.bearing });
@@ -268,19 +315,21 @@ export function StreetView360Card({
   const src = `https://maps.google.com/maps?q=&layer=c&cbll=${target.lat},${target.lon}&cbp=12,${target.heading},0,0,0&output=svembed`;
   const ext = `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${target.lat},${target.lon}&heading=${target.heading}`;
   return (
-    <section className="card" style={{ marginTop: '1rem' }}>
-      <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.6rem' }}>
+    <section className="card ge-sv">
+      <div className="row between">
         <div>
           <strong>Real Street View 360: {target.label}</strong>
-          <p className="hint" style={{ margin: '0.2rem 0 0' }}>
-            {target.lat.toFixed(5)}, {target.lon.toFixed(5)} | Heading {target.heading} deg | Click any road on the map or search any address to inspect houses, shops, and streets.
+          <p className="hint">
+            {target.lat.toFixed(5)}, {target.lon.toFixed(5)} | Heading {target.heading} deg | Click any road on the map or search any address to inspect streets, intersections, and landmarks.
           </p>
         </div>
-        <div className="row" style={{ gap: '0.3rem', flexWrap: 'wrap' }}>
-          <button type="button" className="btn small" onClick={() => onRotate(0)}>North</button>
-          <button type="button" className="btn small" onClick={() => onRotate(90)}>East</button>
-          <button type="button" className="btn small" onClick={() => onRotate(180)}>South</button>
-          <button type="button" className="btn small" onClick={() => onRotate(270)}>West</button>
+        <div className="row">
+          <button type="button" className="btn small" onClick={() => onRotate((target.heading + 315) % 360)}>-45</button>
+          <button type="button" className="btn small" onClick={() => onRotate(0)}>N</button>
+          <button type="button" className="btn small" onClick={() => onRotate(90)}>E</button>
+          <button type="button" className="btn small" onClick={() => onRotate(180)}>S</button>
+          <button type="button" className="btn small" onClick={() => onRotate(270)}>W</button>
+          <button type="button" className="btn small" onClick={() => onRotate((target.heading + 45) % 360)}>+45</button>
           <a className="btn small primary" href={ext} target="_blank" rel="noreferrer">Open Fullscreen 360</a>
         </div>
       </div>
@@ -290,8 +339,66 @@ export function StreetView360Card({
         loading="lazy"
         referrerPolicy="no-referrer-when-downgrade"
         allowFullScreen
-        style={{ width: '100%', height: '380px', border: 0, borderRadius: '8px', display: 'block', background: '#0b1220' }}
+        className="ge-iframe"
       />
     </section>
+  );
+}
+
+export function PublicGodsEyePage() {
+  const [target, setTarget] = useState<TargetLock>({
+    lat: 28.5417,
+    lon: 77.2387,
+    zoom: 17,
+    label: 'IND-DEL-01 - Outer Ring Rd / Greater Kailash-2 Flyover',
+    heading: 95,
+  });
+
+  const pins = useMemo<Pin[]>(
+    () => CORRIDOR_NODES.map((n): Pin => ({
+      id: n.id,
+      lat: n.lat,
+      lon: n.lon,
+      tone: n.region === 'india' ? 'camera' : 'info',
+      title: `${n.id}: ${n.name}`,
+      text: `${n.city}, ${n.country} (${n.auth})`,
+      size: 7,
+    })),
+    []
+  );
+
+  const nearbyPeers = useMemo(
+    () => CORRIDOR_NODES
+      .map((n) => ({ n, d: haversineKm(target.lat, target.lon, n.lat, n.lon) }))
+      .sort((a, b) => a.d - b.d)
+      .slice(0, 3)
+      .map((x) => ({ lat: x.n.lat, lon: x.n.lon })),
+    [target.lat, target.lon]
+  );
+
+  return (
+    <Page
+      title="God's Eye Surveillance Grid"
+      lead="India-first and Global corridor triangulation, HD zoom 2-22 multi-layer map, and embedded Real Street View 360."
+    >
+      <GodsEyeConsole cameras={[]} target={target} onTargetChange={setTarget} />
+      <PinMap
+        pins={pins}
+        tall
+        focus={{ lat: target.lat, lon: target.lon, zoom: target.zoom, label: target.label, peers: nearbyPeers }}
+        onPick={(p) => setTarget((prev) => ({ ...prev, lat: p.lat, lon: p.lon, zoom: 19, label: `Clicked Street (${p.lat.toFixed(4)}, ${p.lon.toFixed(4)})` }))}
+        onOpen={(id) => {
+          const n = CORRIDOR_NODES.find((z) => z.id === id);
+          if (n) setTarget({ lat: n.lat, lon: n.lon, zoom: 19, label: `${n.id} - ${n.name}`, heading: n.bearing });
+        }}
+        label="God's Eye map of India primary corridors and global hubs"
+      />
+      <ul className="legend">
+        <li><i className="dot camera" />India Primary Corridor (12)</li>
+        <li><i className="dot info" />Global Hub (7)</li>
+        <li>Click any road or pin to lock coordinates and update Street View 360.</li>
+      </ul>
+      <StreetView360Card target={target} onRotate={(h) => setTarget((prev) => ({ ...prev, heading: h }))} />
+    </Page>
   );
 }

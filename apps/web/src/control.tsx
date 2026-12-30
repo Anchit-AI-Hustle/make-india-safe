@@ -87,8 +87,8 @@ function AddIncident({ cats, onClose }: { cats: Category[]; onClose: () => void 
 
 export function MapPage() {
   const go = useNavigate(), [view, setView] = useState<'open' | 'hotspots'>('open');
-  const [target, setTarget] = useState<TargetLock>({ lat: 28.5417, lon: 77.2387, zoom: 5, label: 'Outer Ring Rd / Greater Kailash-2, New Delhi', heading: 95 });
-  const [hasLocked, setHasLocked] = useState(false);
+  const [target, setTarget] = useState<TargetLock>({ lat: 28.5417, lon: 77.2387, zoom: 17, label: 'IND-DEL-01 - Outer Ring Rd / Greater Kailash-2, New Delhi', heading: 95 });
+  const [hasLocked, setHasLocked] = useState(true);
   const d = useLoad(async () => { const [i, c, h] = await Promise.all([api.get<{ items: Incident[] }>('/incidents?state=open'), api.get<Camera[]>('/cameras'), api.get<{ lat: number; lon: number; n: number; serious: number; latest: number }[]>('/hotspots?days=90')]); return { i: i.items, c, h }; }, [], 30_000);
   const pins = useMemo<Pin[]>(() => !d.data ? [] : view === 'open' ? [
     ...CORRIDOR_NODES.map((n): Pin => ({ id: `g/${n.id}`, lat: n.lat, lon: n.lon, tone: n.region === 'india' ? 'camera' : 'info', title: `${n.id}: ${n.name}`, text: `${n.city}, ${n.country} (${n.auth})`, size: 6 })),

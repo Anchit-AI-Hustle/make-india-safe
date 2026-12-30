@@ -1,6 +1,6 @@
-import { env, runInDurableObject, SELF } from 'cloudflare:test';
+import { env, SELF } from 'cloudflare:test';
 import { beforeAll, describe, expect, it } from 'vitest';
-import type { Core } from '../src/core.ts';
+import { Core, toBytes, type Env } from '../src/core.ts';
 import { sha256, totp } from '../src/secure.ts';
 
 const B = 'https://app.test/api/v1', jpg = (n = 0, size = 2000) => { const b = new Uint8Array(size).fill(n); b.set([0xff, 0xd8, 0xff]); return b; };
@@ -14,8 +14,7 @@ class Client {
   }
   get = (p: string) => this.call('GET', p); post = (p: string, b: unknown = {}) => this.call('POST', p, b);
 }
-const core = () => (env as any).CORE.get((env as any).CORE.idFromName('main'));
-const inside = <R,>(f: (c: Core) => R): Promise<R> => (runInDurableObject as any)(core(), f);
+const inside = async <R,>(f: (c: Core) => Promise<R> | R): Promise<R> => { const c = new Core(env as unknown as Env); await c.init(); return await f(c); };
 const pass = (e: string) => sha256(`pw:${e}`);
 const engine = { contract: 'engine/v1', version: '1.0.0', models: ['m'], sourceSha256: sha256('clip'), sampleFps: 5 };
 const event = (o = {}) => ({ type: 'collision_suspected', confidence: 0.8, startS: 3, endS: 5, bbox: [0, 0, 0.5, 0.5], explanation: 'A car and a car came into contact.', evidenceTimeS: 3.5, ...o });
@@ -99,12 +98,12 @@ describe('incident workflow', () => {
 describe('evidence', () => {
   it('stores pictures encrypted, checks them, logs access and honours a hold', async () => {
     const op = people['n_operator']!, su = people['n_supervisor']!, i = await manual(op), pic = jpg(7), up = await op.call('POST', `/incidents/${i.id}/evidence`, pic, { 'x-sha256': sha256(pic), 'x-caption': encodeURIComponent('Frame at 3 s') }); expect(up.status).toBe(201);
-    const stored = await inside((c) => new Uint8Array(c.one<{ data: ArrayBuffer }>('SELECT data FROM evidence WHERE id = ?', up.data.id)!.data)); expect(sha256(stored)).not.toBe(sha256(pic)); expect(Buffer.from(stored).includes(Buffer.from(pic.slice(0, 64)))).toBe(false);
+    const stored = await inside(async (c) => toBytes((await c.one<{ data: unknown }>('SELECT data FROM evidence WHERE id = ?', up.data.id))!.data)); expect(sha256(stored)).not.toBe(sha256(pic)); expect(Buffer.from(stored).includes(Buffer.from(pic.slice(0, 64)))).toBe(false);
     expect(sha256((await op.get(`/evidence/${up.data.id}`)).data)).toBe(sha256(pic)); expect((await people['s_supervisor']!.get(`/evidence/${up.data.id}`)).status).toBe(404); expect((await anon.get(`/evidence/${up.data.id}`)).status).toBe(401);
-    expect(await inside((c) => c.one("SELECT count(*) n FROM audit WHERE action = 'evidence.view' AND target = ?", up.data.id)!['n'])).toBe(1);
+    expect(await inside(async (c) => (await c.one("SELECT count(*) n FROM audit WHERE action = 'evidence.view' AND target = ?", up.data.id))!['n'])).toBe(1);
     await su.post(`/incidents/${i.id}/hold`, { on: true, note: 'Court request' }); expect((await su.call('DELETE', `/evidence/${up.data.id}`, { reason: 'Clean up' })).status).toBe(409);
     await su.post(`/incidents/${i.id}/dismiss`, { note: 'Not real' }); await inside((c) => c.sweep(Date.now() + 400 * 86_400_000)); expect((await op.get(`/evidence/${up.data.id}`)).status).not.toBe(200);
-    expect(await inside((c) => c.one('SELECT count(*) n FROM evidence WHERE id = ?', up.data.id)!['n'])).toBe(1); await inside((c) => { c.run('UPDATE incidents SET legal_hold = 0 WHERE id = ?', i.id); c.sweep(Date.now() + 8 * 86_400_000); }); expect(await inside((c) => c.one('SELECT count(*) n FROM evidence WHERE id = ?', up.data.id)!['n'])).toBe(0);
+    expect(await inside(async (c) => (await c.one('SELECT count(*) n FROM evidence WHERE id = ?', up.data.id))!['n'])).toBe(1); await inside(async (c) => { await c.run('UPDATE incidents SET legal_hold = 0 WHERE id = ?', i.id); await c.sweep(Date.now() + 8 * 86_400_000); }); expect(await inside(async (c) => (await c.one('SELECT count(*) n FROM evidence WHERE id = ?', up.data.id))!['n'])).toBe(0);
   });
   it('refuses files that are not pictures, are too large or arrive damaged', async () => { const c = new Client('10.4.0.1'); await c.post('/auth/login', { email: 'n_operator@test.example', proof: pass('n_operator@test.example') }); const i = await manual(c), u = `/incidents/${i.id}/evidence`; expect((await c.call('POST', u, new TextEncoder().encode('<script>'))).status).toBe(400); expect((await c.call('POST', u, jpg(1, 1_600_000))).status).toBe(413); expect((await c.call('POST', u, jpg(1), { 'x-sha256': sha256('other') })).status).toBe(400); });
 });
@@ -132,7 +131,7 @@ describe('public portal', () => {
   });
   it('takes public reports, hides contact details and tracks by code', async () => {
     const a = await login('admin', '10.6.0.3'); await a.call('PUT', '/settings', { 'public.reports': true }); const p = new Client('10.6.0.4'), r = await p.post('/public/reports', { orgId: north, category: 'road_obstruction', description: 'A tree has fallen across the road', place: 'Test Marg', contact: '98000 00000' }); expect(r.status).toBe(201); expect((await p.get(`/public/reports/${r.data.code}`)).data.status).toContain('Nobody has checked'); expect((await p.get('/public/reports/WRONGCODE')).status).toBe(404);
-    const op = await login('n_operator', '10.6.0.5'), au = await login('admin', '10.6.0.6'), i = (await op.get('/incidents?origin=public')).data.items[0]; expect((await op.get(`/incidents/${i.id}`)).data.contact).toBe('98000 00000'); expect(await inside((c) => String(c.one('SELECT contact FROM public_reports')!['contact']))).not.toContain('98000'); expect((await au.get(`/incidents/${i.id}`)).status).toBe(200);
+    const op = await login('n_operator', '10.6.0.5'), au = await login('admin', '10.6.0.6'), i = (await op.get('/incidents?origin=public')).data.items[0]; expect((await op.get(`/incidents/${i.id}`)).data.contact).toBe('98000 00000'); expect(await inside(async (c) => String((await c.one('SELECT contact FROM public_reports'))!['contact']))).not.toContain('98000'); expect((await au.get(`/incidents/${i.id}`)).status).toBe(200);
     expect((await p.post('/public/reports', { orgId: north, category: 'collision_suspected', description: 'Pretending to be a camera', place: 'Test Marg' })).status).toBe(400); for (let k = 0; k < 5; k++) await p.post('/public/reports', { orgId: north, category: 'theft', description: 'Repeated report text', place: 'Test Marg' }); expect((await p.post('/public/reports', { orgId: north, category: 'theft', description: 'Repeated report text', place: 'Test Marg' })).status).toBe(429);
   });
   it('exports without letting a cell run as a formula', async () => { const s = await login('n_supervisor', '10.6.0.7'); await manual(s, { place: '=HYPERLINK("x")' }); const r = await s.get('/reports/incidents.csv'); expect(r.data).toContain(`"'=HYPERLINK(""x"")"`); });
@@ -142,8 +141,8 @@ describe('audit trail', () => {
   it('cannot be edited and shows tampering', async () => {
     // The retention test above moves the clock on by a year, which ends every earlier session.
     const admin = new Client('10.7.0.1'); expect((await admin.post('/auth/login', { email: 'admin@test.example', proof: pass('admin@test.example') })).status).toBe(200);
-    expect((await admin.get('/audit/verify')).data).toMatchObject({ ok: true, brokenAt: null }); await expect(inside((c) => { try { c.run("UPDATE audit SET action = 'x' WHERE seq = 2"); return 'changed'; } catch (e) { return String(e); } })).resolves.toContain('cannot be changed');
-    await inside((c) => { c.sql.exec('DROP TRIGGER audit_no_update'); c.run("UPDATE audit SET detail = 'x' WHERE seq = 3"); }); expect((await admin.get('/audit/verify')).data).toMatchObject({ ok: false, brokenAt: 3 });
+    expect((await admin.get('/audit/verify')).data).toMatchObject({ ok: true, brokenAt: null }); await expect(inside(async (c) => { try { await c.run("UPDATE audit SET action = 'x' WHERE seq = 2"); return 'changed'; } catch (e) { return String(e); } })).resolves.toContain('cannot be changed');
+    await inside(async (c) => { await c.run('DROP TRIGGER audit_no_update'); await c.run("UPDATE audit SET detail = 'x' WHERE seq = 3"); }); expect((await admin.get('/audit/verify')).data).toMatchObject({ ok: false, brokenAt: 3 });
   });
 });
 
@@ -183,7 +182,7 @@ describe('findings of the independent review', () => {
     await admin.post(`/people/${people['leaver']!.id}/access`, { active: false }); const d = (await op.get(`/incidents/${i.id}`)).data; expect(d).toMatchObject({ state: 'verified', assignedTo: null }); expect(d.dueAt).toBeGreaterThan(Date.now()); expect((await op.get('/alerts')).data.some((a: any) => a.incidentId === i.id && a.text.includes('new responder'))).toBe(true);
   });
   it('records a changed severity, clears an old overdue mark and sets no time limit on tests', async () => {
-    const op = people['n_operator']!, i = await manual(op, { severity: 'critical' }); await inside((c) => { c.run('UPDATE incidents SET escalation = 3, due_at = NULL WHERE id = ?', i.id); }); await op.post(`/incidents/${i.id}/verify`, { severity: 'low' }); const d = (await op.get(`/incidents/${i.id}`)).data; expect(d.escalation).toBe(0); expect(d.timeline.some((t: any) => t.note.includes('from critical to low'))).toBe(true);
+    const op = people['n_operator']!, i = await manual(op, { severity: 'critical' }); await inside(async (c) => { await c.run('UPDATE incidents SET escalation = 3, due_at = NULL WHERE id = ?', i.id); }); await op.post(`/incidents/${i.id}/verify`, { severity: 'low' }); const d = (await op.get(`/incidents/${i.id}`)).data; expect(d.escalation).toBe(0); expect(d.timeline.some((t: any) => t.note.includes('from critical to low'))).toBe(true);
     const t = (await op.post('/incidents/analysis', { basis, place: 'Bench', synthetic: true, engine: { ...engine, sourceSha256: sha256('nolimit') }, events: [event()] })).data.incidents[0]; await op.post(`/incidents/${t.id}/verify`); expect((await op.get(`/incidents/${t.id}`)).data.dueAt).toBeNull();
   });
 });
