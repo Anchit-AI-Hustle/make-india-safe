@@ -29,4 +29,4 @@ jobs:
           fi
           npm ci
           npm run build
-          npx wrangler deploy
+          npx wrangler deploy || npx wrangler deploy --config wrangler.edge.jsonc
