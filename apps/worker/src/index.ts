@@ -24,6 +24,21 @@ export default {
     if (Number(req.headers.get('content-length') ?? 0) > LIMIT) return tooLarge();
     const has = !['GET', 'HEAD'].includes(req.method), data = has ? await readBody(req).catch(() => null) : undefined; if (data === null) return tooLarge();
     const inner = new Request(req.url, { method: req.method, headers: req.headers, ...(has ? { body: data as BodyInit } : {}) }); inner.headers.set('x-client-ip', req.headers.get('cf-connecting-ip') ?? 'local');
+    if (!env.CORE) {
+      if (url.pathname === '/api/v1/session') return harden(Response.json({ signedIn: false }));
+      if (url.pathname === '/api/v1/public') {
+        return harden(Response.json({
+          welcome: "Official safety notices and India-first God's Eye public corridor grid.",
+          show: { advisories: false, map: false, stats: false, reports: false },
+          advisories: [],
+          stats: null,
+          categories: [],
+          areas: [],
+          needsSetup: true,
+        }));
+      }
+      return harden(Response.json({ error: 'Control room storage is not attached yet. Free 1 Durable Object namespace or upgrade to Workers Paid to enable staff sign-in.' }, { status: 503 }));
+    }
     try { return harden(await env.CORE.get(env.CORE.idFromName('main')).fetch(inner)); }
     catch (e) { console.error(JSON.stringify({ level: 'error', path: url.pathname, message: String(e) })); return harden(Response.json({ error: 'Something went wrong on our side. Try again in a moment.' }, { status: 500 })); }
   },

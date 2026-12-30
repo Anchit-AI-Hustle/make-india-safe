@@ -6,7 +6,7 @@ import { MIGRATIONS } from './schema.ts';
 import { sha256, token } from './secure.ts';
 
 export interface Env {
-  CORE: DurableObjectNamespace<Core>;
+  CORE?: DurableObjectNamespace<Core>;
   ASSETS: Fetcher;
   /** SHA-256 of the one-time code that creates the first administrator. */
   SETUP_CODE_HASH: string;
