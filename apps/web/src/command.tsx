@@ -383,7 +383,7 @@ export function CrimeOpsPage() {
               <button type="button" className="btn small" onClick={() => { updateCase(c.id, (x) => ({ ...x, citizenNotified: true })); setNotice(`Sent citizen safety delivery notice for ${c.id}.`); }}>
                 Notify Citizen
               </button>
-              <button type="button" className="btn small" onClick={() => go(`/command/gods-eye?lat=${c.lat}&lon=${c.lon}&label=${encodeURIComponent(c.corridor)}`)}>
+              <button type="button" className="btn small" onClick={() => go(`/gods-eye?lat=${c.lat}&lon=${c.lon}&label=${encodeURIComponent(c.corridor)}`)}>
                 Inspect in God's Eye
               </button>
             </div>
@@ -438,7 +438,7 @@ export function CctvWallPage() {
                 <button
                   type="button"
                   className="btn small primary"
-                  onClick={() => go(`/command/gods-eye?lat=${n.lat}&lon=${n.lon}&label=${encodeURIComponent(`${n.id} - ${n.name}`)}`)}
+                  onClick={() => go(`/gods-eye?lat=${n.lat}&lon=${n.lon}&label=${encodeURIComponent(`${n.id} - ${n.name}`)}`)}
                 >
                   Lock in God's Eye
                 </button>

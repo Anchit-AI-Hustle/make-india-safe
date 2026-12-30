@@ -47,11 +47,11 @@ test('gods eye view triangulates corridors, hands off cameras, and loads street 
 
 test('all national command centre tabs work interactively with zero errors or accessibility violations', async ({ page }) => {
   const bad = watch(page);
-  await page.goto('/command');
-  await expect(page.getByRole('heading', { name: 'National Command Overview' })).toBeVisible();
-  await inspect(page, 'command-overview');
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Make India Safe Command' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: "God's Eye Quick Acquire" })).toBeVisible();
 
-  await page.goto('/command/crime-ops');
+  await page.goto('/crime-ops');
   await expect(page.getByRole('heading', { name: 'Crime Watch & Action Pipeline' })).toBeVisible();
   await page.getByRole('button', { name: 'Verify Incident' }).first().click();
   await page.getByRole('button', { name: 'Issue e-Challan' }).first().click();
@@ -59,7 +59,7 @@ test('all national command centre tabs work interactively with zero errors or ac
   await expect(page.getByText(/Generated BSA Sec 63 e-FIR/)).toBeVisible();
   await inspect(page, 'command-crime-ops');
 
-  await page.goto('/command/cameras');
+  await page.goto('/cameras');
   await expect(page.locator('.ge-cam')).toHaveCount(19);
   await page.getByRole('button', { name: 'India (12)' }).click();
   await expect(page.locator('.ge-cam')).toHaveCount(12);
@@ -67,21 +67,21 @@ test('all national command centre tabs work interactively with zero errors or ac
   await expect(page.locator('.ge-cam')).toHaveCount(7);
   await inspect(page, 'command-cameras');
 
-  await page.goto('/command/crash-studio');
+  await page.goto('/crash-studio');
   await expect(page.getByRole('heading', { name: 'Crash Studio & On-Device Video Analysis' })).toBeVisible();
   await expect(page.getByText(/Total stopping distance:/)).toBeVisible();
   await inspect(page, 'command-crash-studio');
 
-  await page.goto('/command/sensors');
+  await page.goto('/sensors');
   await expect(page.getByRole('heading', { name: 'X-Ray, Thermal & Sensor Screening' })).toBeVisible();
   await page.getByRole('button', { name: 'LWIR Thermal' }).click();
   await inspect(page, 'command-sensors');
 
-  await page.goto('/command/road-safety');
+  await page.goto('/road-safety');
   await expect(page.getByRole('heading', { name: 'Road Safety, Benchmarks & Greyspots' })).toBeVisible();
   await inspect(page, 'command-road-safety');
 
-  await page.goto('/command/dispatch');
+  await page.goto('/dispatch');
   await expect(page.getByRole('heading', { name: 'Emergency Dispatch, Taxonomy & Civil Defense' })).toBeVisible();
   await page.getByRole('button', { name: 'Standby' }).first().click();
   await expect(page.locator('pre')).toContainText('Dispatched');

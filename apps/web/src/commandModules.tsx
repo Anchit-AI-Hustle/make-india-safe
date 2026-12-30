@@ -227,7 +227,7 @@ export function SensorsXrayPage() {
           </div>
           <canvas ref={cvRef} width={540} height={210} style={{ width: '100%', borderRadius: '6px', border: '1px solid var(--border)' }} aria-label={`Simulated ${mode} cargo scan at ${bay.name}`} />
           <p className="hint">{bay.note} Throughput target: {bay.throughput} vehicles/hour.</p>
-          <button type="button" className="btn small" onClick={() => go(`/command/gods-eye?lat=${bay.lat}&lon=${bay.lon}&label=${encodeURIComponent(bay.name)}`)}>
+          <button type="button" className="btn small" onClick={() => go(`/gods-eye?lat=${bay.lat}&lon=${bay.lon}&label=${encodeURIComponent(bay.name)}`)}>
             Inspect Bay in God's Eye
           </button>
         </section>
@@ -306,7 +306,7 @@ export function RoadSafetyPage() {
               <span className="tag">{b.date}</span>
             </div>
             <p className="hint">{b.fact}</p>
-            <button type="button" className="btn small primary" onClick={() => go(`/command/gods-eye?lat=${b.lat}&lon=${b.lon}&label=${encodeURIComponent(b.name)}`)}>
+            <button type="button" className="btn small primary" onClick={() => go(`/gods-eye?lat=${b.lat}&lon=${b.lon}&label=${encodeURIComponent(b.name)}`)}>
               Inspect in God's Eye 360
             </button>
           </section>

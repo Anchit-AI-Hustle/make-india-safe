@@ -124,19 +124,22 @@ export function GodsEyeConsole({
   onTargetChange,
   onOpenStreetView,
   externalStatus,
+  initialQuery,
 }: {
   cameras: Camera[];
   target: TargetLock;
   onTargetChange: (t: TargetLock) => void;
   onOpenStreetView?: (t: TargetLock) => void;
   externalStatus?: string;
+  initialQuery?: string;
 }) {
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(initialQuery ?? '');
   const [status, setStatus] = useState('LOCKED (INDIA PRIMARY GRID)');
   const [handoffIdx, setHandoffIdx] = useState(0);
   const [autoHandoff, setAutoHandoff] = useState(false);
   const [anchor, setAnchor] = useState<{ lat: number; lon: number }>({ lat: target.lat, lon: target.lon });
   const skipAnchorSync = useRef(false);
+  const initRan = useRef(false);
 
   useEffect(() => {
     if (skipAnchorSync.current) {
@@ -188,8 +191,8 @@ export function GodsEyeConsole({
     return () => clearInterval(id);
   }, [autoHandoff]);
 
-  const acquire = async () => {
-    const raw = query.trim();
+  const acquire = async (override?: string) => {
+    const raw = (override ?? query).trim();
     if (!raw) return;
     setAutoHandoff(false);
     const byId = allNodes.find((n) => n.id.toLowerCase() === raw.toLowerCase() || n.name.toLowerCase().includes(raw.toLowerCase()));
@@ -222,6 +225,13 @@ export function GodsEyeConsole({
     setStatus(`LOCKED (${hit.scope}): ${shortName}`);
     onTargetChange({ lat: hit.lat, lon: hit.lon, zoom: 19, label: shortName, heading: 0 });
   };
+
+  useEffect(() => {
+    if (initialQuery && !initRan.current) {
+      initRan.current = true;
+      void acquire(initialQuery);
+    }
+  }, [initialQuery]);
 
   const lockNode = (n: CorridorNode, idx: number, openSv = false) => {
     setAutoHandoff(false);
