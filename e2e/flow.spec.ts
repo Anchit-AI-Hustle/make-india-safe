@@ -25,6 +25,26 @@ test('nothing is public before an administrator chooses it', async ({ page }) =>
   await inspect(page, 'public-empty'); await page.goto('/report'); await expect(page.getByText('Reports are not being accepted here yet')).toBeVisible(); await page.goto('/guides'); await inspect(page, 'guides'); await page.goto('/privacy'); await inspect(page, 'privacy'); expect(bad).toEqual([]);
 });
 
+test('gods eye view triangulates corridors, hands off cameras, and loads street view 360 without CSP errors', async ({ page }) => {
+  const bad = watch(page);
+  await page.goto('/gods-eye');
+  await expect(page.getByRole('heading', { name: "God's Eye View" })).toBeVisible();
+  await expect(page.locator('.ge-cam')).toHaveCount(3);
+  await page.getByRole('button', { name: 'Mumbai BKC' }).click();
+  await expect(page.getByText('JUMPED -> MUMBAI BKC')).toBeVisible();
+  await page.getByRole('textbox', { name: /Acquire any street/ }).fill('DL-3C-AX-4821');
+  await page.getByRole('button', { name: 'Acquire & Triangulate' }).click();
+  await expect(page.getByText('CORRIDOR TRACE: DL-3C-AX-4821')).toBeVisible();
+  await page.getByRole('button', { name: 'Handoff Next Cam ->' }).click();
+  await expect(page.getByText(/HANDOFF \(2\/3\)/)).toBeVisible();
+  await page.getByRole('button', { name: 'Handoff Next Cam ->' }).click();
+  await expect(page.getByText(/HANDOFF \(3\/3\)/)).toBeVisible();
+  await page.getByRole('button', { name: 'East' }).click();
+  await expect(page.locator('iframe[title="Real Street View 360"]')).toHaveAttribute('src', /https:\/\/maps\.google\.com\/maps\?.*cbp=12,90,/);
+  await inspect(page, 'gods-eye');
+  expect(bad).toEqual([]);
+});
+
 test('the administrator sets up, invites a responder and adds a camera', async ({ page, browser }) => {
   const bad = watch(page); await page.goto('/setup'); await inspect(page, 'setup');
   await page.getByLabel('Setup code').fill('TEST-ONLY-SETUP-CODE'); await page.getByLabel('Your name').fill('Test Admin'); await page.getByLabel('Email').fill('admin@example.test'); await page.getByLabel('New password').fill(PASS); await page.getByLabel('Type it again').fill(PASS); await page.getByRole('button', { name: 'Create administrator' }).click();

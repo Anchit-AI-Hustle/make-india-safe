@@ -16,6 +16,7 @@ export function PinMap({
   focus,
   label,
   tall,
+  keepIndiaView,
 }: {
   pins: Pin[];
   onOpen?: (id: string) => void;
@@ -24,20 +25,23 @@ export function PinMap({
   focus?: MapFocus | null;
   label: string;
   tall?: boolean;
+  keepIndiaView?: boolean;
 }) {
   const box = useRef<HTMLDivElement>(null), map = useRef<L.Map | null>(null), layer = useRef<L.LayerGroup | null>(null), lockLayer = useRef<L.LayerGroup | null>(null), fitted = useRef(''), pick = useRef(onPick), open = useRef(onOpen);
   pick.current = onPick;
   open.current = onOpen;
   const [tilesDown, setTilesDown] = useState(false);
+  const [isDarkBase, setIsDarkBase] = useState(false);
 
   useEffect(() => {
     const m = L.map(box.current!, { minZoom: 2, maxZoom: 22, zoomSnap: 0.5, scrollWheelZoom: true, worldCopyJump: true }).fitBounds(INDIA);
     m.attributionControl.setPrefix(false);
     L.control.scale({ imperial: false }).addTo(m);
     const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxNativeZoom: 19, maxZoom: 22, crossOrigin: 'anonymous', attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' }).addTo(m);
-    const voyager = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', { maxNativeZoom: 20, maxZoom: 22, subdomains: 'abcd', attribution: '&copy; OpenStreetMap &copy; CARTO' });
-    const dark = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { maxNativeZoom: 20, maxZoom: 22, subdomains: 'abcd', attribution: '&copy; OpenStreetMap &copy; CARTO' });
+    const voyager = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', { maxNativeZoom: 20, maxZoom: 22, subdomains: 'abcd', crossOrigin: 'anonymous', attribution: '&copy; OpenStreetMap &copy; CARTO' });
+    const dark = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { maxNativeZoom: 20, maxZoom: 22, subdomains: 'abcd', crossOrigin: 'anonymous', attribution: '&copy; OpenStreetMap &copy; CARTO' });
     L.control.layers({ 'Streets, Houses & Shops (OSM 2-22)': osm, 'HD Landmarks (CARTO 2-22)': voyager, 'Tactical Dark (CARTO 2-22)': dark }, undefined, { position: 'topright' }).addTo(m);
+    m.on('baselayerchange', (e) => setIsDarkBase(e.name.includes('Dark')));
     osm.on('tileerror', () => setTilesDown(true));
     osm.on('tileload', () => setTilesDown(false));
     m.on('click', (e) => pick.current?.({ lat: +e.latlng.lat.toFixed(6), lon: +e.latlng.wrap().lng.toFixed(6) }));
@@ -64,26 +68,27 @@ export function PinMap({
     if (picked) L.circleMarker([picked.lat, picked.lon], { radius: 11, className: 'pin pin-picked', weight: 4 }).addTo(g);
     const key = pins.map((p) => p.id).join() + (picked ? 'p' : '');
     const all: L.LatLngTuple[] = [...pins.map((p) => [p.lat, p.lon] as L.LatLngTuple), ...(picked ? [[picked.lat, picked.lon] as L.LatLngTuple] : [])];
-    if (all.length && key !== fitted.current && !focus) {
+    if (all.length && key !== fitted.current && !focus && !keepIndiaView) {
       fitted.current = key;
       if (!(picked && onPick && m.getZoom() > 12)) m.fitBounds(L.latLngBounds(all).pad(0.3), { maxZoom: 15 });
     }
-  }, [pins, picked?.lat, picked?.lon]);
+  }, [pins, picked?.lat, picked?.lon, keepIndiaView]);
 
+  const peerKey = (focus?.peers ?? []).map((p) => `${p.lat.toFixed(4)},${p.lon.toFixed(4)}`).join('|');
   useEffect(() => {
     const m = map.current, lg = lockLayer.current;
     if (!m || !lg) return;
     lg.clearLayers();
     if (!focus) return;
-    m.flyTo([focus.lat, focus.lon], focus.zoom ?? 18, { duration: 1.0 });
+    m.flyTo([focus.lat, focus.lon], focus.zoom ?? 18, { duration: 0.9 });
     L.circle([focus.lat, focus.lon], { radius: 280, color: '#10b981', weight: 2, dashArray: '6 4', fillColor: '#10b981', fillOpacity: 0.08 }).addTo(lg);
     L.circle([focus.lat, focus.lon], { radius: 75, color: '#38bdf8', weight: 2, fillColor: '#38bdf8', fillOpacity: 0.16 }).addTo(lg);
-    for (const peer of focus.peers ?? []) {
-      L.polyline([[peer.lat, peer.lon], [focus.lat, focus.lon]], { color: '#38bdf8', weight: 2, dashArray: '5 5', opacity: 0.85 }).addTo(lg);
-    }
-  }, [focus?.lat, focus?.lon, focus?.zoom]);
+    (focus.peers ?? []).forEach((peer, idx) => {
+      L.polyline([[peer.lat, peer.lon], [focus.lat, focus.lon]], { color: idx === 0 ? '#10b981' : '#38bdf8', weight: idx === 0 ? 2.5 : 1.8, dashArray: '5 5', opacity: 0.9 }).addTo(lg);
+    });
+  }, [focus?.lat, focus?.lon, focus?.zoom, peerKey]);
 
-  return <div className="map-wrap"><div ref={box} className={`map ${tall ? 'tall' : ''}`} role="region" aria-label={label} />{tilesDown && <p className="note warn">The background map could not be loaded. Positions are still correct.</p>}</div>;
+  return <div className="map-wrap"><div ref={box} className={`map ${tall ? 'tall' : ''} ${isDarkBase ? 'no-invert' : ''}`} role="region" aria-label={label} />{tilesDown && <p className="note warn">The background map could not be loaded. Positions are still correct.</p>}</div>;
 }
 
 export function PlacePicker({ value, onChange }: { value: { lat: number; lon: number } | null; onChange: (p: { lat: number; lon: number } | null) => void }) {
