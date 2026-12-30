@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
-import { CORRIDOR_NODES, GodsEyeConsole, haversineKm, satelliteTileUrl, StreetView360Card, type TargetLock } from './godsEye.tsx';
+import { CORRIDOR_NODES, GodsEyeConsole, haversineKm, proxiedFrameUrl, satelliteTileUrl, StreetView360Card, useLiveCctvNetwork, type TargetLock } from './godsEye.tsx';
 import { PinMap, type Pin } from './map.tsx';
 import { Dialog, Mark, Page, Sev } from './ui.tsx';
 
@@ -395,65 +395,126 @@ export function CrimeOpsPage() {
 }
 
 export function CctvWallPage() {
-  const [region, setRegion] = useState<'all' | 'india' | 'global'>('all');
+  const [filter, setFilter] = useState<'all' | 'live' | 'india' | 'global' | 'tfl-london' | 'nyc-dot' | 'caltrans-la' | 'lta-singapore'>('all');
+  const [tick, setTick] = useState(0);
+  const [videoId, setVideoId] = useState<string | null>(null);
+  const liveNet = useLiveCctvNetwork();
   const go = useNavigate();
-  const list = CORRIDOR_NODES.filter((n) => region === 'all' || n.region === region);
+
+  const liveItems = useMemo(() => liveNet.feeds.map((f) => ({
+    id: f.id,
+    region: 'live' as const,
+    provider: f.provider,
+    city: f.city,
+    country: f.country,
+    name: f.name,
+    lat: f.lat,
+    lon: f.lon,
+    bearing: 0,
+    auth: f.provider.toUpperCase(),
+    liveImageUrl: f.imageUrl,
+    liveVideoUrl: f.videoUrl,
+  })), [liveNet.feeds]);
+
+  const corridorItems = useMemo(() => CORRIDOR_NODES.map((n) => ({
+    ...n,
+    provider: n.region,
+    liveImageUrl: undefined as string | undefined,
+    liveVideoUrl: null as string | null,
+  })), []);
+
+  const list = useMemo(() => {
+    if (filter === 'india') return corridorItems.filter((n) => n.region === 'india');
+    if (filter === 'global') return corridorItems.filter((n) => n.region === 'global');
+    if (filter === 'live') return liveItems;
+    if (['tfl-london', 'nyc-dot', 'caltrans-la', 'lta-singapore'].includes(filter)) {
+      return liveItems.filter((n) => n.provider === filter);
+    }
+    return [...liveItems.slice(0, 24), ...corridorItems];
+  }, [filter, liveItems, corridorItems]);
 
   return (
     <Page
-      title="19-Camera Live CCTV Wall"
-      lead="Real satellite aerials for 12 Indian ICCC corridors and 7 global partner hubs. Click any feed to lock it in God's Eye or open Real Street View 360."
+      title="Live CCTV Network & Corridor Wall"
+      lead={`${liveItems.length} real-time public government CCTV feeds (TfL London, NYC DOT, Caltrans LA, Singapore LTA) + 12 Indian ICCC corridors + 7 global hubs.`}
       actions={
-        <div className="seg" role="group" aria-label="Filter cameras by region">
-          <button aria-pressed={region === 'all'} onClick={() => setRegion('all')}>All (19)</button>
-          <button aria-pressed={region === 'india'} onClick={() => setRegion('india')}>India (12)</button>
-          <button aria-pressed={region === 'global'} onClick={() => setRegion('global')}>Global (7)</button>
+        <div className="row">
+          <button type="button" className="btn small" onClick={() => { setTick((t) => t + 1); void liveNet.refresh(); }}>Refresh Live Feeds</button>
+          <div className="seg" role="group" aria-label="Filter cameras by network">
+            <button aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>All</button>
+            <button aria-pressed={filter === 'live'} onClick={() => setFilter('live')}>Live CCTV ({liveItems.length})</button>
+            <button aria-pressed={filter === 'india'} onClick={() => setFilter('india')}>India (12)</button>
+            <button aria-pressed={filter === 'global'} onClick={() => setFilter('global')}>Global (7)</button>
+          </div>
         </div>
       }
     >
-      <div className="ge-grid">
-        {list.map((n) => (
-          <div key={n.id} className="ge-cam">
-            <div className="ge-hud">
-              <img
-                className="ge-sat-img"
-                src={satelliteTileUrl(n.lat, n.lon, 17)}
-                alt={`Satellite aerial of ${n.name}`}
-                loading="lazy"
-                crossOrigin="anonymous"
-              />
-              <div className="ge-reticle" aria-hidden="true" />
-              <div className="ge-hud-top">
-                <span className={`ge-pill${n.region === 'india' ? ' locked' : ''}`}>{n.region === 'india' ? 'INDIA ICCC' : 'GLOBAL HUB'}</span>
-                <span className="ge-pill">{n.id}</span>
-              </div>
-              <div className="ge-hud-bot">
-                <span className="ge-pill">SAT HD | BRG {n.bearing} DEG</span>
-              </div>
-            </div>
-            <div className="ge-cam-body">
-              <span className="ge-cam-title">{n.name}</span>
-              <p className="hint">{n.city}, {n.country} | {n.auth} | Bearing {n.bearing} deg</p>
-              <div className="row">
-                <button
-                  type="button"
-                  className="btn small primary"
-                  onClick={() => go(`/gods-eye?lat=${n.lat}&lon=${n.lon}&label=${encodeURIComponent(`${n.id} - ${n.name}`)}`)}
-                >
-                  Lock in God's Eye
-                </button>
-                <a
-                  className="btn small"
-                  href={`https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${n.lat},${n.lon}&heading=${n.bearing}`}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  360 Street View
-                </a>
-              </div>
-            </div>
-          </div>
+      <div className="row" style={{ marginBottom: '1rem' }}>
+        {(['tfl-london', 'nyc-dot', 'caltrans-la', 'lta-singapore'] as const).map((p) => (
+          <button key={p} type="button" className={`btn small ${filter === p ? 'primary' : ''}`} onClick={() => setFilter(p)}>
+            {p === 'tfl-london' ? `London TfL (${liveNet.counts['tfl-london'] ?? 0})` : p === 'nyc-dot' ? `NYC DOT (${liveNet.counts['nyc-dot'] ?? 0})` : p === 'caltrans-la' ? `Caltrans LA (${liveNet.counts['caltrans-la'] ?? 0})` : `Singapore LTA (${liveNet.counts['lta-singapore'] ?? 0})`}
+          </button>
         ))}
+      </div>
+
+      <div className="ge-grid">
+        {list.map((n) => {
+          const isLive = Boolean(n.liveImageUrl);
+          const isMp4 = Boolean(n.liveVideoUrl && n.liveVideoUrl.endsWith('.mp4'));
+          const showVid = isMp4 && videoId === n.id;
+          return (
+            <div key={n.id} className="ge-cam">
+              <div className="ge-hud">
+                {showVid ? (
+                  <video className="ge-sat-img" src={proxiedFrameUrl(n.liveVideoUrl!, tick)} autoPlay loop muted playsInline controls />
+                ) : (
+                  <img
+                    className="ge-sat-img"
+                    src={isLive ? proxiedFrameUrl(n.liveImageUrl!, tick) : satelliteTileUrl(n.lat, n.lon, 17)}
+                    alt={`${isLive ? 'Live CCTV feed' : 'Satellite aerial'} of ${n.name}`}
+                    loading="lazy"
+                    crossOrigin="anonymous"
+                  />
+                )}
+                <div className="ge-hud-top">
+                  <span className={`ge-pill${isLive || n.region === 'india' ? ' locked' : ''}`}>
+                    {isLive ? 'LIVE CCTV' : n.region === 'india' ? 'INDIA ICCC' : 'GLOBAL HUB'}
+                  </span>
+                  <span className="ge-pill">{n.id}</span>
+                </div>
+                <div className="ge-hud-bot">
+                  <span className="ge-pill">{isLive ? `${n.auth} | REAL-TIME` : `SAT HD | BRG ${n.bearing} DEG`}</span>
+                </div>
+              </div>
+              <div className="ge-cam-body">
+                <span className="ge-cam-title">{n.name}</span>
+                <p className="hint">{n.city}, {n.country} | {n.auth}</p>
+                <div className="row">
+                  <button
+                    type="button"
+                    className="btn small primary"
+                    onClick={() => go(`/gods-eye?lat=${n.lat}&lon=${n.lon}&label=${encodeURIComponent(`${n.id} - ${n.name}`)}`)}
+                  >
+                    Lock in God's Eye
+                  </button>
+                  {isMp4 && (
+                    <button type="button" className="btn small" onClick={() => setVideoId(showVid ? null : n.id)}>
+                      {showVid ? 'Photo' : 'Live Video'}
+                    </button>
+                  )}
+                  <a
+                    className="btn small"
+                    href={`https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${n.lat},${n.lon}&heading=${n.bearing}`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    360 View
+                  </a>
+                </div>
+              </div>
+            </div>
+          );
+        })}
       </div>
     </Page>
   );

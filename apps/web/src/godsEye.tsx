@@ -1,9 +1,26 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { analyse } from '@mis/engine';
+import { loadModels, openFile } from '@mis/engine/browser';
+import { EVENT_TYPES, type EngineEvent } from '@mis/engine/contract';
 import type { Camera } from './api.ts';
+import { Sev } from './ui.tsx';
+
+export interface LiveCctvFeed {
+  id: string;
+  provider: 'tfl-london' | 'nyc-dot' | 'caltrans-la' | 'lta-singapore' | 'custom';
+  city: string;
+  country: string;
+  name: string;
+  lat: number;
+  lon: number;
+  imageUrl: string;
+  videoUrl: string | null;
+  updatedAt: string;
+}
 
 export interface CorridorNode {
   id: string;
-  region: 'india' | 'global' | 'live';
+  region: 'india' | 'global' | 'live' | 'cctv-live';
   city: string;
   country: string;
   name: string;
@@ -11,6 +28,9 @@ export interface CorridorNode {
   lon: number;
   bearing: number;
   auth: string;
+  liveImageUrl?: string;
+  liveVideoUrl?: string | null;
+  provider?: string;
 }
 
 export const CORRIDOR_NODES: CorridorNode[] = [
@@ -26,13 +46,13 @@ export const CORRIDOR_NODES: CorridorNode[] = [
   { id: 'IND-HYD-01', region: 'india', city: 'Hyderabad', country: 'India', name: 'HITEC City Cyber Towers Arterial', lat: 17.4504, lon: 78.3810, bearing: 140, auth: 'HYD-TGCCC-2026-088' },
   { id: 'IND-KOL-01', region: 'india', city: 'Kolkata', country: 'India', name: 'Howrah Bridge East Approach', lat: 22.5851, lon: 88.3468, bearing: 270, auth: 'KOL-KP-2026-054' },
   { id: 'IND-ATT-01', region: 'india', city: 'Attari', country: 'India', name: 'Attari ICP Border Freight Gate North', lat: 31.6048, lon: 74.5732, bearing: 300, auth: 'LPAI-PB-2026-008' },
-  { id: 'GLB-LON-01', region: 'global', city: 'London', country: 'UK', name: 'Westminster / Parliament Sq Corridor', lat: 51.5007, lon: -0.1246, bearing: 90, auth: 'TFL-DEMO-CORRIDOR' },
-  { id: 'GLB-NYC-01', region: 'global', city: 'New York', country: 'USA', name: 'Midtown Broadway / Times Sq Arterial', lat: 40.7580, lon: -73.9855, bearing: 200, auth: 'NYCDOT-DEMO-CORRIDOR' },
-  { id: 'GLB-TYO-01', region: 'global', city: 'Tokyo', country: 'Japan', name: 'Shibuya Scramble Crossing Hub', lat: 35.6595, lon: 139.7004, bearing: 40, auth: 'TMPD-DEMO-CORRIDOR' },
-  { id: 'GLB-SIN-01', region: 'global', city: 'Singapore', country: 'Singapore', name: 'Marina Bay / Esplanade Expressway', lat: 1.2834, lon: 103.8607, bearing: 120, auth: 'LTA-DEMO-CORRIDOR' },
-  { id: 'GLB-DXB-01', region: 'global', city: 'Dubai', country: 'UAE', name: 'Sheikh Zayed Rd / Downtown Interchange', lat: 25.1972, lon: 55.2744, bearing: 230, auth: 'RTA-DEMO-CORRIDOR' },
-  { id: 'GLB-SYD-01', region: 'global', city: 'Sydney', country: 'Australia', name: 'Sydney Harbour Bridge South Pylon', lat: -33.8523, lon: 151.2108, bearing: 15, auth: 'TFNSW-DEMO-CORRIDOR' },
-  { id: 'GLB-FRA-01', region: 'global', city: 'Frankfurt', country: 'Germany', name: 'Mainhattan / A5 Autobahn Corridor', lat: 50.1109, lon: 8.6821, bearing: 350, auth: 'HES-DEMO-CORRIDOR' },
+  { id: 'GLB-LON-01', region: 'global', city: 'London', country: 'UK', name: 'Westminster / Parliament Sq Corridor', lat: 51.5007, lon: -0.1246, bearing: 90, auth: 'TFL-LIVE-NETWORK' },
+  { id: 'GLB-NYC-01', region: 'global', city: 'New York', country: 'USA', name: 'Midtown Broadway / Times Sq Arterial', lat: 40.7580, lon: -73.9855, bearing: 200, auth: 'NYCDOT-LIVE-NETWORK' },
+  { id: 'GLB-LA-01', region: 'global', city: 'Los Angeles', country: 'USA', name: 'I-110 Downtown LA Corridor', lat: 34.0522, lon: -118.2437, bearing: 135, auth: 'CALTRANS-LIVE-NETWORK' },
+  { id: 'GLB-SIN-01', region: 'global', city: 'Singapore', country: 'Singapore', name: 'Marina Bay / Esplanade Expressway', lat: 1.2834, lon: 103.8607, bearing: 120, auth: 'LTA-LIVE-NETWORK' },
+  { id: 'GLB-TYO-01', region: 'global', city: 'Tokyo', country: 'Japan', name: 'Shibuya Scramble Crossing Hub', lat: 35.6595, lon: 139.7004, bearing: 40, auth: 'TMPD-CORRIDOR' },
+  { id: 'GLB-DXB-01', region: 'global', city: 'Dubai', country: 'UAE', name: 'Sheikh Zayed Rd / Downtown Interchange', lat: 25.1972, lon: 55.2744, bearing: 230, auth: 'RTA-CORRIDOR' },
+  { id: 'GLB-SYD-01', region: 'global', city: 'Sydney', country: 'Australia', name: 'Sydney Harbour Bridge South Pylon', lat: -33.8523, lon: 151.2108, bearing: 15, auth: 'TFNSW-CORRIDOR' },
 ];
 
 const QUICK_HUBS = [
@@ -41,11 +61,11 @@ const QUICK_HUBS = [
   { key: 'delhi', label: 'Delhi-NCR (GK2)', lat: 28.5417, lon: 77.2387, zoom: 18, bearing: 95 },
   { key: 'mumbai', label: 'Mumbai BKC', lat: 19.0653, lon: 72.8687, zoom: 18, bearing: 165 },
   { key: 'bengaluru', label: 'Bengaluru ORR', lat: 12.9177, lon: 77.6238, zoom: 18, bearing: 85 },
-  { key: 'london', label: 'London', lat: 51.5007, lon: -0.1246, zoom: 18, bearing: 90 },
-  { key: 'nyc', label: 'New York', lat: 40.7580, lon: -73.9855, zoom: 18, bearing: 200 },
-  { key: 'tokyo', label: 'Tokyo', lat: 35.6595, lon: 139.7004, zoom: 18, bearing: 40 },
+  { key: 'london', label: 'London (Live TfL)', lat: 51.5074, lon: -0.1278, zoom: 14, bearing: 90 },
+  { key: 'nyc', label: 'New York (Live DOT)', lat: 40.7580, lon: -73.9855, zoom: 14, bearing: 200 },
+  { key: 'la', label: 'Los Angeles (Live Caltrans)', lat: 34.0522, lon: -118.2437, zoom: 13, bearing: 135 },
+  { key: 'singapore', label: 'Singapore (Live LTA)', lat: 1.3521, lon: 103.8198, zoom: 12, bearing: 120 },
   { key: 'dubai', label: 'Dubai', lat: 25.1972, lon: 55.2744, zoom: 18, bearing: 230 },
-  { key: 'singapore', label: 'Singapore', lat: 1.2834, lon: 103.8607, zoom: 18, bearing: 120 },
 ];
 
 const SHORTHAND: [RegExp, string][] = [
@@ -65,12 +85,57 @@ const DEMO_PLATES: Record<string, { plate: string; desc: string; nodeId: string 
   MH02DN7711: { plate: 'MH-02-DN-7711', desc: 'Authorized Corridor ANPR Trace (Bandra-Worli / BKC)', nodeId: 'IND-MUM-01' },
 };
 
+const CUSTOM_CAMS_KEY = 'mis_custom_live_cams_v1';
+
+export function proxiedFrameUrl(rawUrl: string, tick = 0): string {
+  if (rawUrl.startsWith('data:') || rawUrl.startsWith('blob:') || rawUrl.startsWith('/')) return rawUrl;
+  return `/api/v1/cctv/frame?url=${encodeURIComponent(rawUrl)}&t=${tick}`;
+}
+
 export function satelliteTileUrl(lat: number, lon: number, z = 17): string {
   const n = 2 ** z;
   const x = Math.floor(((lon + 180) / 360) * n);
   const latRad = (lat * Math.PI) / 180;
   const y = Math.floor(((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * n);
   return `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`;
+}
+
+let cachedLive: { feeds: LiveCctvFeed[]; counts: Record<string, number>; fetchedAt: string } | null = null;
+
+export function useLiveCctvNetwork() {
+  const [data, setData] = useState(cachedLive ?? { feeds: [] as LiveCctvFeed[], counts: {} as Record<string, number>, fetchedAt: '' });
+  const [loading, setLoading] = useState(!cachedLive);
+
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    try {
+      const r = await fetch('/api/v1/cctv/live', { cache: 'no-store' });
+      if (r.ok) {
+        const json = (await r.json()) as { feeds: LiveCctvFeed[]; counts: Record<string, number>; fetchedAt: string };
+        cachedLive = json;
+        setData(json);
+      }
+    } catch { /* offline fallback */ }
+    finally { setLoading(false); }
+  }, []);
+
+  useEffect(() => {
+    if (!cachedLive) void refresh();
+  }, [refresh]);
+
+  return { ...data, loading, refresh };
+}
+
+function loadCustomFeeds(): LiveCctvFeed[] {
+  try {
+    const raw = localStorage.getItem(CUSTOM_CAMS_KEY);
+    if (raw) return JSON.parse(raw) as LiveCctvFeed[];
+  } catch { /* ignore */ }
+  return [];
+}
+
+function saveCustomFeeds(list: LiveCctvFeed[]) {
+  try { localStorage.setItem(CUSTOM_CAMS_KEY, JSON.stringify(list)); } catch { /* ignore */ }
 }
 
 export function expandIndiaQuery(raw: string): string {
@@ -110,6 +175,26 @@ export function haversineKm(lat1: number, lon1: number, lat2: number, lon2: numb
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+async function sha256Blob(blob: Blob): Promise<string> {
+  const buf = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+export interface CapturedFrame {
+  id: string;
+  camId: string;
+  camName: string;
+  lat: number;
+  lon: number;
+  capturedAt: string;
+  sha256: string;
+  dataUrl: string;
+  blob: Blob;
+  aiEvents?: EngineEvent[];
+  aiScanning?: boolean;
+  aiError?: string;
+}
+
 export interface TargetLock {
   lat: number;
   lon: number;
@@ -125,6 +210,7 @@ export function GodsEyeConsole({
   onOpenStreetView,
   externalStatus,
   initialQuery,
+  onLiveFeedsLoaded,
 }: {
   cameras: Camera[];
   target: TargetLock;
@@ -132,14 +218,45 @@ export function GodsEyeConsole({
   onOpenStreetView?: (t: TargetLock) => void;
   externalStatus?: string;
   initialQuery?: string;
+  onLiveFeedsLoaded?: (nodes: CorridorNode[]) => void;
 }) {
+  const liveNet = useLiveCctvNetwork();
+  const [customFeeds, setCustomFeeds] = useState<LiveCctvFeed[]>(() => loadCustomFeeds());
   const [query, setQuery] = useState(initialQuery ?? '');
-  const [status, setStatus] = useState('LOCKED (INDIA PRIMARY GRID)');
+  const [status, setStatus] = useState('LOCKED (LIVE CCTV + INDIA GRID)');
   const [handoffIdx, setHandoffIdx] = useState(0);
   const [autoHandoff, setAutoHandoff] = useState(false);
+  const [autoRefresh, setAutoRefresh] = useState(true);
+  const [tick, setTick] = useState(0);
+  const [videoModeId, setVideoModeId] = useState<string | null>(null);
+  const [captures, setCaptures] = useState<CapturedFrame[]>([]);
+  const [captureMsg, setCaptureMsg] = useState('');
+  const [showAddCam, setShowAddCam] = useState(false);
+  const [newCamName, setNewCamName] = useState('');
+  const [newCamUrl, setNewCamUrl] = useState('');
+  const [newCamLat, setNewCamLat] = useState(String(target.lat));
+  const [newCamLon, setNewCamLon] = useState(String(target.lon));
+  const [localStream, setLocalStream] = useState<MediaStream | null>(null);
+  const localVideoRef = useRef<HTMLVideoElement>(null);
+
   const [anchor, setAnchor] = useState<{ lat: number; lon: number }>({ lat: target.lat, lon: target.lon });
   const skipAnchorSync = useRef(false);
   const initRan = useRef(false);
+
+  useEffect(() => {
+    if (!autoRefresh) return;
+    const id = setInterval(() => setTick((x) => x + 1), 10_000);
+    return () => clearInterval(id);
+  }, [autoRefresh]);
+
+  useEffect(() => {
+    if (localVideoRef.current && localStream) {
+      localVideoRef.current.srcObject = localStream;
+    }
+    return () => {
+      localStream?.getTracks().forEach((t) => t.stop());
+    };
+  }, [localStream]);
 
   useEffect(() => {
     if (skipAnchorSync.current) {
@@ -154,7 +271,43 @@ export function GodsEyeConsole({
     if (externalStatus) setStatus(externalStatus);
   }, [externalStatus]);
 
+  const liveNodes = useMemo<CorridorNode[]>(() => [
+    ...customFeeds.map((f): CorridorNode => ({
+      id: f.id,
+      region: 'cctv-live',
+      city: f.city,
+      country: f.country,
+      name: f.name,
+      lat: f.lat,
+      lon: f.lon,
+      bearing: 0,
+      auth: 'AUTHORIZED CUSTOM FEED',
+      liveImageUrl: f.imageUrl,
+      liveVideoUrl: f.videoUrl,
+      provider: 'custom',
+    })),
+    ...liveNet.feeds.map((f): CorridorNode => ({
+      id: f.id,
+      region: 'cctv-live',
+      city: f.city,
+      country: f.country,
+      name: f.name,
+      lat: f.lat,
+      lon: f.lon,
+      bearing: 0,
+      auth: f.provider.toUpperCase(),
+      liveImageUrl: f.imageUrl,
+      liveVideoUrl: f.videoUrl,
+      provider: f.provider,
+    })),
+  ], [customFeeds, liveNet.feeds]);
+
+  useEffect(() => {
+    onLiveFeedsLoaded?.(liveNodes);
+  }, [liveNodes, onLiveFeedsLoaded]);
+
   const allNodes = useMemo<CorridorNode[]>(() => [
+    ...liveNodes,
     ...cameras.filter((c) => c.active).map((c): CorridorNode => ({
       id: `LIVE-${c.id.slice(0, 6).toUpperCase()}`,
       region: 'live',
@@ -167,7 +320,7 @@ export function GodsEyeConsole({
       auth: c.online ? 'LIVE CONNECTED' : 'REGISTERED',
     })),
     ...CORRIDOR_NODES,
-  ], [cameras]);
+  ], [liveNodes, cameras]);
 
   const nearest = useMemo(() => allNodes
     .map((n) => ({ ...n, distKm: haversineKm(anchor.lat, anchor.lon, n.lat, n.lon) }))
@@ -182,12 +335,12 @@ export function GodsEyeConsole({
     skipAnchorSync.current = true;
     setHandoffIdx(nextIdx);
     setStatus(`HANDOFF (${nextIdx + 1}/${nearest.length}) -> ${n.id} (${n.city}, ${n.country})`);
-    onTargetChange({ lat: n.lat, lon: n.lon, zoom: 19, label: `${n.id} - ${n.name}`, heading: n.bearing });
+    onTargetChange({ lat: n.lat, lon: n.lon, zoom: 17, label: `${n.id} - ${n.name}`, heading: n.bearing });
   };
 
   useEffect(() => {
     if (!autoHandoff) return;
-    const id = setInterval(() => handoffRef.current(), 4000);
+    const id = setInterval(() => handoffRef.current(), 4500);
     return () => clearInterval(id);
   }, [autoHandoff]);
 
@@ -200,7 +353,7 @@ export function GodsEyeConsole({
       setHandoffIdx(0);
       setAnchor({ lat: byId.lat, lon: byId.lon });
       setStatus(`LOCKED: ${byId.id} (${byId.city}, ${byId.country})`);
-      onTargetChange({ lat: byId.lat, lon: byId.lon, zoom: 19, label: `${byId.id} - ${byId.name}`, heading: byId.bearing });
+      onTargetChange({ lat: byId.lat, lon: byId.lon, zoom: 18, label: `${byId.id} - ${byId.name}`, heading: byId.bearing });
       return;
     }
     const plateKey = raw.toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -210,7 +363,7 @@ export function GodsEyeConsole({
       setHandoffIdx(0);
       setAnchor({ lat: n.lat, lon: n.lon });
       setStatus(`CORRIDOR TRACE: ${demoPlate.plate}`);
-      onTargetChange({ lat: n.lat, lon: n.lon, zoom: 19, label: `${demoPlate.plate} (${demoPlate.desc})`, heading: n.bearing });
+      onTargetChange({ lat: n.lat, lon: n.lon, zoom: 18, label: `${demoPlate.plate} (${demoPlate.desc})`, heading: n.bearing });
       return;
     }
     setStatus('TRIANGULATING COORDINATES...');
@@ -223,7 +376,7 @@ export function GodsEyeConsole({
     setAnchor({ lat: hit.lat, lon: hit.lon });
     const shortName = hit.name.split(',').slice(0, 2).join(', ');
     setStatus(`LOCKED (${hit.scope}): ${shortName}`);
-    onTargetChange({ lat: hit.lat, lon: hit.lon, zoom: 19, label: shortName, heading: 0 });
+    onTargetChange({ lat: hit.lat, lon: hit.lon, zoom: 18, label: shortName, heading: 0 });
   };
 
   useEffect(() => {
@@ -237,25 +390,191 @@ export function GodsEyeConsole({
     setAutoHandoff(false);
     skipAnchorSync.current = true;
     setHandoffIdx(idx);
-    const next: TargetLock = { lat: n.lat, lon: n.lon, zoom: 19, label: `${n.id} - ${n.name}`, heading: n.bearing };
+    const next: TargetLock = { lat: n.lat, lon: n.lon, zoom: 18, label: `${n.id} - ${n.name}`, heading: n.bearing };
     setStatus(openSv ? `360 LOCK -> ${n.id}` : `LOCKED: ${n.id} (${n.city}, ${n.country})`);
     onTargetChange(next);
     if (openSv) onOpenStreetView?.(next);
   };
 
-  const liveCount = cameras.filter((c) => c.active).length;
+  const captureFromImage = async (n: CorridorNode) => {
+    setCaptureMsg(`Capturing real-time frame from ${n.id}...`);
+    try {
+      const srcUrl = n.liveImageUrl
+        ? (n.provider === 'custom' ? n.liveImageUrl : proxiedFrameUrl(n.liveImageUrl, Date.now()))
+        : satelliteTileUrl(n.lat, n.lon, 17);
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      await new Promise<void>((ok, no) => {
+        img.onload = () => ok();
+        img.onerror = () => no(new Error('Could not load live frame for capture.'));
+        img.src = srcUrl;
+      });
+      const w = Math.max(480, img.naturalWidth || 640);
+      const h = Math.max(300, img.naturalHeight || 360);
+      const cv = document.createElement('canvas');
+      cv.width = w; cv.height = h + 32;
+      const ctx = cv.getContext('2d')!;
+      ctx.drawImage(img, 0, 0, w, h);
+      const stamp = `${new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', hour12: false })} IST`;
+      ctx.fillStyle = '#030712';
+      ctx.fillRect(0, h, w, 32);
+      ctx.fillStyle = '#38bdf8';
+      ctx.font = 'bold 12px monospace';
+      ctx.fillText(`MAKE INDIA SAFE | ${n.id} | ${n.lat.toFixed(5)}, ${n.lon.toFixed(5)} | ${stamp}`, 10, h + 20);
+      const blob = await new Promise<Blob>((ok, no) => cv.toBlob((b) => (b ? ok(b) : no(new Error('Blob failed'))), 'image/png'));
+      const sha256 = await sha256Blob(blob);
+      const dataUrl = cv.toDataURL('image/png');
+      setCaptures((prev) => [{
+        id: `${n.id}-${Date.now()}`,
+        camId: n.id,
+        camName: n.name,
+        lat: n.lat,
+        lon: n.lon,
+        capturedAt: stamp,
+        sha256,
+        dataUrl,
+        blob,
+      }, ...prev.slice(0, 5)]);
+      setCaptureMsg(`Captured real-time frame from ${n.id} (SHA-256: ${sha256.slice(0, 16)}...)`);
+    } catch (e) {
+      setCaptureMsg(e instanceof Error ? e.message : 'Frame capture failed.');
+    }
+  };
+
+  const captureLocalWebcam = async () => {
+    const v = localVideoRef.current;
+    if (!v || !v.videoWidth) return;
+    const cv = document.createElement('canvas');
+    cv.width = v.videoWidth; cv.height = v.videoHeight + 32;
+    const ctx = cv.getContext('2d')!;
+    ctx.drawImage(v, 0, 0, v.videoWidth, v.videoHeight);
+    const stamp = `${new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', hour12: false })} IST`;
+    ctx.fillStyle = '#030712';
+    ctx.fillRect(0, v.videoHeight, cv.width, 32);
+    ctx.fillStyle = '#34d399';
+    ctx.font = 'bold 12px monospace';
+    ctx.fillText(`MAKE INDIA SAFE | LOCAL-CAM | ${target.lat.toFixed(5)}, ${target.lon.toFixed(5)} | ${stamp}`, 10, v.videoHeight + 20);
+    const blob = await new Promise<Blob>((ok, no) => cv.toBlob((b) => (b ? ok(b) : no(new Error('Capture failed'))), 'image/png'));
+    const sha256 = await sha256Blob(blob);
+    setCaptures((prev) => [{
+      id: `LOCAL-${Date.now()}`,
+      camId: 'LOCAL-WEBCAM',
+      camName: `Local Operator Camera (${target.label})`,
+      lat: target.lat,
+      lon: target.lon,
+      capturedAt: stamp,
+      sha256,
+      dataUrl: cv.toDataURL('image/png'),
+      blob,
+    }, ...prev.slice(0, 5)]);
+    setCaptureMsg(`Captured real-time local camera frame (SHA-256: ${sha256.slice(0, 16)}...)`);
+  };
+
+  const runAiOnCapture = async (cap: CapturedFrame) => {
+    setCaptures((prev) => prev.map((c) => (c.id === cap.id ? { ...c, aiScanning: true, aiError: undefined } : c)));
+    try {
+      const models = await loadModels(`${location.origin}/engine/v1/`, { audio: false });
+      const file = new File([cap.blob], `${cap.camId}.png`, { type: 'image/png' });
+      const src = await openFile(file);
+      try {
+        const res = await analyse(src, models, { scene: { zones: [] }, audio: false, sampleFps: 2 });
+        setCaptures((prev) => prev.map((c) => (c.id === cap.id ? { ...c, aiScanning: false, aiEvents: res.events } : c)));
+      } finally {
+        src.close();
+      }
+    } catch (e) {
+      setCaptures((prev) => prev.map((c) => (c.id === cap.id ? { ...c, aiScanning: false, aiError: e instanceof Error ? e.message : 'AI scan failed.' } : c)));
+    }
+  };
+
+  const addCustomCam = (e: React.FormEvent) => {
+    e.preventDefault();
+    const lat = Number(newCamLat), lon = Number(newCamLon);
+    if (!newCamName.trim() || !newCamUrl.trim() || !Number.isFinite(lat) || !Number.isFinite(lon)) return;
+    const item: LiveCctvFeed = {
+      id: `IND-CUSTOM-${Math.floor(100 + Math.random() * 899)}`,
+      provider: 'custom',
+      city: 'Authorized Feed',
+      country: 'India',
+      name: newCamName.trim(),
+      lat,
+      lon,
+      imageUrl: newCamUrl.trim(),
+      videoUrl: null,
+      updatedAt: new Date().toISOString(),
+    };
+    const next = [item, ...customFeeds];
+    saveCustomFeeds(next);
+    setCustomFeeds(next);
+    setNewCamName(''); setNewCamUrl(''); setShowAddCam(false);
+    setAnchor({ lat, lon });
+    setStatus(`CONNECTED LIVE FEED: ${item.id}`);
+    onTargetChange({ lat, lon, zoom: 18, label: `${item.id} - ${item.name}`, heading: 0 });
+  };
+
+  const startLocalWebcam = async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+      setLocalStream(stream);
+      setCaptureMsg('Local operator camera is live. Click "Capture Local Frame" to snapshot & run AI scan.');
+    } catch {
+      setCaptureMsg('Could not access local camera. Check browser camera permission.');
+    }
+  };
 
   return (
     <section className="card">
       <div className="row between">
         <div>
-          <h2>God's Eye India-First &amp; Global Triangulation Console</h2>
+          <h2>God's Eye Real-Time CCTV Network &amp; Global Triangulation</h2>
           <p className="hint">
-            Real satellite aerials, FoV cones, 12 India corridors + 7 world hubs{liveCount > 0 ? ` + ${liveCount} registered cameras` : ''}, and embedded Real Street View 360.
+            {liveNet.feeds.length} live public CCTV feeds (TfL London, NYC DOT, Caltrans LA, Singapore LTA) + 12 India ICCC corridors{customFeeds.length ? ` + ${customFeeds.length} custom feeds` : ''}.
           </p>
         </div>
         <span className="tag st-resolved" role="status">{status}</span>
       </div>
+
+      <div className="row between">
+        <div className="row">
+          <span className="tag st-resolved">{liveNet.loading ? 'Syncing live CCTV...' : `${liveNet.feeds.length} Live CCTV Feeds Online`}</span>
+          <label className="check" style={{ fontSize: '.85rem' }}>
+            <input type="checkbox" checked={autoRefresh} onChange={(e) => setAutoRefresh(e.target.checked)} />
+            <span>Auto-refresh (10s)</span>
+          </label>
+        </div>
+        <div className="row">
+          <button type="button" className="btn small" onClick={() => { setTick((x) => x + 1); void liveNet.refresh(); }}>Refresh Live Feeds</button>
+          <button type="button" className="btn small" onClick={() => setShowAddCam((v) => !v)}>
+            {showAddCam ? 'Close Camera Connect' : '+ Connect Live Camera'}
+          </button>
+          {localStream
+            ? <button type="button" className="btn small danger" onClick={() => { localStream.getTracks().forEach((t) => t.stop()); setLocalStream(null); }}>Stop Local Cam</button>
+            : <button type="button" className="btn small" onClick={() => void startLocalWebcam()}>Use Device Camera</button>}
+        </div>
+      </div>
+
+      {showAddCam && (
+        <form className="card" onSubmit={addCustomCam}>
+          <h3>Connect Authorized Indian ICCC / IP Camera Snapshot URL</h3>
+          <div className="row">
+            <input style={{ flex: '1 1 12rem', width: 'auto' }} placeholder="Camera Name (e.g. Delhi Ring Rd Cam 04)" value={newCamName} onChange={(e) => setNewCamName(e.target.value)} required />
+            <input style={{ flex: '2 1 16rem', width: 'auto' }} placeholder="HTTPS Live Snapshot JPEG / Image URL" value={newCamUrl} onChange={(e) => setNewCamUrl(e.target.value)} required />
+            <input style={{ flex: '0 1 7rem', width: 'auto' }} placeholder="Lat" value={newCamLat} onChange={(e) => setNewCamLat(e.target.value)} required />
+            <input style={{ flex: '0 1 7rem', width: 'auto' }} placeholder="Lon" value={newCamLon} onChange={(e) => setNewCamLon(e.target.value)} required />
+            <button type="submit" className="btn primary">Add to God's Eye</button>
+          </div>
+        </form>
+      )}
+
+      {localStream && (
+        <div className="card">
+          <div className="row between">
+            <strong>Local Operator Live Camera Feed (Real-Time)</strong>
+            <button type="button" className="btn small primary" onClick={() => void captureLocalWebcam()}>Capture Local Frame</button>
+          </div>
+          <video ref={localVideoRef} autoPlay playsInline muted className="live" />
+        </div>
+      )}
 
       <form
         className="row"
@@ -264,7 +583,7 @@ export function GodsEyeConsole({
         <input
           style={{ flex: '1 1 15rem', width: 'auto' }}
           aria-label="Acquire any street, landmark, city worldwide, camera ID, coordinates, or demo plate"
-          placeholder="Search any street, city, lat,lon, Camera ID (IND-DEL-01), or Demo Plate (DL-3C-AX-4821)"
+          placeholder="Search any street, city (London, NYC, LA, Singapore, GK-2), Camera ID, or Demo Plate (DL-3C-AX-4821)"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
@@ -301,23 +620,42 @@ export function GodsEyeConsole({
       <div className="ge-grid">
         {nearest.map((n, idx) => {
           const active = idx === handoffIdx % Math.max(1, nearest.length);
+          const isRealCctv = Boolean(n.liveImageUrl);
+          const isMp4 = Boolean(n.liveVideoUrl && n.liveVideoUrl.endsWith('.mp4'));
+          const showVideo = isMp4 && videoModeId === n.id;
+          const imgSrc = n.liveImageUrl
+            ? (n.provider === 'custom' ? n.liveImageUrl : proxiedFrameUrl(n.liveImageUrl, tick))
+            : satelliteTileUrl(n.lat, n.lon, 17);
           return (
             <div key={n.id} className={`ge-cam${active ? ' active' : ''}`}>
               <div className="ge-hud">
-                <img
-                  className="ge-sat-img"
-                  src={satelliteTileUrl(n.lat, n.lon, 17)}
-                  alt={`Satellite aerial of ${n.name}`}
-                  loading="lazy"
-                  crossOrigin="anonymous"
-                />
-                <div className="ge-reticle" aria-hidden="true" />
+                {showVideo ? (
+                  <video
+                    className="ge-sat-img"
+                    src={proxiedFrameUrl(n.liveVideoUrl!, tick)}
+                    autoPlay
+                    loop
+                    muted
+                    playsInline
+                    controls
+                  />
+                ) : (
+                  <img
+                    className="ge-sat-img"
+                    src={imgSrc}
+                    alt={`${isRealCctv ? 'Live CCTV feed' : 'Satellite aerial'} of ${n.name}`}
+                    loading="lazy"
+                    crossOrigin="anonymous"
+                  />
+                )}
                 <div className="ge-hud-top">
-                  <span className={`ge-pill${active ? ' locked' : ''}`}>{active ? 'ACTIVE LOCK' : `CORRIDOR CAM ${idx + 1}`}</span>
+                  <span className={`ge-pill${isRealCctv ? ' locked' : ''}`}>
+                    {isRealCctv ? 'LIVE CCTV' : active ? 'ACTIVE LOCK' : `CORRIDOR ${idx + 1}`}
+                  </span>
                   <span className="ge-pill">{n.id}</span>
                 </div>
                 <div className="ge-hud-bot">
-                  <span className="ge-pill">SAT HD | {n.lat.toFixed(4)}, {n.lon.toFixed(4)} | BRG {n.bearing}</span>
+                  <span className="ge-pill">{isRealCctv ? `${n.auth} | REAL-TIME` : `SAT HD | BRG ${n.bearing}`}</span>
                 </div>
               </div>
               <div className="ge-cam-body">
@@ -328,15 +666,13 @@ export function GodsEyeConsole({
                 <p className="hint">{n.city}, {n.country} | {n.auth}</p>
                 <div className="row">
                   <button type="button" className="btn small primary" onClick={() => lockNode(n, idx, false)}>Lock &amp; Zoom</button>
+                  <button type="button" className="btn small" onClick={() => void captureFromImage(n)}>Capture Frame</button>
+                  {isMp4 && (
+                    <button type="button" className="btn small" onClick={() => setVideoModeId(showVideo ? null : n.id)}>
+                      {showVideo ? 'Live Photo' : 'Live Video'}
+                    </button>
+                  )}
                   <button type="button" className="btn small" onClick={() => lockNode(n, idx, true)}>360 View</button>
-                  <a
-                    className="btn small"
-                    href={`https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${n.lat},${n.lon}&heading=${n.bearing}`}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    Full 360
-                  </a>
                 </div>
               </div>
             </div>
@@ -344,9 +680,51 @@ export function GodsEyeConsole({
         })}
       </div>
 
+      {captureMsg && <p className="note good" role="status">{captureMsg}</p>}
+
+      {captures.length > 0 && (
+        <section className="card">
+          <div className="row between">
+            <h3>Captured Real-Time Imaging ({captures.length})</h3>
+            <button type="button" className="btn small" onClick={() => setCaptures([])}>Clear Captures</button>
+          </div>
+          <div className="ge-grid">
+            {captures.map((cap) => (
+              <div key={cap.id} className="ge-cam">
+                <img src={cap.dataUrl} alt={`Captured frame from ${cap.camName}`} style={{ width: '100%', display: 'block' }} />
+                <div className="ge-cam-body">
+                  <strong>{cap.camId}: {cap.camName}</strong>
+                  <small>{cap.capturedAt}</small>
+                  <small>SHA-256: <code>{cap.sha256.slice(0, 18)}...</code></small>
+                  <div className="row">
+                    <a className="btn small primary" href={cap.dataUrl} download={`${cap.camId}-${Date.now()}.png`}>Download PNG</a>
+                    <button type="button" className="btn small" disabled={cap.aiScanning} onClick={() => void runAiOnCapture(cap)}>
+                      {cap.aiScanning ? 'Scanning...' : 'Run AI Detection'}
+                    </button>
+                  </div>
+                  {cap.aiError && <p className="note bad">{cap.aiError}</p>}
+                  {cap.aiEvents && (
+                    cap.aiEvents.length === 0
+                      ? <small>AI scan: no hazards above threshold in this frame.</small>
+                      : <ul className="lines">
+                          {cap.aiEvents.map((ev, i) => (
+                            <li key={`${ev.type}-${i}`}>
+                              <span className="row"><Sev of={EVENT_TYPES[ev.type].severity} /><strong>{ev.label}</strong></span>
+                              <small>{Math.round(ev.confidence * 100)}%</small>
+                            </li>
+                          ))}
+                        </ul>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
       <div className="ge-foot">
         <span><strong>Active Target:</strong> {target.label} ({target.lat.toFixed(5)}, {target.lon.toFixed(5)})</span>
-        <span>Real Esri Satellite imagery + Google Street View 360. Private devices are never accessed.</span>
+        <span>Live public DOT/ICCC CCTV networks + Esri Satellite HD + Google Street View 360.</span>
       </div>
     </section>
   );
@@ -369,7 +747,7 @@ export function StreetView360Card({
         <div>
           <h2>Real Street View 360: {target.label}</h2>
           <p className="hint">
-            {target.lat.toFixed(5)}, {target.lon.toFixed(5)} | Heading {target.heading} deg | Click any road on the map to inspect real streets, shops, and buildings.
+            {target.lat.toFixed(5)}, {target.lon.toFixed(5)} | Heading {target.heading} deg | Click any road or live camera pin on the map to inspect.
           </p>
         </div>
         <div className="row">
