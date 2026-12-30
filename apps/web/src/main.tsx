@@ -6,6 +6,7 @@ import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router';
 import { Join, Setup, SignIn } from './account.tsx';
 import { CamerasPage, PeoplePage, PublishPage, RecordsPage, SettingsPage } from './admin.tsx';
 import { api, ApiError, type Me, type Role } from './api.ts';
+import { CctvWallPage, CommandGodsEyePage, CommandLayout, CommandOverviewPage, CrimeOpsPage } from './command.tsx';
 import { ControlLayout, DESK, IncidentsPage, MapPage, OverviewPage, useMe } from './control.tsx';
 import { IncidentPage } from './incident.tsx';
 import { GodsEyePublic, Guides, Notices, Privacy, PublicLayout, Report } from './public.tsx';
@@ -13,9 +14,14 @@ import { Empty, Page } from './ui.tsx';
 import './styles.css';
 
 const AnalysePage = lazy(() => import('./analyse.tsx')), AccuracyPage = lazy(() => import('./accuracy.tsx'));
+const CrashStudioPage = lazy(() => import('./commandModules.tsx').then((m) => ({ default: m.CrashStudioPage })));
+const SensorsXrayPage = lazy(() => import('./commandModules.tsx').then((m) => ({ default: m.SensorsXrayPage })));
+const RoadSafetyPage = lazy(() => import('./commandModules.tsx').then((m) => ({ default: m.RoadSafetyPage })));
+const DispatchDefensePage = lazy(() => import('./commandModules.tsx').then((m) => ({ default: m.DispatchDefensePage })));
 const SEE: Role[] = [...DESK, 'auditor'];
 /** Hides pages a role cannot use. The server checks every request again. */
 function Only({ roles, children }: { roles: Role[]; children: React.ReactNode }) { const { me } = useMe(); return roles.includes(me.user.role) ? <Suspense fallback={<p className="loading" role="status">Loading</p>}>{children}</Suspense> : <Navigate to="/control" replace />; }
+const Load = ({ children }: { children: React.ReactNode }) => <Suspense fallback={<p className="loading" role="status">Loading</p>}>{children}</Suspense>;
 const Lost = () => <Page title="Page not found"><Empty title="There is nothing at this address"><Link className="btn" to="/">Go to safety notices</Link></Empty></Page>;
 
 function App() {
@@ -25,6 +31,17 @@ function App() {
   const signOut = async () => { await api.post('/auth/logout').catch(() => {}); setMe(null); };
   return <BrowserRouter><Routes>
     <Route element={<PublicLayout />}><Route index element={<Notices />} /><Route path="gods-eye" element={<GodsEyePublic />} /><Route path="report" element={<Report />} /><Route path="guides" element={<Guides />} /><Route path="privacy" element={<Privacy />} /><Route path="*" element={<Lost />} /></Route>
+    <Route path="command" element={<CommandLayout />}>
+      <Route index element={<CommandOverviewPage />} />
+      <Route path="gods-eye" element={<CommandGodsEyePage />} />
+      <Route path="crime-ops" element={<CrimeOpsPage />} />
+      <Route path="cameras" element={<CctvWallPage />} />
+      <Route path="crash-studio" element={<Load><CrashStudioPage /></Load>} />
+      <Route path="sensors" element={<Load><SensorsXrayPage /></Load>} />
+      <Route path="road-safety" element={<Load><RoadSafetyPage /></Load>} />
+      <Route path="dispatch" element={<Load><DispatchDefensePage /></Load>} />
+      <Route path="*" element={<Lost />} />
+    </Route>
     <Route path="join" element={<Join onDone={refresh} />} /><Route path="setup" element={<Setup onDone={refresh} />} />
     <Route path="control" element={<Gate me={me} down={down} refresh={refresh} />}><Route index element={<OverviewPage />} /><Route path="incidents" element={<IncidentsPage />} /><Route path="incidents/:id" element={<IncidentPage />} />
       <Route path="analyse" element={<Only roles={DESK}><AnalysePage /></Only>} /><Route path="accuracy" element={<Only roles={SEE}><AccuracyPage /></Only>} /><Route path="map" element={<Only roles={SEE}><MapPage /></Only>} /><Route path="cameras" element={<Only roles={SEE}><CamerasPage /></Only>} /><Route path="publish" element={<Only roles={SEE}><PublishPage /></Only>} /><Route path="people" element={<Only roles={SEE}><PeoplePage /></Only>} />

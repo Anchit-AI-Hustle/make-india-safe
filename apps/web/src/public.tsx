@@ -21,9 +21,9 @@ export function PublicLayout() {
   return <div className="site">
     <a className="skip" href="#main">Skip to the main content</a>
     <header className="top"><Link to="/" className="brand"><Mark /><span>Make India Safe</span></Link>
-      <nav aria-label="Main"><NavLink to="/" end>Notices</NavLink><NavLink to="/gods-eye">God's Eye</NavLink><NavLink to="/report">Report</NavLink><NavLink to="/guides">Guides</NavLink></nav><a className="btn call" href="tel:112">Call 112</a></header>
+      <nav aria-label="Main"><NavLink to="/" end>Notices</NavLink><NavLink to="/command">Command</NavLink><NavLink to="/gods-eye">God's Eye</NavLink><NavLink to="/report">Report</NavLink><NavLink to="/guides">Guides</NavLink></nav><a className="btn call" href="tel:112">Call 112</a></header>
     <main id="main" tabIndex={-1}><Outlet context={data} /></main>
-    <footer><p>This service does not replace 112. In an emergency, always call.</p><p><Link to="/privacy">Privacy</Link><Link to="/control">Staff sign-in</Link></p></footer>
+    <footer><p>This service does not replace 112. In an emergency, always call.</p><p><Link to="/privacy">Privacy</Link><Link to="/command">Command Centre</Link><Link to="/control">Staff sign-in</Link></p></footer>
   </div>;
 }
 const usePublic = () => useOutletContext<ReturnType<typeof useLoad<PublicData>>>();
@@ -38,7 +38,7 @@ export function Notices() {
       {p.show.map && pins.length > 0 && <><h2>Where</h2><PinMap pins={pins} label="Map of notices" /><p className="hint">Positions are rounded to about one kilometre.</p></>}
       {p.stats && <p className="hint">{p.stats.open} verified incidents are being handled now, and {p.stats.resolved30d} were closed in the last 30 days.</p>}
     </>}</Loaded></section>
-    <aside><Helplines />{d.data?.show.reports && <section className="card"><h2>Seen something dangerous?</h2><p>If nobody is in immediate danger, send a report.</p><Link className="btn primary" to="/report">Report a danger</Link></section>}</aside></div>
+    <aside><Helplines /><section className="card"><h2>National Command Centre</h2><p>Open God's Eye 360, Crime Ops, 19-Cam CCTV Wall, Crash Studio, X-Ray Screening, and 112 Dispatch.</p><div className="row"><Link className="btn primary" to="/command">Open Command Centre</Link><Link className="btn" to="/gods-eye">God's Eye</Link></div></section>{d.data?.show.reports && <section className="card"><h2>Seen something dangerous?</h2><p>If nobody is in immediate danger, send a report.</p><Link className="btn primary" to="/report">Report a danger</Link></section>}</aside></div>
   </Page>;
 }
 
@@ -76,7 +76,7 @@ export function GodsEyePublic() {
   const svRef = useRef<HTMLElement>(null);
   const pins = useMemo<Pin[]>(() => CORRIDOR_NODES.map((n): Pin => ({
     id: n.id, lat: n.lat, lon: n.lon, tone: n.region === 'india' ? 'camera' : 'info',
-    title: `${n.id}: ${n.name}`, text: `${n.city}, ${n.country} (${n.auth})`, size: 6,
+    title: `${n.id}: ${n.name}`, text: `${n.city}, ${n.country} (${n.auth})`, size: 6, bearing: n.bearing,
   })), []);
   const nearbyPeers = useMemo(() => CORRIDOR_NODES
     .map((n) => ({ lat: n.lat, lon: n.lon, dist: haversineKm(target.lat, target.lon, n.lat, n.lon) }))
@@ -84,10 +84,12 @@ export function GodsEyePublic() {
     .sort((a, b) => a.dist - b.dist)
     .slice(0, 3)
     .map(({ lat, lon }) => ({ lat, lon })), [target.lat, target.lon]);
-  return <Page title="God's Eye View" lead="India-first & Global public corridor grid, multi-camera triangulation, and Real Street View 360.">
+  return <Page title="God's Eye View" lead="India-first & Global public corridor grid, real Satellite HD aerials, FoV cones, and side-by-side Real Street View 360.">
     <GodsEyeConsole cameras={[]} target={target} externalStatus={mapStatus} onTargetChange={(t) => { setTarget(t); setHasLocked(true); }} onOpenStreetView={() => svRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })} />
-    <PinMap pins={pins} tall keepIndiaView focus={hasLocked ? { lat: target.lat, lon: target.lon, zoom: target.zoom, label: target.label, peers: nearbyPeers } : null} onPick={(p) => { setTarget((prev) => ({ ...prev, lat: p.lat, lon: p.lon, zoom: 19, label: `Clicked Street (${p.lat.toFixed(4)}, ${p.lon.toFixed(4)})` })); setMapStatus(`LOCKED (MAP CLICK): ${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}`); setHasLocked(true); }} onOpen={(id) => { const n = CORRIDOR_NODES.find((z) => z.id === id); if (n) { setTarget({ lat: n.lat, lon: n.lon, zoom: 19, label: `${n.id} - ${n.name}`, heading: n.bearing }); setMapStatus(`LOCKED: ${n.id} (${n.city}, ${n.country})`); setHasLocked(true); } }} label="Gods Eye public corridor map" />
-    <StreetView360Card cardRef={svRef} target={target} onRotate={(h) => setTarget((prev) => ({ ...prev, heading: h }))} />
-    <ul className="legend"><li><i className="dot camera" />India Corridor</li><li><i className="dot info" />Global Hub</li></ul>
+    <div className="ge-split">
+      <PinMap pins={pins} tall keepIndiaView focus={hasLocked ? { lat: target.lat, lon: target.lon, zoom: target.zoom, label: target.label, peers: nearbyPeers } : null} onPick={(p) => { setTarget((prev) => ({ ...prev, lat: p.lat, lon: p.lon, zoom: 19, label: `Clicked Street (${p.lat.toFixed(4)}, ${p.lon.toFixed(4)})` })); setMapStatus(`LOCKED (MAP CLICK): ${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}`); setHasLocked(true); }} onOpen={(id) => { const n = CORRIDOR_NODES.find((z) => z.id === id); if (n) { setTarget({ lat: n.lat, lon: n.lon, zoom: 19, label: `${n.id} - ${n.name}`, heading: n.bearing }); setMapStatus(`LOCKED: ${n.id} (${n.city}, ${n.country})`); setHasLocked(true); } }} label="Gods Eye public corridor map" />
+      <StreetView360Card cardRef={svRef} target={target} onRotate={(h) => setTarget((prev) => ({ ...prev, heading: h }))} />
+    </div>
+    <ul className="legend"><li><i className="dot camera" />India Corridor + FoV Cone</li><li><i className="dot info" />Global Hub + FoV Cone</li></ul>
   </Page>;
 }

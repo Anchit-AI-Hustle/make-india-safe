@@ -7,7 +7,7 @@ const shots = process.env['SHOTS'];
 test.describe.configure({ mode: 'serial' });
 
 /** The background map comes from another server, so its pictures are the one failure that is not ours. */
-function watch(page: Page) { const bad: string[] = []; page.on('console', (m) => { if (['error', 'warning'].includes(m.type()) && !/openstreetmap/.test(m.text() + m.location().url)) bad.push(m.text()); }); page.on('pageerror', (e) => bad.push(e.message)); return bad; }
+function watch(page: Page) { const bad: string[] = []; page.on('console', (m) => { if (['error', 'warning'].includes(m.type()) && !/(openstreetmap|arcgisonline)/.test(m.text() + m.location().url)) bad.push(m.text()); }); page.on('pageerror', (e) => bad.push(e.message)); return bad; }
 async function inspect(page: Page, name: string) {
   for (const [width, height] of SIZES) {
     await page.setViewportSize({ width, height }); await page.waitForTimeout(150);
@@ -45,6 +45,51 @@ test('gods eye view triangulates corridors, hands off cameras, and loads street 
   expect(bad).toEqual([]);
 });
 
+test('all national command centre tabs work interactively with zero errors or accessibility violations', async ({ page }) => {
+  const bad = watch(page);
+  await page.goto('/command');
+  await expect(page.getByRole('heading', { name: 'National Command Overview' })).toBeVisible();
+  await inspect(page, 'command-overview');
+
+  await page.goto('/command/crime-ops');
+  await expect(page.getByRole('heading', { name: 'Crime Watch & Action Pipeline' })).toBeVisible();
+  await page.getByRole('button', { name: 'Verify Incident' }).first().click();
+  await page.getByRole('button', { name: 'Issue e-Challan' }).first().click();
+  await page.getByRole('button', { name: 'File BSA Sec 63 e-FIR' }).first().click();
+  await expect(page.getByText(/Generated BSA Sec 63 e-FIR/)).toBeVisible();
+  await inspect(page, 'command-crime-ops');
+
+  await page.goto('/command/cameras');
+  await expect(page.locator('.ge-cam')).toHaveCount(19);
+  await page.getByRole('button', { name: 'India (12)' }).click();
+  await expect(page.locator('.ge-cam')).toHaveCount(12);
+  await page.getByRole('button', { name: 'Global (7)' }).click();
+  await expect(page.locator('.ge-cam')).toHaveCount(7);
+  await inspect(page, 'command-cameras');
+
+  await page.goto('/command/crash-studio');
+  await expect(page.getByRole('heading', { name: 'Crash Studio & On-Device Video Analysis' })).toBeVisible();
+  await expect(page.getByText(/Total stopping distance:/)).toBeVisible();
+  await inspect(page, 'command-crash-studio');
+
+  await page.goto('/command/sensors');
+  await expect(page.getByRole('heading', { name: 'X-Ray, Thermal & Sensor Screening' })).toBeVisible();
+  await page.getByRole('button', { name: 'LWIR Thermal' }).click();
+  await inspect(page, 'command-sensors');
+
+  await page.goto('/command/road-safety');
+  await expect(page.getByRole('heading', { name: 'Road Safety, Benchmarks & Greyspots' })).toBeVisible();
+  await inspect(page, 'command-road-safety');
+
+  await page.goto('/command/dispatch');
+  await expect(page.getByRole('heading', { name: 'Emergency Dispatch, Taxonomy & Civil Defense' })).toBeVisible();
+  await page.getByRole('button', { name: 'Standby' }).first().click();
+  await expect(page.locator('pre')).toContainText('Dispatched');
+  await inspect(page, 'command-dispatch');
+
+  expect(bad).toEqual([]);
+});
+
 test('the administrator sets up, invites a responder and adds a camera', async ({ page, browser }) => {
   const bad = watch(page); await page.goto('/setup'); await inspect(page, 'setup');
   await page.getByLabel('Setup code').fill('TEST-ONLY-SETUP-CODE'); await page.getByLabel('Your name').fill('Test Admin'); await page.getByLabel('Email').fill('admin@example.test'); await page.getByLabel('New password').fill(PASS); await page.getByLabel('Type it again').fill(PASS); await page.getByRole('button', { name: 'Create administrator' }).click();
@@ -78,7 +123,7 @@ test('an incident is verified, assigned, handled, resolved and published', async
   await page.goto('/control/publish'); await page.getByText('Published notices').click(); await page.getByText('Map of notices').click(); await page.getByText('Accept reports from the public').click(); await page.getByRole('button', { name: 'Publish', exact: true }).click(); await expect(page.getByRole('button', { name: 'Withdraw' })).toBeVisible(); await inspect(page, 'publish');
   const pbad = watch(p); await p.reload(); await expect(p.getByRole('heading', { name: 'Cattle on Ring Road' })).toBeVisible(); expect(await p.content()).not.toContain(ref || 'MIS-'); await inspect(p, 'public-notices');
   await p.goto('/report'); await p.getByLabel('What did you see?').selectOption({ index: 1 }); await p.getByLabel('Describe it').fill('A tree has fallen across the road.'); await p.getByLabel('Where is it?').fill('Temple Road'); await inspect(p, 'report'); await p.getByRole('button', { name: 'Send report' }).click(); await expect(p.getByText('Your report was sent')).toBeVisible(); const code = await p.locator('.code').innerText(); await p.getByLabel('Report code').fill(code); await p.getByRole('button', { name: 'Check' }).click(); await expect(p.locator('.note.good')).toBeVisible(); expect(pbad).toEqual([]); await pub.close();
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } }), r = await ctx.newPage(), rbad = watch(r); await signIn(r, 'responder@example.test'); await inspect(r, 'responder'); await r.setViewportSize({ width: 390, height: 844 }); await r.getByRole('link', { name: /Animal on carriageway/ }).click(); await r.getByRole('button', { name: 'Accept this work' }).click(); await r.getByRole('button', { name: 'I have arrived' }).click(); await r.getByRole('button', { name: 'Close as resolved' }).click(); await r.getByLabel('What was the outcome?').fill('Cattle moved to the verge.'); await r.getByRole('button', { name: 'Resolve', exact: true }).click(); await expect(r.locator('.page-head').getByText('Resolved')).toBeVisible();
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } }), r = await ctx.newPage(), rbad = watch(r); await signIn(r, 'responder@example.test'); await inspect(r, 'responder'); await r.setViewportSize({ width: 390, height: 844 }); await r.getByRole('link', { name: /Animal on carriageway/ }).click(); await r.getByRole('button', { name: 'Accept this work' }).click(); await r.getByRole('button', { name: 'I have arrived' }).click(); await expect(r.locator('.page-head').getByText('On scene')).toBeVisible(); await r.getByRole('button', { name: 'Close as resolved' }).click(); await r.getByLabel('What was the outcome?').fill('Cattle moved to the verge.'); await r.getByRole('button', { name: 'Resolve', exact: true }).click(); await expect(r.locator('.page-head').getByText('Resolved')).toBeVisible();
   await r.goto('/control/people'); await expect(r.getByRole('heading', { name: 'My work' })).toBeVisible(); expect((await r.request.get('/api/v1/people')).status()).toBe(403); expect(rbad).toEqual([]); await ctx.close();
   await page.goto(url); for (const k of ['Created', 'Verified', 'Assigned', 'Accepted', 'Arrived', 'Resolved']) await expect(page.locator('.timeline').getByText(k, { exact: true })).toBeVisible();
   await page.goto('/control/records'); await page.getByRole('button', { name: 'Check for tampering' }).click(); await expect(page.getByText('The whole trail is intact.')).toBeVisible(); await inspect(page, 'records');

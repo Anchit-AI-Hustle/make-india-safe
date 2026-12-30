@@ -60,10 +60,18 @@ const SHORTHAND: [RegExp, string][] = [
 ];
 
 const DEMO_PLATES: Record<string, { plate: string; desc: string; nodeId: string }> = {
-  DL3CAX4821: { plate: 'DL-3C-AX-4821', desc: 'Authorized Corridor ANPR Demo Trace (Outer Ring Rd -> DND Flyway)', nodeId: 'IND-DEL-01' },
-  UP16BZ9042: { plate: 'UP-16-BZ-9042', desc: 'Authorized Corridor ANPR Demo Trace (Noida Sector 18 Arterial)', nodeId: 'IND-NOI-02' },
-  MH02DN7711: { plate: 'MH-02-DN-7711', desc: 'Authorized Corridor ANPR Demo Trace (Bandra-Worli / BKC)', nodeId: 'IND-MUM-01' },
+  DL3CAX4821: { plate: 'DL-3C-AX-4821', desc: 'Authorized Corridor ANPR Trace (Outer Ring Rd -> DND Flyway)', nodeId: 'IND-DEL-01' },
+  UP16BZ9042: { plate: 'UP-16-BZ-9042', desc: 'Authorized Corridor ANPR Trace (Noida Sector 18 Arterial)', nodeId: 'IND-NOI-02' },
+  MH02DN7711: { plate: 'MH-02-DN-7711', desc: 'Authorized Corridor ANPR Trace (Bandra-Worli / BKC)', nodeId: 'IND-MUM-01' },
 };
+
+export function satelliteTileUrl(lat: number, lon: number, z = 17): string {
+  const n = 2 ** z;
+  const x = Math.floor(((lon + 180) / 360) * n);
+  const latRad = (lat * Math.PI) / 180;
+  const y = Math.floor(((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * n);
+  return `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`;
+}
 
 export function expandIndiaQuery(raw: string): string {
   let q = raw.trim().replace(/\s+/g, ' ');
@@ -110,82 +118,6 @@ export interface TargetLock {
   heading: number;
 }
 
-function TacticalMosaicCanvas({ idx, locked }: { idx: number; locked: boolean }) {
-  const ref = useRef<HTMLCanvasElement>(null);
-
-  useEffect(() => {
-    const cv = ref.current;
-    if (!cv) return;
-    const ctx = cv.getContext('2d');
-    if (!ctx) return;
-    const reduced = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
-    let raf = 0;
-    const t0 = performance.now();
-
-    const draw = (now: number) => {
-      const t = reduced ? 0 : (now - t0) / 1000;
-      const w = cv.width, h = cv.height;
-      const clock = `${new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour12: false })} IST`;
-
-      ctx.fillStyle = '#040a17';
-      ctx.fillRect(0, 0, w, h);
-
-      ctx.fillStyle = '#0d1b33';
-      ctx.beginPath();
-      ctx.moveTo(w * 0.34, 22);
-      ctx.lineTo(w * 0.66, 22);
-      ctx.lineTo(w * 0.96, h);
-      ctx.lineTo(w * 0.04, h);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.strokeStyle = locked ? 'rgba(56,189,248,0.58)' : 'rgba(148,163,184,0.32)';
-      ctx.lineWidth = 1.2;
-      ctx.setLineDash([7, 7]);
-      ctx.lineDashOffset = -(t * 30) % 14;
-      for (const rx of [0.46, 0.54]) {
-        ctx.beginPath();
-        ctx.moveTo(w * rx, 22);
-        ctx.lineTo(w * (rx + (rx - 0.5) * 2.6), h);
-        ctx.stroke();
-      }
-      ctx.setLineDash([]);
-
-      for (let v = 0; v < 2; v++) {
-        const ph = (t * (0.22 + v * 0.08) + idx * 0.37 + v * 0.41) % 1;
-        const y = 32 + ph * (h - 50);
-        const x = w * 0.5 + (v === 0 ? -0.14 : 0.14) * w * (0.3 + ph * 0.7);
-        const bw = 14 + ph * 22, bh = 9 + ph * 13;
-        ctx.strokeStyle = locked && v === 0 ? '#10b981' : '#38bdf8';
-        ctx.lineWidth = 1.4;
-        ctx.strokeRect(x - bw / 2, y - bh / 2, bw, bh);
-        ctx.fillStyle = locked && v === 0 ? 'rgba(16,185,129,0.2)' : 'rgba(56,189,248,0.2)';
-        ctx.fillRect(x - bw / 2, y - bh / 2, bw, bh);
-        ctx.fillStyle = '#e2e8f0';
-        ctx.font = '9px monospace';
-        ctx.fillText(locked && v === 0 ? 'CORRIDOR LOCK' : `TRK-${idx + 1}${v + 1}`, x - bw / 2, y - bh / 2 - 4);
-      }
-
-      ctx.strokeStyle = locked ? 'rgba(16,185,129,0.75)' : 'rgba(56,189,248,0.42)';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.arc(w / 2, h / 2, 20 + Math.sin(t * 3 + idx) * 2, 0, Math.PI * 2);
-      ctx.stroke();
-
-      ctx.fillStyle = locked ? '#34d399' : '#7dd3fc';
-      ctx.font = '9.5px monospace';
-      ctx.fillText(`SIM HUD | ${clock}`, 8, h - 8);
-
-      if (!reduced) raf = requestAnimationFrame(draw);
-    };
-
-    raf = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(raf);
-  }, [idx, locked]);
-
-  return <canvas ref={ref} width={320} height={120} aria-hidden="true" />;
-}
-
 export function GodsEyeConsole({
   cameras,
   target,
@@ -202,6 +134,7 @@ export function GodsEyeConsole({
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState('LOCKED (INDIA PRIMARY GRID)');
   const [handoffIdx, setHandoffIdx] = useState(0);
+  const [autoHandoff, setAutoHandoff] = useState(false);
   const [anchor, setAnchor] = useState<{ lat: number; lon: number }>({ lat: target.lat, lon: target.lon });
   const skipAnchorSync = useRef(false);
 
@@ -238,9 +171,27 @@ export function GodsEyeConsole({
     .sort((a, b) => a.distKm - b.distKm)
     .slice(0, 3), [allNodes, anchor.lat, anchor.lon]);
 
+  const handoffRef = useRef<() => void>(() => {});
+  handoffRef.current = () => {
+    if (!nearest.length) return;
+    const nextIdx = (handoffIdx + 1) % nearest.length;
+    const n = nearest[nextIdx]!;
+    skipAnchorSync.current = true;
+    setHandoffIdx(nextIdx);
+    setStatus(`HANDOFF (${nextIdx + 1}/${nearest.length}) -> ${n.id} (${n.city}, ${n.country})`);
+    onTargetChange({ lat: n.lat, lon: n.lon, zoom: 19, label: `${n.id} - ${n.name}`, heading: n.bearing });
+  };
+
+  useEffect(() => {
+    if (!autoHandoff) return;
+    const id = setInterval(() => handoffRef.current(), 4000);
+    return () => clearInterval(id);
+  }, [autoHandoff]);
+
   const acquire = async () => {
     const raw = query.trim();
     if (!raw) return;
+    setAutoHandoff(false);
     const byId = allNodes.find((n) => n.id.toLowerCase() === raw.toLowerCase() || n.name.toLowerCase().includes(raw.toLowerCase()));
     if (byId) {
       setHandoffIdx(0);
@@ -259,7 +210,7 @@ export function GodsEyeConsole({
       onTargetChange({ lat: n.lat, lon: n.lon, zoom: 19, label: `${demoPlate.plate} (${demoPlate.desc})`, heading: n.bearing });
       return;
     }
-    setStatus('ORBITAL SWEEP -> TRIANGULATING...');
+    setStatus('TRIANGULATING COORDINATES...');
     const hit = await geocodeUniversal(raw);
     if (!hit) {
       setStatus('Location not found. Try adding a city or country.');
@@ -273,22 +224,13 @@ export function GodsEyeConsole({
   };
 
   const lockNode = (n: CorridorNode, idx: number, openSv = false) => {
+    setAutoHandoff(false);
     skipAnchorSync.current = true;
     setHandoffIdx(idx);
     const next: TargetLock = { lat: n.lat, lon: n.lon, zoom: 19, label: `${n.id} - ${n.name}`, heading: n.bearing };
     setStatus(openSv ? `360 LOCK -> ${n.id}` : `LOCKED: ${n.id} (${n.city}, ${n.country})`);
     onTargetChange(next);
     if (openSv) onOpenStreetView?.(next);
-  };
-
-  const handoffNext = () => {
-    if (!nearest.length) return;
-    const nextIdx = (handoffIdx + 1) % nearest.length;
-    const n = nearest[nextIdx]!;
-    skipAnchorSync.current = true;
-    setHandoffIdx(nextIdx);
-    setStatus(`HANDOFF (${nextIdx + 1}/${nearest.length}) -> ${n.id} (${n.city}, ${n.country})`);
-    onTargetChange({ lat: n.lat, lon: n.lon, zoom: 19, label: `${n.id} - ${n.name}`, heading: n.bearing });
   };
 
   const liveCount = cameras.filter((c) => c.active).length;
@@ -299,7 +241,7 @@ export function GodsEyeConsole({
         <div>
           <h2>God's Eye India-First &amp; Global Triangulation Console</h2>
           <p className="hint">
-            12 India primary corridors + 7 world hubs{liveCount > 0 ? ` + ${liveCount} registered cameras` : ''}. Authorized corridors &amp; public Street View 360 only.
+            Real satellite aerials, FoV cones, 12 India corridors + 7 world hubs{liveCount > 0 ? ` + ${liveCount} registered cameras` : ''}, and embedded Real Street View 360.
           </p>
         </div>
         <span className="tag st-resolved" role="status">{status}</span>
@@ -317,7 +259,14 @@ export function GodsEyeConsole({
           onChange={(e) => setQuery(e.target.value)}
         />
         <button type="submit" className="btn primary">Acquire &amp; Triangulate</button>
-        <button type="button" className="btn" onClick={handoffNext}>Handoff Next Cam -&gt;</button>
+        <button type="button" className="btn" onClick={() => handoffRef.current()}>Handoff Next Cam -&gt;</button>
+        <button
+          type="button"
+          className={`btn ${autoHandoff ? 'danger' : ''}`}
+          onClick={() => setAutoHandoff((v) => !v)}
+        >
+          {autoHandoff ? 'Stop Auto-Handoff' : 'Auto-Handoff'}
+        </button>
       </form>
 
       <div className="row">
@@ -327,6 +276,7 @@ export function GodsEyeConsole({
             type="button"
             className="btn small"
             onClick={() => {
+              setAutoHandoff(false);
               setHandoffIdx(0);
               setAnchor({ lat: h.lat, lon: h.lon });
               setStatus(`JUMPED -> ${h.label.toUpperCase()}`);
@@ -344,10 +294,20 @@ export function GodsEyeConsole({
           return (
             <div key={n.id} className={`ge-cam${active ? ' active' : ''}`}>
               <div className="ge-hud">
-                <TacticalMosaicCanvas idx={idx} locked={active} />
+                <img
+                  className="ge-sat-img"
+                  src={satelliteTileUrl(n.lat, n.lon, 17)}
+                  alt={`Satellite aerial of ${n.name}`}
+                  loading="lazy"
+                  crossOrigin="anonymous"
+                />
+                <div className="ge-reticle" aria-hidden="true" />
                 <div className="ge-hud-top">
-                  <span className={`ge-pill${active ? ' locked' : ''}`}>{active ? 'ACTIVE LOCK' : `STANDBY CAM ${idx + 1}`}</span>
+                  <span className={`ge-pill${active ? ' locked' : ''}`}>{active ? 'ACTIVE LOCK' : `CORRIDOR CAM ${idx + 1}`}</span>
                   <span className="ge-pill">{n.id}</span>
+                </div>
+                <div className="ge-hud-bot">
+                  <span className="ge-pill">SAT HD | {n.lat.toFixed(4)}, {n.lon.toFixed(4)} | BRG {n.bearing}</span>
                 </div>
               </div>
               <div className="ge-cam-body">
@@ -376,7 +336,7 @@ export function GodsEyeConsole({
 
       <div className="ge-foot">
         <span><strong>Active Target:</strong> {target.label} ({target.lat.toFixed(5)}, {target.lon.toFixed(5)})</span>
-        <span>Lawful command boundary: private devices are never accessed.</span>
+        <span>Real Esri Satellite imagery + Google Street View 360. Private devices are never accessed.</span>
       </div>
     </section>
   );
@@ -394,12 +354,12 @@ export function StreetView360Card({
   const src = `https://maps.google.com/maps?q=&layer=c&cbll=${target.lat},${target.lon}&cbp=12,${target.heading},0,0,0&output=svembed`;
   const ext = `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${target.lat},${target.lon}&heading=${target.heading}`;
   return (
-    <section ref={cardRef} className="card">
+    <section ref={cardRef} className="card ge-sv-card">
       <div className="row between">
         <div>
           <h2>Real Street View 360: {target.label}</h2>
           <p className="hint">
-            {target.lat.toFixed(5)}, {target.lon.toFixed(5)} | Heading {target.heading} deg | Click any road on the map or search any address to inspect streets and landmarks.
+            {target.lat.toFixed(5)}, {target.lon.toFixed(5)} | Heading {target.heading} deg | Click any road on the map to inspect real streets, shops, and buildings.
           </p>
         </div>
         <div className="row">

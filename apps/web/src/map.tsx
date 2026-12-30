@@ -3,9 +3,20 @@ import 'leaflet/dist/leaflet.css';
 import { useEffect, useRef, useState } from 'react';
 import { geocodeUniversal } from './godsEye.tsx';
 
-export interface Pin { id: string; lat: number; lon: number; tone: 'critical' | 'high' | 'medium' | 'low' | 'info' | 'camera' | 'off'; title: string; text?: string; size?: number }
+export interface Pin { id: string; lat: number; lon: number; tone: 'critical' | 'high' | 'medium' | 'low' | 'info' | 'camera' | 'off'; title: string; text?: string; size?: number; bearing?: number }
 export interface MapFocus { lat: number; lon: number; zoom?: number; label?: string; peers?: { lat: number; lon: number }[] }
 const INDIA: L.LatLngBoundsLiteral = [[7.5, 68.2], [35.6, 97.3]];
+
+function fovCone(lat: number, lon: number, bearing: number, distKm = 0.32, halfAngle = 28): L.LatLngTuple[] {
+  const rad = Math.PI / 180;
+  const pt = (deg: number): L.LatLngTuple => {
+    const a = deg * rad;
+    const dLat = (distKm / 111.32) * Math.cos(a);
+    const dLon = (distKm / (111.32 * Math.max(0.2, Math.cos(lat * rad)))) * Math.sin(a);
+    return [lat + dLat, lon + dLon];
+  };
+  return [[lat, lon], pt(bearing - halfAngle), pt(bearing), pt(bearing + halfAngle)];
+}
 
 /** Every pin is also listed as text by the page that shows the map, so nothing depends on seeing it. */
 export function PinMap({
@@ -31,17 +42,18 @@ export function PinMap({
   pick.current = onPick;
   open.current = onOpen;
   const [tilesDown, setTilesDown] = useState(false);
-  const [isDarkBase, setIsDarkBase] = useState(false);
+  const [noInvert, setNoInvert] = useState(false);
 
   useEffect(() => {
     const m = L.map(box.current!, { minZoom: 2, maxZoom: 22, zoomSnap: 0.5, scrollWheelZoom: true, worldCopyJump: true }).fitBounds(INDIA);
     m.attributionControl.setPrefix(false);
     L.control.scale({ imperial: false }).addTo(m);
     const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxNativeZoom: 19, maxZoom: 22, crossOrigin: 'anonymous', attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' }).addTo(m);
+    const sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxNativeZoom: 19, maxZoom: 22, crossOrigin: 'anonymous', attribution: 'Tiles &copy; Esri' });
     const voyager = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', { maxNativeZoom: 20, maxZoom: 22, subdomains: 'abcd', crossOrigin: 'anonymous', attribution: '&copy; OpenStreetMap &copy; CARTO' });
     const dark = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { maxNativeZoom: 20, maxZoom: 22, subdomains: 'abcd', crossOrigin: 'anonymous', attribution: '&copy; OpenStreetMap &copy; CARTO' });
-    L.control.layers({ 'Streets, Houses & Shops (OSM 2-22)': osm, 'HD Landmarks (CARTO 2-22)': voyager, 'Tactical Dark (CARTO 2-22)': dark }, undefined, { position: 'topright' }).addTo(m);
-    m.on('baselayerchange', (e) => setIsDarkBase(e.name.includes('Dark')));
+    L.control.layers({ 'Streets, Houses & Shops (OSM 2-22)': osm, 'Satellite HD (Esri 2-22)': sat, 'HD Landmarks (CARTO 2-22)': voyager, 'Tactical Dark (CARTO 2-22)': dark }, undefined, { position: 'topright' }).addTo(m);
+    m.on('baselayerchange', (e) => setNoInvert(e.name.includes('Dark') || e.name.includes('Satellite')));
     osm.on('tileerror', () => setTilesDown(true));
     osm.on('tileload', () => setTilesDown(false));
     m.on('click', (e) => pick.current?.({ lat: +e.latlng.lat.toFixed(6), lon: +e.latlng.wrap().lng.toFixed(6) }));
@@ -58,6 +70,10 @@ export function PinMap({
     if (!g || !m) return;
     g.clearLayers();
     for (const p of pins) {
+      if (typeof p.bearing === 'number') {
+        const col = p.tone === 'camera' ? '#10b981' : '#38bdf8';
+        L.polygon(fovCone(p.lat, p.lon, p.bearing), { color: col, weight: 1, fillColor: col, fillOpacity: 0.16, interactive: false }).addTo(g);
+      }
       const el = document.createElement('div'), b = document.createElement('strong');
       b.textContent = p.title;
       el.append(b);
@@ -88,7 +104,7 @@ export function PinMap({
     });
   }, [focus?.lat, focus?.lon, focus?.zoom, peerKey]);
 
-  return <div className="map-wrap"><div ref={box} className={`map ${tall ? 'tall' : ''} ${isDarkBase ? 'no-invert' : ''}`} role="region" aria-label={label} />{tilesDown && <p className="note warn">The background map could not be loaded. Positions are still correct.</p>}</div>;
+  return <div className="map-wrap"><div ref={box} className={`map ${tall ? 'tall' : ''} ${noInvert ? 'no-invert' : ''}`} role="region" aria-label={label} />{tilesDown && <p className="note warn">The background map could not be loaded. Positions are still correct.</p>}</div>;
 }
 
 export function PlacePicker({ value, onChange }: { value: { lat: number; lon: number } | null; onChange: (p: { lat: number; lon: number } | null) => void }) {
