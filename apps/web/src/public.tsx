@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useOutletContext } from 'react-router';
 import { api, type PublicData } from './api.ts';
-import { PinMap, PlacePicker } from './map.tsx';
+import { CORRIDOR_NODES, GodsEyeConsole, haversineKm, StreetView360Card, type TargetLock } from './godsEye.tsx';
+import { PinMap, PlacePicker, type Pin } from './map.tsx';
 import { ago, Empty, Field, Form, HELPLINES, Loaded, Mark, Page, useLoad, when } from './ui.tsx';
 
 const LEVEL = { danger: 'Danger', caution: 'Take care', info: 'For information' };
@@ -20,7 +21,7 @@ export function PublicLayout() {
   return <div className="site">
     <a className="skip" href="#main">Skip to the main content</a>
     <header className="top"><Link to="/" className="brand"><Mark /><span>Make India Safe</span></Link>
-      <nav aria-label="Main"><NavLink to="/" end>Notices</NavLink><NavLink to="/report">Report</NavLink><NavLink to="/guides">Guides</NavLink></nav><a className="btn call" href="tel:112">Call 112</a></header>
+      <nav aria-label="Main"><NavLink to="/" end>Notices</NavLink><NavLink to="/gods-eye">God's Eye</NavLink><NavLink to="/report">Report</NavLink><NavLink to="/guides">Guides</NavLink></nav><a className="btn call" href="tel:112">Call 112</a></header>
     <main id="main" tabIndex={-1}><Outlet context={data} /></main>
     <footer><p>This service does not replace 112. In an emergency, always call.</p><p><Link to="/privacy">Privacy</Link><Link to="/control">Staff sign-in</Link></p></footer>
   </div>;
@@ -67,3 +68,26 @@ export const Privacy = () => <Page title="Privacy"><div className="card prose">
   <h2>Video</h2><p>Staff must record who authorised each camera, and the legal basis for any other footage they use. Analysis happens on the staff member's own device or beside the camera. The video is not uploaded; only the still pictures attached to an incident are, and they are encrypted.</p><p>There is no face recognition. The software points out possible events, and a person must check each one before anything happens.</p>
   <h2>How long records are kept</h2><p>Dismissed incidents and pictures are deleted after a set number of days. Records needed for a legal case can be held longer. Opening an incident or a picture is recorded.</p>
 </div></Page>;
+
+export function GodsEyePublic() {
+  const [target, setTarget] = useState<TargetLock>({ lat: 28.5417, lon: 77.2387, zoom: 5, label: 'Outer Ring Rd / Greater Kailash-2, New Delhi', heading: 95 });
+  const [hasLocked, setHasLocked] = useState(false);
+  const [mapStatus, setMapStatus] = useState<string | undefined>(undefined);
+  const svRef = useRef<HTMLElement>(null);
+  const pins = useMemo<Pin[]>(() => CORRIDOR_NODES.map((n): Pin => ({
+    id: n.id, lat: n.lat, lon: n.lon, tone: n.region === 'india' ? 'camera' : 'info',
+    title: `${n.id}: ${n.name}`, text: `${n.city}, ${n.country} (${n.auth})`, size: 6,
+  })), []);
+  const nearbyPeers = useMemo(() => CORRIDOR_NODES
+    .map((n) => ({ lat: n.lat, lon: n.lon, dist: haversineKm(target.lat, target.lon, n.lat, n.lon) }))
+    .filter((p) => p.dist <= 50 && p.dist > 0.02)
+    .sort((a, b) => a.dist - b.dist)
+    .slice(0, 3)
+    .map(({ lat, lon }) => ({ lat, lon })), [target.lat, target.lon]);
+  return <Page title="God's Eye View" lead="India-first & Global public corridor grid, multi-camera triangulation, and Real Street View 360.">
+    <GodsEyeConsole cameras={[]} target={target} externalStatus={mapStatus} onTargetChange={(t) => { setTarget(t); setHasLocked(true); }} onOpenStreetView={() => svRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })} />
+    <PinMap pins={pins} tall keepIndiaView focus={hasLocked ? { lat: target.lat, lon: target.lon, zoom: target.zoom, label: target.label, peers: nearbyPeers } : null} onPick={(p) => { setTarget((prev) => ({ ...prev, lat: p.lat, lon: p.lon, zoom: 19, label: `Clicked Street (${p.lat.toFixed(4)}, ${p.lon.toFixed(4)})` })); setMapStatus(`LOCKED (MAP CLICK): ${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}`); setHasLocked(true); }} onOpen={(id) => { const n = CORRIDOR_NODES.find((z) => z.id === id); if (n) { setTarget({ lat: n.lat, lon: n.lon, zoom: 19, label: `${n.id} - ${n.name}`, heading: n.bearing }); setMapStatus(`LOCKED: ${n.id} (${n.city}, ${n.country})`); setHasLocked(true); } }} label="Gods Eye public corridor map" />
+    <StreetView360Card cardRef={svRef} target={target} onRotate={(h) => setTarget((prev) => ({ ...prev, heading: h }))} />
+    <ul className="legend"><li><i className="dot camera" />India Corridor</li><li><i className="dot info" />Global Hub</li></ul>
+  </Page>;
+}

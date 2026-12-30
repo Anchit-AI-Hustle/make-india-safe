@@ -8,7 +8,7 @@ import { CamerasPage, PeoplePage, PublishPage, RecordsPage, SettingsPage } from 
 import { api, ApiError, type Me, type Role } from './api.ts';
 import { ControlLayout, DESK, IncidentsPage, MapPage, OverviewPage, useMe } from './control.tsx';
 import { IncidentPage } from './incident.tsx';
-import { Guides, Notices, Privacy, PublicLayout, Report } from './public.tsx';
+import { GodsEyePublic, Guides, Notices, Privacy, PublicLayout, Report } from './public.tsx';
 import { Empty, Page } from './ui.tsx';
 import './styles.css';
 
@@ -24,7 +24,7 @@ function App() {
   useEffect(() => { const out = () => setMe(null); addEventListener('mis-signed-out', out); return () => removeEventListener('mis-signed-out', out); }, []);
   const signOut = async () => { await api.post('/auth/logout').catch(() => {}); setMe(null); };
   return <BrowserRouter><Routes>
-    <Route element={<PublicLayout />}><Route index element={<Notices />} /><Route path="report" element={<Report />} /><Route path="guides" element={<Guides />} /><Route path="privacy" element={<Privacy />} /><Route path="*" element={<Lost />} /></Route>
+    <Route element={<PublicLayout />}><Route index element={<Notices />} /><Route path="gods-eye" element={<GodsEyePublic />} /><Route path="report" element={<Report />} /><Route path="guides" element={<Guides />} /><Route path="privacy" element={<Privacy />} /><Route path="*" element={<Lost />} /></Route>
     <Route path="join" element={<Join onDone={refresh} />} /><Route path="setup" element={<Setup onDone={refresh} />} />
     <Route path="control" element={<Gate me={me} down={down} refresh={refresh} />}><Route index element={<OverviewPage />} /><Route path="incidents" element={<IncidentsPage />} /><Route path="incidents/:id" element={<IncidentPage />} />
       <Route path="analyse" element={<Only roles={DESK}><AnalysePage /></Only>} /><Route path="accuracy" element={<Only roles={SEE}><AccuracyPage /></Only>} /><Route path="map" element={<Only roles={SEE}><MapPage /></Only>} /><Route path="cameras" element={<Only roles={SEE}><CamerasPage /></Only>} /><Route path="publish" element={<Only roles={SEE}><PublishPage /></Only>} /><Route path="people" element={<Only roles={SEE}><PeoplePage /></Only>} />
