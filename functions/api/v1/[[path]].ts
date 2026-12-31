@@ -1,3 +1,5 @@
+import { fetchLiveCctvFeeds, proxyCctvFrame } from '../../../apps/worker/src/cctv.ts';
+
 export const onRequest = async (context: { request: Request }) => {
   const url = new URL(context.request.url);
   const headers = {
@@ -5,13 +7,23 @@ export const onRequest = async (context: { request: Request }) => {
     'cache-control': 'no-store',
     'x-content-type-options': 'nosniff',
   };
+  if (url.pathname === '/api/v1/cctv/live') {
+    const data = await fetchLiveCctvFeeds();
+    return new Response(JSON.stringify(data), {
+      status: 200,
+      headers: { ...headers, 'cache-control': 'public, max-age=15' },
+    });
+  }
+  if (url.pathname === '/api/v1/cctv/frame') {
+    return proxyCctvFrame(url.searchParams.get('url'));
+  }
   if (url.pathname === '/api/v1/session') {
     return new Response(JSON.stringify({ signedIn: false }), { status: 200, headers });
   }
   if (url.pathname === '/api/v1/public') {
     return new Response(
       JSON.stringify({
-        welcome: "Official safety notices and India-first God's Eye public corridor grid.",
+        welcome: "Official safety notices and India-first God's Eye real-time CCTV & satellite corridor grid.",
         show: { advisories: false, map: false, stats: false, reports: false },
         advisories: [],
         stats: null,

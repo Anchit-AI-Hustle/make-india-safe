@@ -6,6 +6,7 @@ import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router';
 import { Join, Setup, SignIn } from './account.tsx';
 import { CamerasPage, PeoplePage, PublishPage, RecordsPage, SettingsPage } from './admin.tsx';
 import { api, ApiError, type Me, type Role } from './api.ts';
+import { CctvWallPage, CrimeOpsPage } from './command.tsx';
 import { ControlLayout, DESK, IncidentsPage, MapPage, OverviewPage, useMe } from './control.tsx';
 import { IncidentPage } from './incident.tsx';
 import { GodsEyePublic, Guides, Notices, Privacy, PublicLayout, Report } from './public.tsx';
@@ -13,10 +14,15 @@ import { Empty, Page } from './ui.tsx';
 import './styles.css';
 
 const AnalysePage = lazy(() => import('./analyse.tsx')), AccuracyPage = lazy(() => import('./accuracy.tsx'));
+const CrashStudioPage = lazy(() => import('./commandModules.tsx').then((m) => ({ default: m.CrashStudioPage })));
+const SensorsXrayPage = lazy(() => import('./commandModules.tsx').then((m) => ({ default: m.SensorsXrayPage })));
+const RoadSafetyPage = lazy(() => import('./commandModules.tsx').then((m) => ({ default: m.RoadSafetyPage })));
+const DispatchDefensePage = lazy(() => import('./commandModules.tsx').then((m) => ({ default: m.DispatchDefensePage })));
 const SEE: Role[] = [...DESK, 'auditor'];
 /** Hides pages a role cannot use. The server checks every request again. */
 function Only({ roles, children }: { roles: Role[]; children: React.ReactNode }) { const { me } = useMe(); return roles.includes(me.user.role) ? <Suspense fallback={<p className="loading" role="status">Loading</p>}>{children}</Suspense> : <Navigate to="/control" replace />; }
-const Lost = () => <Page title="Page not found"><Empty title="There is nothing at this address"><Link className="btn" to="/">Go to safety notices</Link></Empty></Page>;
+const Load = ({ children }: { children: React.ReactNode }) => <Suspense fallback={<p className="loading" role="status">Loading</p>}>{children}</Suspense>;
+const Lost = () => <Page title="Page not found"><Empty title="There is nothing at this address"><Link className="btn" to="/">Go to Home</Link></Empty></Page>;
 
 function App() {
   const [me, setMe] = useState<Me | null | undefined>(undefined), [down, setDown] = useState(false);
@@ -24,7 +30,28 @@ function App() {
   useEffect(() => { const out = () => setMe(null); addEventListener('mis-signed-out', out); return () => removeEventListener('mis-signed-out', out); }, []);
   const signOut = async () => { await api.post('/auth/logout').catch(() => {}); setMe(null); };
   return <BrowserRouter><Routes>
-    <Route element={<PublicLayout />}><Route index element={<Notices />} /><Route path="gods-eye" element={<GodsEyePublic />} /><Route path="report" element={<Report />} /><Route path="guides" element={<Guides />} /><Route path="privacy" element={<Privacy />} /><Route path="*" element={<Lost />} /></Route>
+    <Route element={<PublicLayout />}>
+      <Route index element={<Notices />} />
+      <Route path="gods-eye" element={<GodsEyePublic />} />
+      <Route path="crime-ops" element={<CrimeOpsPage />} />
+      <Route path="cameras" element={<CctvWallPage />} />
+      <Route path="crash-studio" element={<Load><CrashStudioPage /></Load>} />
+      <Route path="sensors" element={<Load><SensorsXrayPage /></Load>} />
+      <Route path="road-safety" element={<Load><RoadSafetyPage /></Load>} />
+      <Route path="dispatch" element={<Load><DispatchDefensePage /></Load>} />
+      <Route path="report" element={<Report />} />
+      <Route path="guides" element={<Guides />} />
+      <Route path="privacy" element={<Privacy />} />
+      <Route path="command" element={<Navigate to="/" replace />} />
+      <Route path="command/gods-eye" element={<Navigate to="/gods-eye" replace />} />
+      <Route path="command/crime-ops" element={<Navigate to="/crime-ops" replace />} />
+      <Route path="command/cameras" element={<Navigate to="/cameras" replace />} />
+      <Route path="command/crash-studio" element={<Navigate to="/crash-studio" replace />} />
+      <Route path="command/sensors" element={<Navigate to="/sensors" replace />} />
+      <Route path="command/road-safety" element={<Navigate to="/road-safety" replace />} />
+      <Route path="command/dispatch" element={<Navigate to="/dispatch" replace />} />
+      <Route path="*" element={<Lost />} />
+    </Route>
     <Route path="join" element={<Join onDone={refresh} />} /><Route path="setup" element={<Setup onDone={refresh} />} />
     <Route path="control" element={<Gate me={me} down={down} refresh={refresh} />}><Route index element={<OverviewPage />} /><Route path="incidents" element={<IncidentsPage />} /><Route path="incidents/:id" element={<IncidentPage />} />
       <Route path="analyse" element={<Only roles={DESK}><AnalysePage /></Only>} /><Route path="accuracy" element={<Only roles={SEE}><AccuracyPage /></Only>} /><Route path="map" element={<Only roles={SEE}><MapPage /></Only>} /><Route path="cameras" element={<Only roles={SEE}><CamerasPage /></Only>} /><Route path="publish" element={<Only roles={SEE}><PublishPage /></Only>} /><Route path="people" element={<Only roles={SEE}><PeoplePage /></Only>} />
