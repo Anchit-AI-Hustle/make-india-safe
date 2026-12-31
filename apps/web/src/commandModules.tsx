@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link, useNavigate } from 'react-router';
 import { analyse } from '@mis/engine';
 import { loadModels, openFile } from '@mis/engine/browser';
-import { EVENT_TYPES, type EngineEvent } from '@mis/engine/contract';
-import { api, type Incident, type Me, type Org } from './api.ts';
+import { EVENT_TYPES, type EngineEvent, type EngineResult } from '@mis/engine/contract';
+import { AgentDrawerButton } from './agent.tsx';
+import { api, ApiError } from './api.ts';
 import { Page, Sev } from './ui.tsx';
 
 export function CrashStudioPage() {
@@ -18,6 +19,9 @@ export function CrashStudioPage() {
   const [stage, setStage] = useState('');
   const [err, setErr] = useState('');
   const [events, setEvents] = useState<EngineEvent[] | null>(null);
+  const [lastResult, setLastResult] = useState<EngineResult | null>(null);
+  const [escalateMsg, setEscalateMsg] = useState('');
+  const [escalating, setEscalating] = useState(false);
 
   const mu = surface === 'dry' ? 0.72 : surface === 'wet' ? 0.42 : 0.30;
   const vMs = speedKmh / 3.6;
@@ -30,7 +34,7 @@ export function CrashStudioPage() {
 
   const runRealAnalysis = async () => {
     if (!file) return;
-    setBusy(true); setErr(''); setEvents(null); setProgress(0);
+    setBusy(true); setErr(''); setEvents(null); setLastResult(null); setEscalateMsg(''); setProgress(0);
     try {
       setStage('Loading on-device AI models (D-FINE + DINOv2)...');
       const models = await loadModels(`${location.origin}/engine/v1/`, { audio: false }, (s) => setProgress(Math.round(s * 50)));
@@ -43,6 +47,7 @@ export function CrashStudioPage() {
           setProgress(50 + Math.round(share * 50));
         });
         setEvents(res.events);
+        setLastResult(res);
         setStage(`Done (${models.runtime}). ${res.events.length} event(s) detected locally.`);
       } finally {
         src.close();
@@ -55,15 +60,74 @@ export function CrashStudioPage() {
     }
   };
 
+  const escalateToControlRoom = async () => {
+    if (!lastResult || !events || events.length === 0) return;
+    setEscalating(true);
+    setEscalateMsg('');
+    try {
+      const r = await api.post<{ incidents: { id: string; ref: string }[] }>('/incidents/analysis', {
+        place: file?.name ? `Crash Studio local clip (${file.name})` : 'Crash Studio local clip',
+        basis: 'Authorized operator review escalated from Crash Studio on-device analysis',
+        engine: {
+          contract: lastResult.contract,
+          version: lastResult.engineVersion,
+          models: lastResult.models.map((m) => m.id),
+          sourceSha256: lastResult.source.sha256,
+          sampleFps: lastResult.settings.sampleFps,
+        },
+        events: events.slice(0, 10).map((e) => ({
+          type: e.type,
+          confidence: e.confidence,
+          startS: e.startS,
+          endS: e.endS,
+          bbox: e.bbox,
+          explanation: e.explanation,
+          evidenceTimeS: e.evidenceTimeS,
+        })),
+      });
+      setEscalateMsg(`Escalated to Control Room: ${r.incidents.map((x) => x.ref).join(', ')}.`);
+    } catch (e) {
+      if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
+        setEscalateMsg('Sign in to Staff Control Room (/control) with operator privileges to escalate local detections.');
+      } else {
+        setEscalateMsg(e instanceof Error ? e.message : 'Escalation failed.');
+      }
+    } finally {
+      setEscalating(false);
+    }
+  };
+
+  const agentSnapshot = events
+    ? {
+        sourceName: file?.name ?? 'Crash Studio Clip',
+        sha256: lastResult?.source.sha256 ?? null,
+        events: events.map((e) => ({
+          type: e.type,
+          label: e.label,
+          confidence: e.confidence,
+          startS: e.startS,
+          endS: e.endS,
+          explanation: e.explanation,
+        })),
+      }
+    : null;
+
   return (
     <Page
       title="Crash Studio & On-Device Video Analysis"
       lead="Run real on-device AI detection (D-FINE + DINOv2) on local video or image files, or simulate highway braking and impact physics."
+      actions={
+        <AgentDrawerButton
+          label="Ask Agent about Crash Studio"
+          contextType="assessment"
+          snapshot={agentSnapshot}
+        />
+      }
     >
       <div className="two">
         <section className="card">
           <h2>Real On-Device Video / Image Analysis</h2>
-          <p className="hint">Footage stays on your device. Nothing is uploaded to any server.</p>
+          <p className="hint">Footage stays on your device. Nothing is uploaded unless an authenticated operator escalates verified events.</p>
           <div className="field">
             <label htmlFor="cs-file">Choose a video or picture</label>
             <input id="cs-file" type="file" accept="video/*,image/*" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
@@ -72,10 +136,16 @@ export function CrashStudioPage() {
             <button type="button" className="btn primary" disabled={!file || busy} onClick={() => void runRealAnalysis()}>
               {busy ? 'Analysing...' : 'Run Local AI Analysis'}
             </button>
+            {events && events.length > 0 && (
+              <button type="button" className="btn" disabled={escalating} onClick={() => void escalateToControlRoom()}>
+                {escalating ? 'Escalating...' : 'Escalate to Control Room'}
+              </button>
+            )}
           </div>
           {busy && <progress max={100} value={progress} />}
           {stage && <p className="hint" role="status">{stage}</p>}
           {err && <p className="note bad" role="alert">{err}</p>}
+          {escalateMsg && <p className="note good" role="status">{escalateMsg}</p>}
           {events && (
             events.length === 0
               ? <p className="note good">No hazard events detected above threshold in this clip.</p>
@@ -158,17 +228,14 @@ export function SensorsXrayPage() {
     ctx.fillStyle = mode === 'thermal' ? '#120826' : '#030812';
     ctx.fillRect(0, 0, w, h);
 
-    // Truck container silhouette
     ctx.strokeStyle = mode === 'thermal' ? '#f59e0b' : '#38bdf8';
     ctx.lineWidth = 2;
     ctx.strokeRect(40, 38, w - 130, h - 86);
     ctx.strokeRect(w - 90, 68, 58, h - 116);
-    // Wheels
     for (const wx of [85, 130, w - 115, w - 58]) {
       ctx.beginPath(); ctx.arc(wx, h - 38, 16, 0, Math.PI * 2); ctx.stroke();
     }
 
-    // Simulated cargo pallets (color-coded by Z-number or thermal)
     const pallets = [
       { x: 60, y: 65, bw: 95, bh: 75, kind: 'organic', label: 'ORG-Z7 (Produce)' },
       { x: 170, y: 58, bw: 110, bh: 82, kind: 'metal', label: 'HI-Z (Machinery)' },
@@ -205,6 +272,7 @@ export function SensorsXrayPage() {
     <Page
       title="X-Ray, Thermal & Sensor Screening"
       lead="Interactive DICOS cargo X-Ray material overlay, LWIR thermal bay simulator, adapter readiness, and constitutional/physics limits."
+      actions={<AgentDrawerButton label="Ask Agent about Article 21 & X-Ray" contextType="public" />}
     >
       <div className="two">
         <section className="card">
@@ -317,9 +385,27 @@ export function RoadSafetyPage() {
   );
 }
 
-type Unit = { id: string; code: string; kind: string; zone: string; status: 'standby' | 'dispatched' | 'on_scene'; incidentId: string | null; incidentRef: string | null };
-type ReadinessCheck = { id: string; label: string; checked: number };
-type PublicOps = { metrics: { openIncidents: number; responseUnits: number; availableUnits: number }; notices: { id: string; title: string; message: string; level: string; area: string }[] };
+interface Unit {
+  id: string;
+  callsign: string;
+  kind: string;
+  zone: string;
+  status: 'standby' | 'dispatched' | 'on_scene';
+  updatedAt: number;
+}
+
+interface ReadinessCheck {
+  id: string;
+  label: string;
+  checked: boolean;
+  updatedAt: number;
+}
+
+const STATUS_LABEL: Record<Unit['status'], string> = {
+  standby: 'Standby',
+  dispatched: 'Dispatched',
+  on_scene: 'On Scene',
+};
 
 const TAXONOMY = [
   ['MV Act Sec 184', 'Dangerous / wrong-way driving', 'Critical', 'Rs 5,000 fine + license review'],
@@ -329,172 +415,121 @@ const TAXONOMY = [
 ] as const;
 
 export function DispatchDefensePage() {
-  const [mode, setMode] = useState<'loading' | 'public' | 'staff' | 'denied'>('loading');
   const [units, setUnits] = useState<Unit[]>([]);
   const [checks, setChecks] = useState<ReadinessCheck[]>([]);
-  const [incidents, setIncidents] = useState<Incident[]>([]);
-  const [organisations, setOrganisations] = useState<Org[]>([]);
-  const [selectedOrg, setSelectedOrg] = useState('');
-  const [publicOps, setPublicOps] = useState<PublicOps | null>(null);
-  const [role, setRole] = useState<Me['user']['role'] | null>(null);
-  const [incidentChoices, setIncidentChoices] = useState<Record<string, string>>({});
-  const [newUnit, setNewUnit] = useState({ code: '', kind: '', zone: '' });
-  const [newCheck, setNewCheck] = useState('');
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [needsAuth, setNeedsAuth] = useState(false);
+  const [err, setErr] = useState('');
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [log, setLog] = useState<string[]>(['Connected to D1 dispatch board. All dispatches require authenticated operator confirmation.']);
 
-  const refresh = async () => {
-    setError('');
+  const loadBoard = useCallback(async () => {
+    setLoading(true);
+    setErr('');
     try {
-      const session = await api.get<{ signedIn: boolean }>('/session');
-      if (!session.signedIn) {
-        setPublicOps(await api.get<PublicOps>('/public/ops'));
-        setMode('public');
-        return;
-      }
-      try {
-        const [me, responseUnits, readiness, result, orgs] = await Promise.all([
-          api.get<Me>('/me'),
-          api.get<Unit[]>('/dispatch/units'),
-          api.get<ReadinessCheck[]>('/dispatch/checks'),
-          api.get<{ items: Incident[] }>('/ops/cases'),
-          api.get<Org[]>('/organisations'),
-        ]);
-        setRole(me.user.role);
-        setUnits(responseUnits);
-        setChecks(readiness);
-        setIncidents(result.items);
-        setOrganisations(orgs);
-        setSelectedOrg((current) => current || me.organisation?.id || orgs[0]?.id || '');
-        setMode('staff');
-      } catch (e) {
-        if ('status' in (e as object) && (e as { status: number }).status === 403) {
-          setMode('denied');
-          return;
-        }
-        throw e;
-      }
+      const [uRes, cRes] = await Promise.all([
+        api.get<{ units: Unit[] }>('/dispatch/units'),
+        api.get<{ checks: ReadinessCheck[] }>('/dispatch/checks'),
+      ]);
+      setUnits(uRes.units);
+      setChecks(cRes.checks);
+      setNeedsAuth(false);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'The service could not load dispatch status.');
-      setMode('public');
-    }
-  };
-
-  useEffect(() => { void refresh(); }, []);
-
-  const perform = async (operation: () => Promise<unknown>) => {
-    setBusy(true);
-    setError('');
-    try {
-      await operation();
-      await refresh();
-    } catch (e) {
-      await refresh();
-      setError(e instanceof Error ? e.message : 'The service could not complete this request.');
+      if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
+        setNeedsAuth(true);
+      } else {
+        setErr(e instanceof Error ? e.message : 'Could not load dispatch board.');
+      }
     } finally {
-      setBusy(false);
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadBoard();
+  }, [loadBoard]);
+
+  const cycleStatus = async (u: Unit) => {
+    const next: Unit['status'] = u.status === 'standby' ? 'dispatched' : u.status === 'dispatched' ? 'on_scene' : 'standby';
+    setBusyId(u.id);
+    setErr('');
+    try {
+      await api.post(`/dispatch/units/${u.id}/status`, { status: next });
+      setUnits((prev) => prev.map((x) => (x.id === u.id ? { ...x, status: next, updatedAt: Date.now() } : x)));
+      setLog((l) => [`${new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour12: false })} IST: ${u.callsign} (${u.zone}) -> ${STATUS_LABEL[next]}`, ...l.slice(0, 7)]);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Could not update unit status.');
+    } finally {
+      setBusyId(null);
     }
   };
 
-  const writable = role === 'admin' || role === 'supervisor' || role === 'operator';
-  const lead = role === 'admin' || role === 'supervisor';
+  const toggleCheck = async (c: ReadinessCheck) => {
+    setBusyId(c.id);
+    setErr('');
+    try {
+      await api.post(`/dispatch/checks/${c.id}`, { checked: !c.checked });
+      setChecks((prev) => prev.map((x) => (x.id === c.id ? { ...x, checked: !c.checked, updatedAt: Date.now() } : x)));
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Could not update readiness check.');
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   return (
     <Page
       title="Emergency Dispatch, Taxonomy & Civil Defense"
-      lead="Authenticated dispatch and civil defense readiness records. This board does not contact emergency services."
+      lead="Human-gated 112/101/108/1033 response board, legal violation taxonomy, and civil defense readiness."
+      actions={<AgentDrawerButton label="Ask Agent about 112 & Taxonomy" contextType="public" />}
     >
-      {error && <p className="error" role="alert">{error}</p>}
-      {mode === 'loading' && <p role="status">Loading dispatch status...</p>}
-      {(mode === 'public' || mode === 'denied') && (
-        <section className="card">
-          <h2>Public operations status</h2>
-          {publicOps ? (
-            <div className="row">
-              <span>Active incidents: <strong>{publicOps.metrics.openIncidents}</strong></span>
-              <span>Response units: <strong>{publicOps.metrics.responseUnits}</strong></span>
-              <span>Available units: <strong>{publicOps.metrics.availableUnits}</strong></span>
-            </div>
-          ) : <p>Public operations status is not available right now.</p>}
-          {publicOps?.notices.map((notice) => <article className="card" key={notice.id}><strong>{notice.title}</strong><p>{notice.message}</p><small>{notice.area}</small></article>)}
-          {mode === 'denied' ? <p>Your signed-in role cannot access dispatch controls.</p> : <p><strong>Staff Sign-In Required for Enforcement &amp; Dispatch.</strong></p>}
-          <div className="row"><a className="btn primary" href="/control">Staff sign in</a><a className="btn" href="tel:112">Call 112</a></div>
-        </section>
-      )}
-      {mode === 'staff' && (
+      {err && <p className="note bad" role="alert">{err}</p>}
       <div className="two">
         <section className="card">
           <h2>Response Units</h2>
-          {lead && organisations.length > 1 && (
-            <label>Organization for new records
-              <select value={selectedOrg} onChange={(event) => setSelectedOrg(event.target.value)}>
-                <option value="">Select organization</option>
-                {organisations.map((org) => <option key={org.id} value={org.id}>{org.name}</option>)}
-              </select>
-            </label>
-          )}
-          {units.length === 0 && <p>No response units are registered for this organization.</p>}
-          <ul className="lines">
-            {units.map((unit) => (
-              <li key={unit.id}>
-                <div>
-                  <strong>{unit.code}</strong> <span className="hint">({unit.kind})</span>
-                  <p>{unit.zone} · {unit.status}{unit.incidentRef ? ` · ${unit.incidentRef}` : ''}</p>
-                  {writable && unit.status !== 'standby' && (
-                    <label>Incident
-                      <select value={incidentChoices[unit.id] ?? unit.incidentId ?? ''} onChange={(event) => setIncidentChoices((current) => ({ ...current, [unit.id]: event.target.value }))}>
-                        <option value="">Select incident</option>
-                        {incidents.filter((incident) => ['verified', 'assigned', 'acknowledged', 'on_scene'].includes(incident.state)).map((incident) => <option key={incident.id} value={incident.id}>{incident.ref} · {incident.label}</option>)}
-                      </select>
-                    </label>
-                  )}
-                  {writable && unit.status === 'standby' && (
-                    <label>Incident for dispatch
-                      <select value={incidentChoices[unit.id] ?? ''} onChange={(event) => setIncidentChoices((current) => ({ ...current, [unit.id]: event.target.value }))}>
-                        <option value="">Select incident</option>
-                        {incidents.filter((incident) => ['verified', 'assigned', 'acknowledged', 'on_scene'].includes(incident.state)).map((incident) => <option key={incident.id} value={incident.id}>{incident.ref} · {incident.label}</option>)}
-                      </select>
-                    </label>
-                  )}
-                </div>
-                {writable && (
-                  <div className="row">
-                    {unit.status === 'standby' && <button type="button" className="btn small primary" disabled={busy || !incidentChoices[unit.id]} onClick={() => void perform(() => api.post(`/dispatch/units/${unit.id}/status`, { status: 'dispatched', incidentId: incidentChoices[unit.id] }))}>Dispatch</button>}
-                    {unit.status === 'dispatched' && <button type="button" className="btn small primary" disabled={busy || !(incidentChoices[unit.id] ?? unit.incidentId)} onClick={() => void perform(() => api.post(`/dispatch/units/${unit.id}/status`, { status: 'on_scene', incidentId: incidentChoices[unit.id] ?? unit.incidentId }))}>Mark on scene</button>}
-                    {unit.status !== 'standby' && <button type="button" className="btn small" disabled={busy} onClick={() => void perform(() => api.post(`/dispatch/units/${unit.id}/status`, { status: 'standby', incidentId: null }))}>Set standby</button>}
-                  </div>
-                )}
-              </li>
-            ))}
-          </ul>
-          {lead && (
-            <form className="row" onSubmit={(event) => { event.preventDefault(); void perform(async () => { await api.post('/dispatch/units', { ...newUnit, ...(selectedOrg ? { orgId: selectedOrg } : {}) }); setNewUnit({ code: '', kind: '', zone: '' }); }); }}>
-              <label>Unit code<input required value={newUnit.code} onChange={(event) => setNewUnit((current) => ({ ...current, code: event.target.value }))} /></label>
-              <label>Unit type<input required value={newUnit.kind} onChange={(event) => setNewUnit((current) => ({ ...current, kind: event.target.value }))} /></label>
-              <label>Zone<input required value={newUnit.zone} onChange={(event) => setNewUnit((current) => ({ ...current, zone: event.target.value }))} /></label>
-              <button className="btn primary" disabled={busy || (role === 'admin' && !selectedOrg)}>Add response unit</button>
-            </form>
+          {loading ? (
+            <p className="loading" role="status">Loading response units...</p>
+          ) : needsAuth ? (
+            <div className="note warn">
+              <p><strong>Staff sign-in required.</strong> Response unit dispatch and civil defense readiness updates are restricted to authenticated Control Room staff and recorded in the audit trail.</p>
+              <Link className="btn small primary" to="/control">Sign in to Staff Control Room</Link>
+            </div>
+          ) : (
+            <>
+              <ul className="lines">
+                {units.map((u) => (
+                  <li key={u.id}>
+                    <div>
+                      <strong>{u.callsign}</strong> <span className="hint">({u.kind})</span>
+                      <p>{u.zone}</p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={busyId === u.id}
+                      className={`btn small ${u.status === 'standby' ? '' : 'primary'}`}
+                      onClick={() => void cycleStatus(u)}
+                    >
+                      {STATUS_LABEL[u.status]}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <pre aria-label="Dispatch activity log">{log.join('\n')}</pre>
+            </>
           )}
         </section>
 
         <section className="card">
           <h2>Civil Defense Readiness</h2>
-          {checks.length === 0 && <p>No readiness checks have been configured.</p>}
-          {checks.map((check) => (
-            <label key={check.id} className="check">
-              <input type="checkbox" checked={Boolean(check.checked)} disabled={!lead || busy} onChange={(event) => {
-                const checked = event.currentTarget.checked;
-                setChecks((current) => current.map((item) => item.id === check.id ? { ...item, checked: checked ? 1 : 0 } : item));
-                void perform(() => api.post(`/dispatch/checks/${check.id}`, { checked }));
-              }} />
-              <span>{check.label}</span>
-            </label>
-          ))}
-          {lead && (
-            <form className="row" onSubmit={(event) => { event.preventDefault(); void perform(async () => { await api.post('/dispatch/checks', { label: newCheck, ...(selectedOrg ? { orgId: selectedOrg } : {}) }); setNewCheck(''); }); }}>
-              <label>New readiness check<input required minLength={3} maxLength={120} value={newCheck} onChange={(event) => setNewCheck(event.target.value)} /></label>
-              <button className="btn" disabled={busy || (role === 'admin' && !selectedOrg)}>Add check</button>
-            </form>
+          {needsAuth ? (
+            <p className="hint">Sign in to view and update organisation civil defense readiness checks.</p>
+          ) : (
+            checks.map((c) => (
+              <label key={c.id} className="check">
+                <input type="checkbox" checked={c.checked} disabled={busyId === c.id} onChange={() => void toggleCheck(c)} />
+                <span>{c.label}</span>
+              </label>
+            ))
           )}
           <h2>Legal &amp; Threat Taxonomy</h2>
           <div className="scroll" tabIndex={0}>
@@ -509,7 +544,6 @@ export function DispatchDefensePage() {
           </div>
         </section>
       </div>
-      )}
     </Page>
   );
 }

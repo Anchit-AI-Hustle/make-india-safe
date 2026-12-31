@@ -1,6 +1,6 @@
 import { buildApp } from './app.ts';
-import { Core, type Env } from './core.ts';
 import { fetchLiveCctvFeeds, proxyCctvFrame } from './cctv.ts';
+import { Core, type Env } from './core.ts';
 
 /** Static files get their headers from apps/web/public/_headers; this covers the API. */
 function harden(res: Response): Response {
@@ -26,7 +26,7 @@ export default {
       return harden(Response.json(await fetchLiveCctvFeeds(), { headers: { 'Cache-Control': 'public, max-age=15' } }));
     }
     if (req.method === 'GET' && url.pathname === '/api/v1/cctv/frame') {
-      return harden(await proxyCctvFrame(url.searchParams.get('url')));
+      return proxyCctvFrame(url.searchParams.get('url'));
     }
     if (Number(req.headers.get('content-length') ?? 0) > LIMIT) return tooLarge();
     const has = !['GET', 'HEAD'].includes(req.method), data = has ? await readBody(req).catch(() => null) : undefined; if (data === null) return tooLarge();

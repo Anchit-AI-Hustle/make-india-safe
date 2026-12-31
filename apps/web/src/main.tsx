@@ -6,6 +6,7 @@ import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router';
 import { Join, Setup, SignIn } from './account.tsx';
 import { CamerasPage, PeoplePage, PublishPage, RecordsPage, SettingsPage } from './admin.tsx';
 import { api, ApiError, type Me, type Role } from './api.ts';
+import { AgentPage } from './agent.tsx';
 import { CctvWallPage, CrimeOpsPage } from './command.tsx';
 import { ControlLayout, DESK, IncidentsPage, MapPage, OverviewPage, useMe } from './control.tsx';
 import { IncidentPage } from './incident.tsx';
@@ -33,6 +34,7 @@ function App() {
     <Route element={<PublicLayout />}>
       <Route index element={<Notices />} />
       <Route path="gods-eye" element={<GodsEyePublic />} />
+      <Route path="agent" element={<AgentPage />} />
       <Route path="crime-ops" element={<CrimeOpsPage />} />
       <Route path="cameras" element={<CctvWallPage />} />
       <Route path="crash-studio" element={<Load><CrashStudioPage /></Load>} />

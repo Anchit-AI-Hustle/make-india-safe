@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import type { BrowserSource } from '@mis/engine/browser';
 import { EVENT_TYPES, type Detection, type EngineEvent, type EngineResult, type SceneConfig } from '@mis/engine/contract';
+import { AgentDrawerButton } from './agent.tsx';
 import { api, shrink, type Camera } from './api.ts';
 import { OrgField, useMe } from './control.tsx';
 import { PlacePicker } from './map.tsx';
@@ -43,7 +44,20 @@ export default function AnalysePage() {
     const lost: string[] = []; for (const [k, i] of r.incidents.entries()) { const e = events[k]!; if (e.type.endsWith('_audio')) continue; try { await api.picture(i.id, await shrink(drawBox(await source.frameAt(e.evidenceTimeS), e)), `${e.label} at ${clock(e.evidenceTimeS)}`); } catch { lost.push(i.ref); } }
     setSent(r.incidents); if (lost.length) setError(`The incidents were raised, but the still for ${lost.join(', ')} could not be saved. Add it from the incident page.`);
   };
-  return <Page title="Analyse video" lead="The video stays on this device. Only the events you choose, with one still each, are saved." actions={<Link className="btn" to="/control/accuracy">How accurate is it?</Link>}>
+  return <Page
+    title="Analyse video"
+    lead="The video stays on this device. Only the events you choose, with one still each, are saved."
+    actions={
+      <div className="row">
+        <AgentDrawerButton
+          label="Ask Agent about Assessment"
+          contextType="assessment"
+          snapshot={result ? { sourceName: cam?.name ?? 'Local Video Analysis', sha256: result.source.sha256, events: result.events.map((e) => ({ type: e.type, label: e.label, confidence: e.confidence, startS: e.startS, endS: e.endS, explanation: e.explanation })) } : null}
+        />
+        <Link className="btn" to="/control/accuracy">How accurate is it?</Link>
+      </div>
+    }
+  >
     <section className="card"><h2>1. Choose footage</h2><Field label="Video or picture" hint="Use only footage you are authorised to analyse. MP4 works best, up to 10 minutes.">{(a) => <input {...a} type="file" accept="video/*,image/*" disabled={!!work} onChange={(e) => { const f = e.target.files?.[0]; if (f) void open(f); }} />}</Field>
       {source && <><Field label="Which camera is it from?">{(a) => <select {...a} value={camId} disabled={!!work} onChange={(e) => { const c = cams.data?.find((x) => x.id === e.target.value); setCamId(e.target.value); setScene(c?.scene ?? { zones: [] }); setAudio(false); }}><option value="">Not one of our cameras</option>{cams.data?.filter((c) => c.active).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>}</Field>
         <Field label="When was it recorded? (optional)">{(a) => <input {...a} type="datetime-local" value={recorded} onChange={(e) => setRecorded(e.target.value)} />}</Field>

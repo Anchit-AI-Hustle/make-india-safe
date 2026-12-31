@@ -11,16 +11,34 @@ export interface LiveCctvFeed {
   updatedAt: string;
 }
 
-const ALLOWED_IMAGE_HOSTS = new Set([
-  'images.data.gov.sg',
-  's3-eu-west-1.amazonaws.com',
-  'webcams.nyctmc.org',
-  'cwwp2.dot.ca.gov',
-]);
-const FRAME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
-const CLIP_TYPE = 'video/mp4';
-const FRAME_LIMIT = 5 * 1024 * 1024;
-const CLIP_LIMIT = 15 * 1024 * 1024;
+const ALLOWED_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'video/mp4']);
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const MAX_VIDEO_BYTES = 15 * 1024 * 1024;
+
+function isAllowedPublicFeedUrl(parsed: URL): boolean {
+  if (parsed.protocol !== 'https:') return false;
+  if (parsed.hostname === 'images.data.gov.sg') return true;
+  if (parsed.hostname === 'webcams.nyctmc.org') return true;
+  if (parsed.hostname === 'cwwp2.dot.ca.gov') return true;
+  if (parsed.hostname === 's3-eu-west-1.amazonaws.com' && parsed.pathname.startsWith('/jamcams.tfl.gov.uk/')) return true;
+  return false;
+}
+
+function isPrivateOrLocalHost(hostname: string): boolean {
+  const h = hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (h === 'localhost' || h === '0.0.0.0' || h.endsWith('.local') || h.endsWith('.internal') || h.endsWith('.localhost')) return true;
+  if (h === '::1' || h.startsWith('fc') || h.startsWith('fd') || h.startsWith('fe80:')) return true;
+  const ipv4 = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (ipv4) {
+    const [a, b] = [Number(ipv4[1]), Number(ipv4[2])];
+    if (a === 10 || a === 127 || a === 0) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+  }
+  return false;
+}
 
 async function fetchJson<T>(url: string, timeoutMs = 4500): Promise<T | null> {
   const ac = new AbortController();
@@ -122,62 +140,60 @@ export async function fetchLiveCctvFeeds(): Promise<{ feeds: LiveCctvFeed[]; cou
   return { feeds, counts, fetchedAt: now };
 }
 
-export async function proxyCctvFrame(rawUrl: string | null): Promise<Response> {
-  if (!rawUrl) return new Response('Missing url', { status: 400 });
-  let parsed: URL;
-  try { parsed = new URL(rawUrl); } catch { return new Response('Invalid url', { status: 400 }); }
-  if (parsed.protocol !== 'https:' || !ALLOWED_IMAGE_HOSTS.has(parsed.hostname)) {
-    return new Response('Host not allowed', { status: 403 });
-  }
-  if (parsed.hostname === 's3-eu-west-1.amazonaws.com' && !parsed.pathname.startsWith('/jamcams.tfl.gov.uk/')) {
-    return new Response('Host not allowed', { status: 403 });
-  }
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 6000);
+async function fetchMediaStrict(parsed: URL): Promise<Response> {
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), 6000);
   try {
     const upstream = await fetch(parsed.toString(), {
-      headers: { 'user-agent': 'MakeIndiaSafe-GodsEye/1.0' },
+      signal: ac.signal,
       redirect: 'manual',
-      signal: controller.signal,
+      headers: { 'user-agent': 'MakeIndiaSafe-GodsEye/1.0' },
     });
-    if (upstream.status >= 300 && upstream.status < 400) return new Response('Upstream redirects are not allowed', { status: 403 });
-    if (!upstream.ok || !upstream.body) return new Response('Upstream unavailable', { status: 502 });
-    const contentType = (upstream.headers.get('content-type') ?? '').split(';', 1)[0]!.trim().toLowerCase();
-    if (!FRAME_TYPES.has(contentType) && contentType !== CLIP_TYPE) return new Response('Unsupported upstream content type', { status: 415 });
-    const limit = contentType === CLIP_TYPE ? CLIP_LIMIT : FRAME_LIMIT;
-    const declaredLength = Number(upstream.headers.get('content-length'));
-    if (Number.isFinite(declaredLength) && declaredLength > limit) return new Response('Upstream frame is too large', { status: 413 });
-
-    const reader = upstream.body.getReader();
-    const chunks: Uint8Array[] = [];
-    let size = 0;
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (value) {
-        size += value.byteLength;
-        if (size > limit) {
-          await reader.cancel();
-          return new Response('Upstream frame is too large', { status: 413 });
-        }
-        chunks.push(value);
-      }
+    if (upstream.status >= 300 && upstream.status < 400) {
+      return new Response('Redirects are not permitted', { status: 403 });
     }
-    const bytes = new Uint8Array(size);
-    let offset = 0;
-    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
-    return new Response(bytes, {
+    if (!upstream.ok || !upstream.body) return new Response('Upstream unavailable', { status: 502 });
+    const rawCt = (upstream.headers.get('content-type') || '').split(';')[0]!.trim().toLowerCase();
+    if (!ALLOWED_IMAGE_TYPES.has(rawCt)) {
+      return new Response('Unsupported media type', { status: 415 });
+    }
+    const maxBytes = rawCt === 'video/mp4' ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES;
+    const cl = Number(upstream.headers.get('content-length') ?? 0);
+    if (cl > maxBytes) return new Response('Media too large', { status: 413 });
+    const buf = new Uint8Array(await upstream.arrayBuffer());
+    if (buf.byteLength > maxBytes) return new Response('Media too large', { status: 413 });
+    return new Response(buf, {
       status: 200,
       headers: {
-        'content-type': contentType,
+        'content-type': rawCt,
         'cache-control': 'no-store',
         'cross-origin-resource-policy': 'same-origin',
         'x-content-type-options': 'nosniff',
       },
     });
   } catch {
-    return new Response('Upstream error', { status: 502 });
+    return new Response('Upstream error or timeout', { status: 502 });
   } finally {
-    clearTimeout(timeout);
+    clearTimeout(timer);
   }
+}
+
+export async function proxyCctvFrame(rawUrl: string | null): Promise<Response> {
+  if (!rawUrl) return new Response('Missing url', { status: 400 });
+  let parsed: URL;
+  try { parsed = new URL(rawUrl); } catch { return new Response('Invalid url', { status: 400 }); }
+  if (!isAllowedPublicFeedUrl(parsed)) {
+    return new Response('Host or path not allowed', { status: 403 });
+  }
+  return fetchMediaStrict(parsed);
+}
+
+export async function proxyCustomCameraUrl(rawUrl: string | null): Promise<Response> {
+  if (!rawUrl) return new Response('Missing url', { status: 400 });
+  let parsed: URL;
+  try { parsed = new URL(rawUrl); } catch { return new Response('Invalid url', { status: 400 }); }
+  if (parsed.protocol !== 'https:' || parsed.username || parsed.password || isPrivateOrLocalHost(parsed.hostname)) {
+    return new Response('Custom camera URL blocked by SSRF policy', { status: 403 });
+  }
+  return fetchMediaStrict(parsed);
 }

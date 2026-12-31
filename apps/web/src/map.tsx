@@ -44,7 +44,6 @@ export function PinMap({
   pick.current = onPick;
   open.current = onOpen;
   const [tilesDown, setTilesDown] = useState(false);
-  const [tileFallback, setTileFallback] = useState('');
   const [noInvert, setNoInvert] = useState(Boolean(satelliteDefault));
   const [zoomLevel, setZoomLevel] = useState(5);
 
@@ -59,39 +58,35 @@ export function PinMap({
     const dark = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { maxNativeZoom: 20, maxZoom: 22, subdomains: 'abcd', crossOrigin: 'anonymous', attribution: '&copy; OpenStreetMap &copy; CARTO' });
 
     const initial = satelliteDefault ? hybrid : osm;
-    let googleTileErrors = 0, fallbackApplied = false;
-    const baseLayers = [
-      ['Satellite Hybrid HD (z2-22)', hybrid],
-      ['Pure Satellite Ultra-HD (z2-22)', pureSat],
-      ['Esri World Imagery (z2-22)', esri],
-      ['Streets, Houses & Shops (OSM 2-22)', osm],
-      ['Tactical Dark (CARTO 2-22)', dark],
-    ] as const;
-    for (const [, base] of baseLayers) {
-      base.on('tileerror', () => {
-        if (!m.hasLayer(base)) return;
+    initial.addTo(m);
+    const layers = {
+      'Satellite Hybrid HD (z2-22)': hybrid,
+      'Pure Satellite Ultra-HD (z2-22)': pureSat,
+      'Esri World Imagery (z2-22)': esri,
+      'Streets, Houses & Shops (OSM 2-22)': osm,
+      'Tactical Dark (CARTO 2-22)': dark,
+    };
+    L.control.layers(layers, undefined, { position: 'topright' }).addTo(m);
+
+    let googleErrs = 0;
+    let fellBack = false;
+    for (const [name, lyr] of Object.entries(layers)) {
+      lyr.on('tileerror', () => {
         setTilesDown(true);
-        const isGoogle = base === hybrid || base === pureSat;
-        if (isGoogle && !fallbackApplied && ++googleTileErrors >= 3) {
-          fallbackApplied = true;
-          m.removeLayer(base);
-          esri.addTo(m);
-          setNoInvert(true);
-          setTileFallback('Google satellite tiles are unavailable. Showing Esri World Imagery instead.');
+        if ((name.includes('Satellite') || name.includes('Hybrid')) && !fellBack) {
+          googleErrs++;
+          if (googleErrs >= 3 && m.hasLayer(lyr)) {
+            fellBack = true;
+            m.removeLayer(lyr);
+            esri.addTo(m);
+            setNoInvert(true);
+          }
         }
       });
-      base.on('tileload', () => {
-        if (m.hasLayer(base)) setTilesDown(false);
-      });
+      lyr.on('tileload', () => setTilesDown(false));
     }
-    initial.addTo(m);
-    L.control.layers(Object.fromEntries(baseLayers), undefined, { position: 'topright' }).addTo(m);
 
-    m.on('baselayerchange', (e) => {
-      setNoInvert(e.name.includes('Dark') || e.name.includes('Satellite') || e.name.includes('Esri'));
-      googleTileErrors = 0;
-      if (!fallbackApplied) setTileFallback('');
-    });
+    m.on('baselayerchange', (e) => setNoInvert(e.name.includes('Dark') || e.name.includes('Satellite') || e.name.includes('Esri')));
     m.on('zoomend', () => setZoomLevel(m.getZoom()));
     setZoomLevel(m.getZoom());
     m.on('click', (e) => pick.current?.({ lat: +e.latlng.lat.toFixed(6), lon: +e.latlng.wrap().lng.toFixed(6) }));
@@ -186,7 +181,7 @@ export function PinMap({
         </div>
       )}
       <div ref={box} className={`map ${tall ? 'tall' : ''} ${noInvert ? 'no-invert' : ''}`} role="region" aria-label={label} />
-      {(tilesDown || tileFallback) && <p className="note warn" role="status">{tileFallback || 'The background map could not be loaded. Positions are still correct.'}</p>}
+      {tilesDown && <p className="note warn">The background map could not be loaded. Positions are still correct.</p>}
     </div>
   );
 }
