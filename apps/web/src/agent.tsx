@@ -371,7 +371,7 @@ export function AssessmentAgent({
             </div>
             <a className="btn small call" href="tel:112">Call 112 (Emergency)</a>
           </div>
-          <div className="agent-meter" aria-label="Microphone audio level">
+          <div className="agent-meter" role="meter" aria-label="Microphone audio level" aria-valuemin={0} aria-valuemax={100} aria-valuenow={micLevel}>
             <div className="agent-meter-fill" style={{ width: `${micLevel}%` }} />
           </div>
           <div className="row">

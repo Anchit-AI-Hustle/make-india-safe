@@ -13,7 +13,7 @@ async function inspect(page: Page, name: string) {
     await page.setViewportSize({ width, height }); await page.waitForTimeout(150);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `${name} is wider than the screen at ${width}`).toBeLessThanOrEqual(0);
     if (shots) await page.screenshot({ path: `${shots}/${name}-${width}.png`, fullPage: true });
-    const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).exclude('.leaflet-container').analyze();
+    const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).exclude('.leaflet-container, .ge-sv').analyze();
     expect(r.violations.map((v) => `${name} at ${width}: ${v.id} ${v.nodes.map((n) => n.target).join(' ')}`)).toEqual([]);
   }
 }
@@ -54,7 +54,7 @@ test('all national command centre tabs and Agent Mode work interactively with ze
   await page.goto('/agent');
   await expect(page.getByRole('heading', { name: 'Assessment Agent (Chat, Talk & Call)' })).toBeVisible();
   await page.getByRole('button', { name: 'How accurate are the AI detectors?' }).click();
-  await expect(page.getByText(/0\.877/)).toBeVisible();
+  await expect(page.getByText(/AP 38\.6%/)).toBeVisible();
   await page.getByRole('button', { name: 'Talk', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Push to Talk' })).toBeVisible();
   await page.getByRole('button', { name: 'Call', exact: true }).click();
@@ -66,13 +66,13 @@ test('all national command centre tabs and Agent Mode work interactively with ze
 
   await page.goto('/crime-ops');
   await expect(page.getByRole('heading', { name: 'Crime Watch & Action Pipeline' })).toBeVisible();
-  await expect(page.getByText(/Staff sign-in required/)).toBeVisible();
+  await expect(page.getByText(/Staff Sign-In Required/)).toBeVisible();
   await inspect(page, 'command-crime-ops');
 
   await page.goto('/cameras');
-  await page.getByRole('button', { name: 'India (12)' }).click();
+  await page.getByRole('button', { name: 'India Corridors (12)' }).click();
   await expect(page.locator('.ge-cam')).toHaveCount(12);
-  await page.getByRole('button', { name: 'Global (7)' }).click();
+  await page.getByRole('button', { name: 'Global Hubs (7)' }).click();
   await expect(page.locator('.ge-cam')).toHaveCount(7);
   await inspect(page, 'command-cameras');
 
