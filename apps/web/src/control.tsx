@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate, useOutletContext } from 'react-router';
+import { FloatingAgentWidget } from './agent.tsx';
 import { api, type Camera, type Category, type Incident, type Me, type Org, type Role } from './api.ts';
 import { CORRIDOR_NODES, GodsEyeConsole, haversineKm, StreetView360Card, type TargetLock } from './godsEye.tsx';
 import { PinMap, PlacePicker, type Pin } from './map.tsx';
@@ -28,6 +29,7 @@ export function ControlLayout({ me, refresh }: { me: Me; refresh: () => Promise<
     <nav className="tabs" aria-label="Control room, short menu">{items.slice(0, items.length > 5 ? 4 : 5).map(link)}{items.length > 5 && <button aria-expanded={more} onClick={() => setMore(true)}>More</button>}</nav>
     {more && <Dialog title="Menu" onClose={() => setMore(false)}><nav className="menu" aria-label="All pages">{items.map(link)}<Link to="/">View public site</Link></nav></Dialog>}
     {bell && <Alerts onClose={() => { setBell(false); void refresh(); }} />}
+    <FloatingAgentWidget />
   </div>;
 }
 function Alerts({ onClose }: { onClose: () => void }) {

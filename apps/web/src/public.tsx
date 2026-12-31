@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate, useOutletContext } from 'react-router';
+import { FloatingAgentWidget } from './agent.tsx';
 import { api, type PublicData } from './api.ts';
 import { CORRIDOR_NODES, GodsEyeConsole, haversineKm, proxiedFrameUrl, satelliteTileUrl, StreetView360Card, useLiveCctvNetwork, type CorridorNode, type TargetLock } from './godsEye.tsx';
 import { PinMap, PlacePicker, type Pin } from './map.tsx';
@@ -86,6 +87,7 @@ export function PublicLayout() {
         </nav>
       </Dialog>
     )}
+    <FloatingAgentWidget />
   </div>;
 }
 const usePublic = () => useOutletContext<ReturnType<typeof useLoad<PublicData>>>();

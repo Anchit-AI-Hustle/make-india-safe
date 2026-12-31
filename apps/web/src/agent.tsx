@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api } from './api.ts';
+import { useLocation } from 'react-router';
+import { api, ApiError } from './api.ts';
 import { Dialog, Page } from './ui.tsx';
 
 export interface AgentCitation {
@@ -12,6 +13,109 @@ export interface AgentAssessmentSnapshot {
   sourceName?: string;
   sha256?: string | null;
   events: { type: string; label?: string; confidence: number; startS?: number; endS?: number; explanation?: string }[];
+}
+
+const LOCAL_ACCURACY = {
+  detector: 'D-FINE nano (COCO val2017, 600 images): AP 38.6%, AP50 56.1%, median 62 ms on 4 threads. Covers person, bicycle, car, motorcycle, bus, truck, dog, cow, backpack, handbag, suitcase.',
+  fire: 'Fire head (FASDD held-out n=900, threshold 0.50): precision 87.7%, recall 94.5%, AUC 0.986, ordinary road photo false-alarm rate 1.7%.',
+  smoke: 'Smoke head (FASDD held-out n=900, threshold 0.50): precision 81.5%, recall 95.4%, AUC 0.981, ordinary road photo false-alarm rate 0.0%.',
+  crash: 'Collision head (45 unseen CCTV clips, threshold 0.66): recall 76.0%, precision 55.9%, clip false-alarm rate 75.0% (15 false alarms across 20 ordinary traffic clips). Marked experimental; requires human video review.',
+  altercation: 'Altercation head (threshold 0.677): mixed clips precision 93.4% / recall 83.6%; UCF CCTV-only precision 87.5% / recall 35.9%; bus violence split precision 72.6% / recall 43.6%.',
+};
+
+const LOCAL_LEGAL = {
+  mvAct: 'MV Act Sec 184 covers dangerous/wrong-way driving (up to Rs 5,000); Sec 122/177 covers road obstruction (Rs 1,500); Sec 128/129/194D covers triple riding and no helmet (Rs 1,000 to Rs 2,000).',
+  bns: 'BNS Sec 281 covers rash driving endangering human life; BNS Sec 304 covers snatching. Police FIRs require human officer verification.',
+  bsa63: 'Bharatiya Sakshya Adhiniyam (BSA) Sec 63 requires electronic evidence to preserve raw original hash integrity (SHA-256 of unwatermarked bytes), timestamp, device/camera identity, and a signed chain-of-custody certificate by a responsible person.',
+  article21: 'Under Article 21 (Puttaswamy judgment), blanket suspicionless X-ray or biometric scanning must pass legality, necessity, and proportionality. Make India Safe does not identify individuals or automate enforcement.',
+  emergency: 'Make India Safe does NOT replace 112 and cannot dispatch police, fire, or ambulance automatically. Always dial 112 (All Emergencies), 100 (Police), 101 (Fire), 108 (Ambulance), 1098 (Childline), or 1930 (Cyber Crime).',
+};
+
+const LOCAL_EMERGENCY_RE = [
+  /\b(call\s*112|help\s*me|bleeding|unconscious|not\s+breathing|heart\s+attack|stabbing|gunshot|shooting|active\s+fire|house\s+on\s+fire|car\s+on\s+fire|accident\s+just\s+happened|crash\s+right\s+now|being\s+attacked|assault\s+now|kidnap|bomb\s+threat|drowning|trapped)\b/i,
+  /\b(bachao|aag\s+lagi|khoon|behosh|accident\s+hua|madad\s+karo|police\s+bulao|ambulance\s+bulao)\b/i,
+];
+
+function localGroundedReply(
+  question: string,
+  language: 'en-IN' | 'hi-IN',
+  snapshot?: AgentAssessmentSnapshot | null,
+): { reply: string; citations: AgentCitation[]; emergencyFlag: boolean; suggestedActions: string[]; provider: string } {
+  const q = question.toLowerCase();
+  const isHindi = language.startsWith('hi');
+  const emergencyFlag = LOCAL_EMERGENCY_RE.some((re) => re.test(question));
+  const citations: AgentCitation[] = [];
+  const suggestedActions: string[] = [];
+  const parts: string[] = [];
+
+  if (emergencyFlag) {
+    parts.push(
+      isHindi
+        ? 'Aapatkalin sthiti me turant 112 (sabhi aapatkal), 108 (ambulance), ya 101 (fire) par call karein. Make India Safe aapatkalin sevaon ko apne aap dispatch nahi karta.'
+        : 'URGENT: If anyone is in immediate danger, dial 112 (All Emergencies), 108 (Ambulance), or 101 (Fire) right now. Make India Safe cannot dispatch emergency services automatically.',
+    );
+    citations.push({ id: 'policy-112', label: '112 ERSS Policy', detail: LOCAL_LEGAL.emergency });
+    suggestedActions.push('Call 112 immediately', 'Call 108 for ambulance', 'Move to a safe location');
+  }
+
+  if (/\b(bsa|63|admissible|court|evidence|hash|sha|certificate|fir|efir)\b/i.test(q)) {
+    parts.push(LOCAL_LEGAL.bsa63);
+    citations.push({ id: 'bsa-63', label: 'BSA Sec 63', detail: LOCAL_LEGAL.bsa63 });
+    suggestedActions.push('How accurate are the AI detectors?', 'What are MV Act Sec 184 rules?');
+  } else if (/\b(false|accura\w*|recall|precision|trust|reliable|confidence|score|model|detector\w*|benchmark|eval|why|flag)\b/i.test(q)) {
+    if (snapshot && snapshot.events.length > 0) {
+      const top = snapshot.events[0]!;
+      parts.push(`Local assessment found ${snapshot.events.length} event(s), led by ${top.label ?? top.type} (model score ${Math.round(top.confidence * 100)}/100): ${top.explanation ?? 'Detected on-device.'}`);
+    }
+    let matchedHead = false;
+    if (/\b(crash|collision)\b/i.test(q)) {
+      parts.push(LOCAL_ACCURACY.crash);
+      citations.push({ id: 'eval-crash', label: 'Crash Eval', detail: LOCAL_ACCURACY.crash });
+      matchedHead = true;
+    }
+    if (/\bfire\b/i.test(q)) {
+      parts.push(LOCAL_ACCURACY.fire);
+      citations.push({ id: 'eval-fire', label: 'Fire Eval', detail: LOCAL_ACCURACY.fire });
+      matchedHead = true;
+    }
+    if (/\bsmoke\b/i.test(q)) {
+      parts.push(LOCAL_ACCURACY.smoke);
+      citations.push({ id: 'eval-smoke', label: 'Smoke Eval', detail: LOCAL_ACCURACY.smoke });
+      matchedHead = true;
+    }
+    if (/\b(fight|altercation|assault)\b/i.test(q)) {
+      parts.push(LOCAL_ACCURACY.altercation);
+      citations.push({ id: 'eval-alt', label: 'Altercation Eval', detail: LOCAL_ACCURACY.altercation });
+      matchedHead = true;
+    }
+    if (!matchedHead) {
+      parts.push(`${LOCAL_ACCURACY.detector}\n\n${LOCAL_ACCURACY.fire}\n\n${LOCAL_ACCURACY.smoke}\n\n${LOCAL_ACCURACY.crash}`);
+      citations.push(
+        { id: 'eval-det', label: 'Detector Eval', detail: LOCAL_ACCURACY.detector },
+        { id: 'eval-fire', label: 'Fire & Smoke Eval', detail: `${LOCAL_ACCURACY.fire} ${LOCAL_ACCURACY.smoke}` },
+        { id: 'eval-crash', label: 'Crash Eval (Experimental)', detail: LOCAL_ACCURACY.crash },
+      );
+    }
+    suggestedActions.push('Explain BSA Sec 63 digital evidence', 'What are MV Act Sec 184 rules?', 'Explain Article 21 X-Ray limits');
+  } else if (/\b(law|legal|section|mv act|challan|fine|bns|penalty|punishment|184|281|304)\b/i.test(q)) {
+    parts.push(`${LOCAL_LEGAL.mvAct}\n\n${LOCAL_LEGAL.bns}`);
+    citations.push({ id: 'mv-bns', label: 'MV Act & BNS', detail: `${LOCAL_LEGAL.mvAct} ${LOCAL_LEGAL.bns}` });
+    suggestedActions.push('Explain BSA Sec 63 digital evidence', 'How accurate are the AI detectors?');
+  } else if (/\b(x-?ray|xray|thermal|privacy|article 21|puttaswamy|sensor|camera)\b/i.test(q)) {
+    parts.push(LOCAL_LEGAL.article21);
+    citations.push({ id: 'art-21', label: 'Article 21', detail: LOCAL_LEGAL.article21 });
+    suggestedActions.push('Explain BSA Sec 63 digital evidence', 'How accurate are the AI detectors?');
+  } else {
+    parts.push(
+      isHindi
+        ? 'Make India Safe Assessment Agent taiyaar hai. Aap AI detector accuracy, BSA Sec 63 digital evidence, MV Act Sec 184 / BNS rules, Article 21 privacy limits, ya safety guides ke baare mein pooch sakte hain. Aapatkal me turant 112 dial karein.'
+        : 'Make India Safe Assessment Agent is ready. Ask about D-FINE/DINOv2 AI detector accuracy, BSA Sec 63 digital evidence hashes, MV Act Sec 184 / BNS legal sections, or Article 21 X-ray privacy limits. For active emergencies, always dial 112.',
+    );
+    citations.push({ id: 'policy-112', label: 'Safety Boundary', detail: LOCAL_LEGAL.emergency });
+    suggestedActions.push('How accurate are the AI detectors?', 'Explain BSA Sec 63 digital evidence', 'What are MV Act Sec 184 rules?');
+  }
+
+  return { reply: parts.join('\n\n'), citations, emergencyFlag, suggestedActions, provider: 'grounded-local' };
 }
 
 interface ChatTurn {
@@ -171,25 +275,15 @@ export function AssessmentAgent({
     setTurns((prev) => [...prev, userTurn]);
     if (activeMode === 'call' && callStateRef.current !== 'ended') setCallState('thinking');
 
-    try {
-      const res = await api.post<{
-        sessionId: string;
-        reply: string;
-        citations: AgentCitation[];
-        emergencyFlag: boolean;
-        suggestedActions: string[];
-        provider: string;
-        latencyMs: number;
-      }>('/agent/chat', {
-        ...(sessionId ? { sessionId } : {}),
-        ...(incidentId ? { incidentId } : {}),
-        contextType: incidentId ? 'incident' : snapshot ? 'assessment' : contextType,
-        mode: activeMode,
-        language,
-        message: text,
-        ...(snapshot ? { assessmentSnapshot: snapshot } : {}),
-      });
-      setSessionId(res.sessionId);
+    const deliverReply = (res: {
+      sessionId?: string;
+      reply: string;
+      citations: AgentCitation[];
+      emergencyFlag: boolean;
+      suggestedActions: string[];
+      provider: string;
+    }) => {
+      if (res.sessionId) setSessionId(res.sessionId);
       const botTurn: ChatTurn = {
         id: `a-${Date.now()}`,
         role: 'assistant',
@@ -213,9 +307,35 @@ export function AssessmentAgent({
           }
         });
       }
+    };
+
+    try {
+      const res = await api.post<{
+        sessionId: string;
+        reply: string;
+        citations: AgentCitation[];
+        emergencyFlag: boolean;
+        suggestedActions: string[];
+        provider: string;
+        latencyMs: number;
+      }>('/agent/chat', {
+        ...(sessionId ? { sessionId } : {}),
+        ...(incidentId ? { incidentId } : {}),
+        contextType: incidentId ? 'incident' : snapshot ? 'assessment' : contextType,
+        mode: activeMode,
+        language,
+        message: text,
+        ...(snapshot ? { assessmentSnapshot: snapshot } : {}),
+      });
+      deliverReply(res);
     } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Agent request failed.');
-      if (activeMode === 'call' && callStateRef.current !== 'ended') setCallState('listening');
+      // If hosted on static Pages (404/405) or backend temporarily unreachable, answer immediately with verified grounded facts
+      if (!(e instanceof ApiError) || e.status === 0 || e.status === 404 || e.status === 405 || e.status >= 500) {
+        deliverReply(localGroundedReply(text, language, snapshot));
+      } else {
+        setErr(e.message || 'Agent request failed.');
+        if (activeMode === 'call' && callStateRef.current !== 'ended') setCallState('listening');
+      }
     } finally {
       setBusy(false);
     }
@@ -533,5 +653,33 @@ export function AgentPage() {
     >
       <AssessmentAgent contextType="public" />
     </Page>
+  );
+}
+
+export function FloatingAgentWidget() {
+  const [open, setOpen] = useState(false);
+  const loc = useLocation();
+  if (loc.pathname === '/agent') return null;
+
+  return (
+    <>
+      <button
+        type="button"
+        className="agent-fab"
+        aria-label="Open AI Assessment Agent chat"
+        onClick={() => setOpen(true)}
+      >
+        <span className="agent-fab-dot" aria-hidden="true" />
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+        </svg>
+        <span>AI Agent</span>
+      </button>
+      {open && (
+        <Dialog title="Assessment Agent (Chat, Talk & Call)" onClose={() => setOpen(false)}>
+          <AssessmentAgent contextType="public" />
+        </Dialog>
+      )}
+    </>
   );
 }

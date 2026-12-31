@@ -121,6 +121,10 @@ progress{width:100%;height:.7rem;accent-color:var(--primary)}.live{width:min(40r
 .agent-call-box{background:var(--bg);border-color:var(--primary);margin:0}
 .agent-meter{width:100%;height:.55rem;border-radius:999px;background:var(--surface-2);border:1px solid var(--border);overflow:hidden}
 .agent-meter-fill{height:100%;background:var(--ok);transition:width .08s linear}
+.agent-fab{position:fixed;right:1.25rem;bottom:4.75rem;z-index:80;display:inline-flex;align-items:center;gap:.5rem;padding:.75rem 1.05rem;border-radius:999px;border:1px solid var(--primary);background:var(--primary);color:#04111d;font:700 .9rem/1 var(--sans);cursor:pointer;box-shadow:0 10px 28px rgba(0,0,0,.45);transition:transform .15s ease,box-shadow .15s ease}
+.agent-fab:hover{transform:translateY(-2px);box-shadow:0 14px 34px rgba(0,0,0,.55)}
+.agent-fab-dot{width:.5rem;height:.5rem;border-radius:999px;background:var(--ok);box-shadow:0 0 0 3px rgba(16,185,129,.25)}
+@media(min-width:900px){.agent-fab{bottom:1.5rem;right:1.5rem}}
 @media(min-width:1024px){.ge-split.ge-mode-split{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}.ge-split.ge-mode-split .map.tall{height:100%;min-height:32rem}}
 
 @media(max-width:640px){.site .top{flex-wrap:wrap}.site .top nav{order:3;width:100%;margin:0 -.25rem -.6rem;flex-wrap:wrap}.site .top nav a{flex:1 1 auto;text-align:center;padding:.55rem .4rem;font-size:.9rem}.site main{padding-top:1.5rem}.who{display:none}.found label{grid-template-columns:auto 1fr}.found label>span{grid-column:1/-1}.found img{width:100%}.facts{grid-template-columns:1fr;gap:0}.facts dd{margin-bottom:.5rem}}
