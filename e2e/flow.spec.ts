@@ -64,6 +64,10 @@ test('all national command centre tabs and Agent Mode work interactively with ze
   await expect(page.getByText(/Active Emergency Detected:/)).toBeVisible();
   await inspect(page, 'agent-mode');
 
+  await page.goto('/behavior-ai');
+  await expect(page.getByRole('heading', { name: 'Behavioral & Threat-Anticipation AI' })).toBeVisible();
+  await inspect(page, 'command-behavior-ai');
+
   await page.goto('/crime-ops');
   await expect(page.getByRole('heading', { name: 'Crime Watch & Action Pipeline' })).toBeVisible();
   await expect(page.getByText(/Staff Sign-In Required/)).toBeVisible();
