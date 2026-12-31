@@ -40,7 +40,7 @@ test('gods eye view triangulates corridors, hands off cameras, and loads street 
   await page.getByRole('button', { name: 'Handoff Next Cam ->' }).click();
   await expect(page.getByText(/HANDOFF \(3\/3\)/)).toBeVisible();
   await page.getByRole('button', { name: 'East' }).click();
-  await expect(page.locator('iframe[title="Real Street View 360"]')).toHaveAttribute('src', /https:\/\/maps\.google\.com\/maps\?.*cbp=12,90,/);
+  await expect(page.locator('iframe[title="Real Street View 360"]')).toHaveAttribute('src', /https:\/\/www\.google\.com\/maps\/embed\?.*!3f90!/);
   await inspect(page, 'gods-eye');
   expect(bad).toEqual([]);
 });

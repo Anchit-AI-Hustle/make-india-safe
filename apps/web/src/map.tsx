@@ -120,6 +120,24 @@ export function PinMap({
     });
   }, [focus?.lat, focus?.lon, focus?.zoom, peerKey]);
 
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const [isFull, setIsFull] = useState(false);
+
+  useEffect(() => {
+    const onFs = () => {
+      setIsFull(document.fullscreenElement === wrapRef.current);
+      setTimeout(() => map.current?.invalidateSize(), 120);
+    };
+    document.addEventListener('fullscreenchange', onFs);
+    return () => document.removeEventListener('fullscreenchange', onFs);
+  }, []);
+
+  const toggleFull = () => {
+    if (!wrapRef.current) return;
+    if (document.fullscreenElement === wrapRef.current) void document.exitFullscreen();
+    else void wrapRef.current.requestFullscreen?.().catch(() => {});
+  };
+
   const setZoom = (z: number) => {
     const m = map.current;
     if (!m) return;
@@ -130,7 +148,7 @@ export function PinMap({
   const depthLabel = zoomLevel >= 20 ? 'MAX ROOFTOP / SHOPS' : zoomLevel >= 17 ? 'STREET / INTERSECTION' : zoomLevel >= 12 ? 'METRO SECTOR' : zoomLevel >= 5 ? 'NATIONAL GRID' : 'ORBITAL VIEW';
 
   return (
-    <div className="map-wrap">
+    <div ref={wrapRef} className={`map-wrap${isFull ? ' map-fs' : ''}`}>
       {satelliteDefault && (
         <div className="row between" style={{ gap: '.35rem' }}>
           <span className="tag st-resolved">OPTICAL ZOOM {zoomLevel.toFixed(1)} | {depthLabel}</span>
@@ -141,6 +159,7 @@ export function PinMap({
             <button type="button" className="btn small" onClick={() => setZoom(17)}>Street</button>
             <button type="button" className="btn small" onClick={() => setZoom(20)}>Rooftop (z20)</button>
             <button type="button" className="btn small primary" onClick={() => setZoom(22)}>Max Detail (z22)</button>
+            <button type="button" className="btn small" onClick={toggleFull}>{isFull ? 'Exit Fullscreen' : 'Fullscreen'}</button>
           </div>
         </div>
       )}

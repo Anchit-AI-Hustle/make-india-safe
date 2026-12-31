@@ -752,8 +752,8 @@ export function StreetView360Card({
     return () => { alive = false; ac.abort(); };
   }, [target.lat, target.lon]);
 
-  const svSrc = `https://maps.google.com/maps?q=&layer=c&cbll=${target.lat},${target.lon}&cbp=12,${target.heading},0,0,0&output=svembed`;
-  const satSrc = `https://maps.google.com/maps?q=${target.lat},${target.lon}&t=k&z=21&output=embed`;
+  const svSrc = `https://www.google.com/maps/embed?origin=mfe&pb=!6m7!1m6!2m2!1d${target.lat}!2d${target.lon}!3f${target.heading}!4f0!5f1`;
+  const satSrc = `https://www.google.com/maps/embed?origin=mfe&pb=!1m4!2m1!1s${target.lat},${target.lon}!5e1!6i21`;
   const ext = `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${target.lat},${target.lon}&heading=${target.heading}`;
 
   return (

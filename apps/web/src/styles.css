@@ -106,9 +106,13 @@ progress{width:100%;height:.7rem;accent-color:var(--primary)}.live{width:min(40r
 .ge-split{display:grid;gap:1rem;align-items:stretch;margin-bottom:1rem}.ge-split>*{min-width:0;margin-bottom:0}
 .ge-sv-card{display:grid;grid-template-rows:auto 1fr}
 .ge-sv{width:100%;height:min(34rem,58dvh);min-height:20rem;border:1px solid var(--border);border-radius:var(--r);display:block;background:#0b1220}
+.ge-mode-full-map .map.tall{height:min(78dvh,50rem)!important;min-height:30rem}
+.ge-mode-full-360 .ge-sv{height:min(78dvh,50rem);min-height:30rem}
+.map-fs{background:var(--bg);padding:.75rem;display:grid;grid-template-rows:auto 1fr;height:100dvh!important;width:100vw!important;margin:0!important}
+.map-fs .map,.map-fs .map.tall{height:100%!important;min-height:0!important}
 .cmd-code{font:700 .7rem/1 var(--mono);padding:.15rem .3rem;border-radius:4px;background:var(--surface-2);border:1px solid var(--border);color:var(--primary);margin-right:.35rem}
 .desk-foot{margin-top:2rem;border-top:1px solid var(--border);padding:1.25rem 0 0;display:flex;flex-wrap:wrap;gap:.5rem 2rem;justify-content:space-between;color:var(--muted);font-size:.9rem}.desk-foot a{margin-right:1.25rem}
-@media(min-width:1024px){.ge-split{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}.ge-split .map.tall{height:100%;min-height:32rem}}
+@media(min-width:1024px){.ge-split.ge-mode-split{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}.ge-split.ge-mode-split .map.tall{height:100%;min-height:32rem}}
 
 @media(max-width:640px){.site .top{flex-wrap:wrap}.site .top nav{order:3;width:100%;margin:0 -.25rem -.6rem;flex-wrap:wrap}.site .top nav a{flex:1 1 auto;text-align:center;padding:.55rem .4rem;font-size:.9rem}.site main{padding-top:1.5rem}.who{display:none}.found label{grid-template-columns:auto 1fr}.found label>span{grid-column:1/-1}.found img{width:100%}.facts{grid-template-columns:1fr;gap:0}.facts dd{margin-bottom:.5rem}}
 @media(min-width:900px){.public-grid{grid-template-columns:minmax(0,1.9fr) minmax(16rem,1fr);gap:2rem}.two{grid-template-columns:repeat(2,minmax(0,1fr))}.two.wide{grid-template-columns:minmax(0,1.7fr) minmax(0,1fr)}
