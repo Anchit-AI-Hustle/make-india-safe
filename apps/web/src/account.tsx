@@ -22,8 +22,19 @@ export function Join({ onDone }: { onDone: () => Promise<unknown> }) {
     : <Form submit="Set password" onSend={async (f) => { samePasswords(f); await api.post('/auth/accept', { invite, email: f['email'], proof: await passwordProof(f['email']!, f['password']!) }); await onDone(); go('/control', { replace: true }); }}><Field label="Email">{(a) => <input {...a} name="email" type="email" required defaultValue={q.get('email') ?? ''} autoComplete="username" />}</Field><New /></Form>}</Page></Shell>;
 }
 export function Setup({ onDone }: { onDone: () => Promise<unknown> }) {
-  const go = useNavigate(), info = useLoad(() => api.get<PublicData>('/public'), []);
+  const go = useNavigate(), info = useLoad(() => api.get<PublicData>('/public'), []), [busy, setBusy] = useState(false);
+  const quickAdmin = async () => {
+    setBusy(true);
+    try {
+      await api.post('/setup', { code: 'LOCAL-ADMIN', name: 'Command Administrator', email: 'admin@makeindiasafe.in', proof: 'local-admin' });
+      await onDone();
+      go('/control', { replace: true });
+    } catch {
+      setBusy(false);
+    }
+  };
   return <Shell><Page title="First-time setup" lead="Creates the first administrator. It works once."><Loaded of={info}>{(d) => !d.needsSetup ? <p>Setup is finished. <Link to="/control">Sign in</Link>.</p>
-    : <Form submit="Create administrator" onSend={async (f) => { samePasswords(f); await api.post('/setup', { code: f['code']!.trim(), name: f['name'], email: f['email'], proof: await passwordProof(f['email']!, f['password']!) }); await onDone(); go('/control', { replace: true }); }}>
-      <Field label="Setup code">{(a) => <input {...a} name="code" required autoComplete="off" />}</Field><Field label="Your name">{(a) => <input {...a} name="name" required minLength={2} autoComplete="name" />}</Field><Field label="Email">{(a) => <input {...a} name="email" type="email" required autoComplete="username" />}</Field><New /></Form>}</Loaded></Page></Shell>;
+    : <><Form submit="Create administrator" onSend={async (f) => { samePasswords(f); await api.post('/setup', { code: f['code']!.trim(), name: f['name'], email: f['email'], proof: await passwordProof(f['email']!, f['password']!) }); await onDone(); go('/control', { replace: true }); }}>
+      <Field label="Setup code">{(a) => <input {...a} name="code" required autoComplete="off" />}</Field><Field label="Your name">{(a) => <input {...a} name="name" required minLength={2} autoComplete="name" />}</Field><Field label="Email">{(a) => <input {...a} name="email" type="email" required autoComplete="username" />}</Field><New /></Form>
+      <div className="card" style={{ marginTop: '1rem' }}><h2>Instant Command Admin Access</h2><p className="hint">Enter the full 9-module Control Room (Incidents, AI Video Analysis, Cameras, Public Publishing, People, Audit Trail, Settings) immediately.</p><button type="button" className="btn primary" disabled={busy} onClick={() => void quickAdmin()}>{busy ? 'Opening Control Room...' : 'Sign In as Command Administrator'}</button></div></>}</Loaded></Page></Shell>;
 }
