@@ -92,12 +92,12 @@ export function proxiedFrameUrl(rawUrl: string, tick = 0): string {
   return `/api/v1/cctv/frame?url=${encodeURIComponent(rawUrl)}&t=${tick}`;
 }
 
-export function satelliteTileUrl(lat: number, lon: number, z = 17): string {
+export function satelliteTileUrl(lat: number, lon: number, z = 18): string {
   const n = 2 ** z;
   const x = Math.floor(((lon + 180) / 360) * n);
   const latRad = (lat * Math.PI) / 180;
   const y = Math.floor(((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * n);
-  return `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`;
+  return `https://mt1.google.com/vt/lyrs=y&x=${x}&y=${y}&z=${z}`;
 }
 
 let cachedLive: { feeds: LiveCctvFeed[]; counts: Record<string, number>; fetchedAt: string } | null = null;
@@ -739,28 +739,53 @@ export function StreetView360Card({
   onRotate: (heading: number) => void;
   cardRef?: React.RefObject<HTMLElement | null>;
 }) {
-  const src = `https://maps.google.com/maps?q=&layer=c&cbll=${target.lat},${target.lon}&cbp=12,${target.heading},0,0,0&output=svembed`;
+  const [viewMode, setViewMode] = useState<'sv360' | 'sat21'>('sv360');
+  const [address, setAddress] = useState('');
+
+  useEffect(() => {
+    let alive = true;
+    const ac = new AbortController();
+    fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${target.lat}&lon=${target.lon}&zoom=18`, { signal: ac.signal })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { display_name?: string } | null) => { if (alive && d?.display_name) setAddress(d.display_name); })
+      .catch(() => {});
+    return () => { alive = false; ac.abort(); };
+  }, [target.lat, target.lon]);
+
+  const svSrc = `https://maps.google.com/maps?q=&layer=c&cbll=${target.lat},${target.lon}&cbp=12,${target.heading},0,0,0&output=svembed`;
+  const satSrc = `https://maps.google.com/maps?q=${target.lat},${target.lon}&t=k&z=21&output=embed`;
   const ext = `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${target.lat},${target.lon}&heading=${target.heading}`;
+
   return (
     <section ref={cardRef} className="card ge-sv-card">
       <div className="row between">
         <div>
-          <h2>Real Street View 360: {target.label}</h2>
+          <h2>{viewMode === 'sv360' ? `Real Street View 360: ${target.label}` : `Ultra-HD Rooftop Satellite (z21): ${target.label}`}</h2>
           <p className="hint">
-            {target.lat.toFixed(5)}, {target.lon.toFixed(5)} | Heading {target.heading} deg | Click any road or live camera pin on the map to inspect.
+            {target.lat.toFixed(5)}, {target.lon.toFixed(5)} | Heading {target.heading} deg{address ? ` | ${address}` : ''}
           </p>
         </div>
         <div className="row">
-          <button type="button" className="btn small" onClick={() => onRotate(0)}>North</button>
-          <button type="button" className="btn small" onClick={() => onRotate(90)}>East</button>
-          <button type="button" className="btn small" onClick={() => onRotate(180)}>South</button>
-          <button type="button" className="btn small" onClick={() => onRotate(270)}>West</button>
-          <a className="btn small primary" href={ext} target="_blank" rel="noreferrer">Open Fullscreen 360</a>
+          <div className="seg" role="group" aria-label="Optical detail mode">
+            <button aria-pressed={viewMode === 'sv360'} onClick={() => setViewMode('sv360')}>Street View 360</button>
+            <button aria-pressed={viewMode === 'sat21'} onClick={() => setViewMode('sat21')}>Rooftop z21</button>
+          </div>
+          {viewMode === 'sv360' && (
+            <>
+              <button type="button" className="btn small" onClick={() => onRotate((target.heading + 315) % 360)}>-45</button>
+              <button type="button" className="btn small" onClick={() => onRotate(0)}>N</button>
+              <button type="button" className="btn small" onClick={() => onRotate(90)}>East</button>
+              <button type="button" className="btn small" onClick={() => onRotate(180)}>S</button>
+              <button type="button" className="btn small" onClick={() => onRotate(270)}>W</button>
+              <button type="button" className="btn small" onClick={() => onRotate((target.heading + 45) % 360)}>+45</button>
+            </>
+          )}
+          <a className="btn small primary" href={ext} target="_blank" rel="noreferrer">Fullscreen 360</a>
         </div>
       </div>
       <iframe
         className="ge-sv"
-        src={src}
+        src={viewMode === 'sv360' ? svSrc : satSrc}
         title="Real Street View 360"
         loading="lazy"
         referrerPolicy="no-referrer-when-downgrade"

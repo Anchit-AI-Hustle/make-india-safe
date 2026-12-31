@@ -7,7 +7,7 @@ const shots = process.env['SHOTS'];
 test.describe.configure({ mode: 'serial' });
 
 /** The background map comes from another server, so its pictures are the one failure that is not ours. */
-function watch(page: Page) { const bad: string[] = []; page.on('console', (m) => { if (['error', 'warning'].includes(m.type()) && !/(openstreetmap|arcgisonline|\/api\/v1\/cctv\/frame)/.test(m.text() + m.location().url)) bad.push(m.text()); }); page.on('pageerror', (e) => bad.push(e.message)); return bad; }
+function watch(page: Page) { const bad: string[] = []; page.on('console', (m) => { if (['error', 'warning'].includes(m.type()) && !/(openstreetmap|arcgisonline|mt[0-3]\.google\.com|\/api\/v1\/cctv\/frame)/.test(m.text() + m.location().url)) bad.push(m.text()); }); page.on('pageerror', (e) => bad.push(e.message)); return bad; }
 async function inspect(page: Page, name: string) {
   for (const [width, height] of SIZES) {
     await page.setViewportSize({ width, height }); await page.waitForTimeout(150);
