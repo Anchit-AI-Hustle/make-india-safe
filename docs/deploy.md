@@ -1,12 +1,14 @@
 # Deploying
 
-The product is one Cloudflare Worker. The free plan is enough to start. No D1 or R2 is needed.
+The product is one Cloudflare Worker backed by Cloudflare D1 (zero Durable Objects, 100% compatible with Cloudflare Workers Free tier).
 
 ## With Wrangler
 
 ```bash
-npm ci && npm run check
+npm ci && npm run typecheck && npm run build
 npx wrangler login
+npx wrangler d1 create make-india-safe-db
+# Put the returned database_id into wrangler.jsonc under d1_databases[0].database_id
 npx wrangler deploy
 APP_SECRET=$(openssl rand -base64 32); echo "$APP_SECRET"      # save this in a password manager now
 printf %s "$APP_SECRET" | npx wrangler secret put APP_SECRET
@@ -16,16 +18,7 @@ Set `APP_SECRET` before anyone signs in, and never change it afterwards. Cloudfl
 
 ### Moving the domain from Cloudflare Pages
 
-A Cloudflare Pages project named `make-india-safe` is connected to this repository and holds the domain. It publishes the files of `main` as they are and cannot run this product. Do the steps in this order, so that the domain is empty only for a moment:
-
-1. Deploy the Worker without the domain: remove the `routes` line from `wrangler.jsonc` for this first deployment, then check the product on its `workers.dev` address.
-2. In the Pages project, open Custom domains and remove `make-india-safe.anchit-tandon.com`. Under Settings, disconnect the repository or pause its deployments.
-3. Put the `routes` line back and run `npx wrangler deploy` again.
-4. Merge, if you have not already.
-
-## With the Cloudflare dashboard
-
-Workers and Pages, Create, Import a repository. Build command `npm ci`, deploy command `npx wrangler deploy`. Add `APP_SECRET` as a secret.
+A Cloudflare Pages project named `make-india-safe` may still hold the custom domain `make-india-safe.anchit-tandon.com`. Remove `make-india-safe.anchit-tandon.com` from that Pages project under Custom domains (and pause/disconnect its Git deployments) before running `npx wrangler deploy`, so the Worker binds the domain cleanly.
 
 ## First administrator
 
@@ -33,16 +26,7 @@ Open `/setup` and enter the one-time code. Only its hash is in `wrangler.jsonc`.
 
 ## Check it
 
-1. `/api/v1/session` answers `{"signedIn":false}`.
-2. The home page loads with no console errors.
-3. Sign in, open Analyse and run a short clip.
-4. Raise an incident, verify it, assign it and resolve it.
-5. Records shows the audit record as intact.
-
-## Connect a camera
-
-Add it under Cameras with its owner and legal basis, then create a connection key. On a machine on the camera's network:
-
-```bash
-MIS_KEY=... MIS_CAMERA_URL=rtsp://... npm run edge -- --server https://make-india-safe.anchit-tandon.com
-```
+1. `/api/v1/health` answers `{"ok":true,"storage":"d1",...}`.
+2. `/gods-eye` loads the God's Eye India-First & Global Triangulation Grid, HD zoom 2-22 map, and embedded Real Street View 360.
+3. `/api/v1/session` answers `{"signedIn":false}`.
+4. Sign in, open Analyse and run a short clip, or inspect `/control/map`.

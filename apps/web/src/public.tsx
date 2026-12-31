@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate, useOutletContext } from 'react-router';
 import { api, type PublicData } from './api.ts';
-import { loadCases } from './command.tsx';
 import { CORRIDOR_NODES, GodsEyeConsole, haversineKm, proxiedFrameUrl, satelliteTileUrl, StreetView360Card, useLiveCctvNetwork, type CorridorNode, type TargetLock } from './godsEye.tsx';
 import { PinMap, PlacePicker, type Pin } from './map.tsx';
 import { ago, Dialog, Empty, Field, Form, HELPLINES, Loaded, Mark, Page, useLoad, when } from './ui.tsx';
@@ -95,9 +94,7 @@ export function Notices() {
   const go = useNavigate();
   const [quickQ, setQuickQ] = useState('');
   const liveNet = useLiveCctvNetwork();
-  const cases = useMemo(() => loadCases(), []);
-  const pendingCases = cases.filter((c) => !c.verified).length;
-  const challans = cases.filter((c) => c.challanId).length;
+  const ops = useLoad(() => api.get<{ metrics: { openIncidents: number; responseUnits: number; availableUnits: number } }>('/public/ops'), [], 60_000);
   const indiaCams = CORRIDOR_NODES.filter((n) => n.region === 'india');
   const pins = useMemo(() => (d.data?.advisories ?? []).filter((a) => a.lat !== null).map((a) => ({ id: a.id, lat: a.lat!, lon: a.lon!, tone: ({ danger: 'critical', caution: 'medium', info: 'info' } as const)[a.level], title: a.title, text: a.area })), [d.data]);
 
@@ -128,10 +125,10 @@ export function Notices() {
 
   return <Page title="Make India Safe Command" lead={d.data?.welcome || "Unified real-time CCTV network, India-first God's Eye satellite view, Crime Ops, Crash Studio, X-Ray screening, 112 dispatch, and public safety notices."}>
     <dl className="figures">
-      <div><dt>Live CCTV feeds online</dt><dd><Link to="/cameras">{liveNet.feeds.length || 19}</Link></dd></div>
-      <div><dt>India primary corridors</dt><dd><Link to="/gods-eye">{indiaCams.length}</Link></dd></div>
-      <div className={pendingCases > 0 ? 'hot' : ''}><dt>Pending Crime Ops</dt><dd><Link to="/crime-ops">{pendingCases}</Link></dd></div>
-      <div><dt>e-Challans issued</dt><dd><Link to="/crime-ops">{challans}</Link></dd></div>
+      <div><dt>Live public CCTV streams</dt><dd><Link to="/cameras">{liveNet.feeds.length}</Link></dd></div>
+      <div><dt>India ICCC map corridors (Satellite / 360)</dt><dd><Link to="/gods-eye">{indiaCams.length}</Link></dd></div>
+      <div><dt>Active incidents</dt><dd><Link to="/crime-ops">{ops.data?.metrics.openIncidents ?? 'Loading'}</Link></dd></div>
+      <div><dt>Available response units</dt><dd><Link to="/dispatch">{ops.data?.metrics.availableUnits ?? 'Loading'}</Link></dd></div>
     </dl>
 
     <section className="card">
@@ -183,7 +180,7 @@ export function Notices() {
               <img className="ge-sat-img" src={satelliteTileUrl(n.lat, n.lon, 17)} alt={`Satellite aerial of ${n.name}`} loading="lazy" crossOrigin="anonymous" />
               <div className="ge-reticle" aria-hidden="true" />
               <div className="ge-hud-top">
-                <span className="ge-pill locked">INDIA ICCC</span>
+                <span className="ge-pill">MAP CORRIDOR (SAT/360)</span>
                 <span className="ge-pill">{n.id}</span>
               </div>
             </div>
@@ -199,13 +196,13 @@ export function Notices() {
 
     <div className="cards">
       <section className="card">
-        <div className="row between"><h2>Crime Ops Pipeline</h2><span className="tag st-new">{pendingCases} pending</span></div>
-        <p className="hint">Human-gated verification, MV Act e-Challans, BSA Sec 63 SHA-256 e-FIR digests, 112 help dispatch, and citizen delivery.</p>
+        <div className="row between"><h2>Crime Ops</h2><span className="tag">Staff controls</span></div>
+        <p className="hint">Staff can review incidents and record auditable enforcement actions. Public visitors can see only anonymized status; records do not submit official notices or dispatch emergency services.</p>
         <Link className="btn primary" to="/crime-ops">Open Crime Ops</Link>
       </section>
       <section className="card">
-        <div className="row between"><h2>19-Camera CCTV Wall</h2><span className="tag st-resolved">12 IN + 7 GLB</span></div>
-        <p className="hint">Real satellite aerials for all 19 Indian ICCC and international corridors with instant God's Eye &amp; Street View 360 lock.</p>
+        <div className="row between"><h2>Live CCTV and India Map Corridors</h2><span className="tag st-resolved">{liveNet.feeds.length} live streams</span></div>
+        <p className="hint">Live public CCTV streams are counted separately from the 12 static India ICCC map corridors, which show satellite imagery and Street View 360 rather than live cameras.</p>
         <Link className="btn primary" to="/cameras">Open CCTV Wall</Link>
       </section>
       <section className="card">
@@ -278,9 +275,10 @@ export function Report() {
 export const Guides = () => <Page title="What to do" lead="Short steps for the first few minutes. These pages also open without a connection once you have visited them."><Helplines /><div className="cards">{GUIDES.map((g) => <section key={g.title} className="card"><h2>{g.title}</h2><ol>{g.steps.map((s) => <li key={s}>{s}</li>)}</ol></section>)}</div></Page>;
 
 export const Privacy = () => <Page title="Privacy"><div className="card prose">
-  <h2>If you only read notices</h2><p>No account is needed and nothing about you is kept. The map pictures come from OpenStreetMap, which sees your internet address when the map loads.</p>
-  <h2>If you send a report</h2><p>Your description, the place and any contact detail go to the organisation you choose. Contact details are encrypted. If you search for a place by name, that search goes to OpenStreetMap.</p>
+  <h2>If you only read notices</h2><p>No account is needed and this site does not store a reading history. Depending on the map view, your browser connects to OpenStreetMap tile servers, CARTO, Esri World Imagery, Google Maps tiles, and Google Maps Street View embeds. Those providers receive the network information needed to serve their content. Search and reverse-geocoding requests are sent to OpenStreetMap's Nominatim service.</p>
+  <h2>If you send a report</h2><p>Your description, the place and any contact detail go to the organisation you choose. Contact details are encrypted. Place-name search and reverse-geocoding use Nominatim; map tiles and Street View use the providers listed above.</p>
   <h2>Video</h2><p>Staff must record who authorised each camera, and the legal basis for any other footage they use. Analysis happens on the staff member's own device or beside the camera. The video is not uploaded; only the still pictures attached to an incident are, and they are encrypted.</p><p>There is no face recognition. The software points out possible events, and a person must check each one before anything happens.</p>
+  <h2>Voice and transcripts</h2><p>This application does not currently provide Agent Mode voice calls or server-side transcription. Browser speech-recognition features, when added, will require microphone permission. Audio and transcripts will not be attached to an incident unless an authenticated staff user explicitly chooses to save them.</p>
   <h2>How long records are kept</h2><p>Dismissed incidents and pictures are deleted after a set number of days. Records needed for a legal case can be held longer. Opening an incident or a picture is recorded.</p>
 </div></Page>;
 

@@ -180,6 +180,8 @@ async function sha256Blob(blob: Blob): Promise<string> {
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+const reverseGeocodeCache = new Map<string, string>();
+
 export interface CapturedFrame {
   id: string;
   camId: string;
@@ -187,6 +189,7 @@ export interface CapturedFrame {
   lat: number;
   lon: number;
   capturedAt: string;
+  source: 'live-feed' | 'satellite-map' | 'local-webcam';
   sha256: string;
   dataUrl: string;
   blob: Blob;
@@ -397,7 +400,8 @@ export function GodsEyeConsole({
   };
 
   const captureFromImage = async (n: CorridorNode) => {
-    setCaptureMsg(`Capturing real-time frame from ${n.id}...`);
+    const isLiveFeed = Boolean(n.liveImageUrl);
+    setCaptureMsg(`Capturing ${isLiveFeed ? 'live CCTV snapshot' : 'satellite map tile'} from ${n.id}...`);
     try {
       const srcUrl = n.liveImageUrl
         ? (n.provider === 'custom' ? n.liveImageUrl : proxiedFrameUrl(n.liveImageUrl, Date.now()))
@@ -406,24 +410,27 @@ export function GodsEyeConsole({
       img.crossOrigin = 'anonymous';
       await new Promise<void>((ok, no) => {
         img.onload = () => ok();
-        img.onerror = () => no(new Error('Could not load live frame for capture.'));
+        img.onerror = () => no(new Error(`Could not load ${isLiveFeed ? 'live frame' : 'satellite map tile'} for capture.`));
         img.src = srcUrl;
       });
-      const w = Math.max(480, img.naturalWidth || 640);
-      const h = Math.max(300, img.naturalHeight || 360);
-      const cv = document.createElement('canvas');
-      cv.width = w; cv.height = h + 32;
-      const ctx = cv.getContext('2d')!;
-      ctx.drawImage(img, 0, 0, w, h);
+      const w = img.naturalWidth || 640;
+      const h = img.naturalHeight || 360;
+      const rawCanvas = document.createElement('canvas');
+      rawCanvas.width = w; rawCanvas.height = h;
+      rawCanvas.getContext('2d')!.drawImage(img, 0, 0, w, h);
+      const rawBlob = await new Promise<Blob>((ok, no) => rawCanvas.toBlob((b) => (b ? ok(b) : no(new Error('Blob failed'))), 'image/png'));
+      const sha256 = await sha256Blob(rawBlob);
+      const annotatedCanvas = document.createElement('canvas');
+      annotatedCanvas.width = w; annotatedCanvas.height = h + 32;
+      const ctx = annotatedCanvas.getContext('2d')!;
+      ctx.drawImage(rawCanvas, 0, 0);
       const stamp = `${new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', hour12: false })} IST`;
       ctx.fillStyle = '#030712';
       ctx.fillRect(0, h, w, 32);
       ctx.fillStyle = '#38bdf8';
       ctx.font = 'bold 12px monospace';
       ctx.fillText(`MAKE INDIA SAFE | ${n.id} | ${n.lat.toFixed(5)}, ${n.lon.toFixed(5)} | ${stamp}`, 10, h + 20);
-      const blob = await new Promise<Blob>((ok, no) => cv.toBlob((b) => (b ? ok(b) : no(new Error('Blob failed'))), 'image/png'));
-      const sha256 = await sha256Blob(blob);
-      const dataUrl = cv.toDataURL('image/png');
+      const dataUrl = annotatedCanvas.toDataURL('image/png');
       setCaptures((prev) => [{
         id: `${n.id}-${Date.now()}`,
         camId: n.id,
@@ -431,11 +438,12 @@ export function GodsEyeConsole({
         lat: n.lat,
         lon: n.lon,
         capturedAt: stamp,
+        source: isLiveFeed ? 'live-feed' : 'satellite-map',
         sha256,
         dataUrl,
-        blob,
+        blob: rawBlob,
       }, ...prev.slice(0, 5)]);
-      setCaptureMsg(`Captured real-time frame from ${n.id} (SHA-256: ${sha256.slice(0, 16)}...)`);
+      setCaptureMsg(`Captured ${isLiveFeed ? 'live CCTV snapshot' : 'satellite map tile'} from ${n.id} (raw PNG SHA-256: ${sha256.slice(0, 16)}...)`);
     } catch (e) {
       setCaptureMsg(e instanceof Error ? e.message : 'Frame capture failed.');
     }
@@ -445,17 +453,21 @@ export function GodsEyeConsole({
     const v = localVideoRef.current;
     if (!v || !v.videoWidth) return;
     const cv = document.createElement('canvas');
-    cv.width = v.videoWidth; cv.height = v.videoHeight + 32;
+    cv.width = v.videoWidth; cv.height = v.videoHeight;
     const ctx = cv.getContext('2d')!;
     ctx.drawImage(v, 0, 0, v.videoWidth, v.videoHeight);
+    const rawBlob = await new Promise<Blob>((ok, no) => cv.toBlob((b) => (b ? ok(b) : no(new Error('Capture failed'))), 'image/png'));
+    const sha256 = await sha256Blob(rawBlob);
+    const annotatedCanvas = document.createElement('canvas');
+    annotatedCanvas.width = v.videoWidth; annotatedCanvas.height = v.videoHeight + 32;
+    const annotatedCtx = annotatedCanvas.getContext('2d')!;
+    annotatedCtx.drawImage(cv, 0, 0);
     const stamp = `${new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', hour12: false })} IST`;
-    ctx.fillStyle = '#030712';
-    ctx.fillRect(0, v.videoHeight, cv.width, 32);
-    ctx.fillStyle = '#34d399';
-    ctx.font = 'bold 12px monospace';
-    ctx.fillText(`MAKE INDIA SAFE | LOCAL-CAM | ${target.lat.toFixed(5)}, ${target.lon.toFixed(5)} | ${stamp}`, 10, v.videoHeight + 20);
-    const blob = await new Promise<Blob>((ok, no) => cv.toBlob((b) => (b ? ok(b) : no(new Error('Capture failed'))), 'image/png'));
-    const sha256 = await sha256Blob(blob);
+    annotatedCtx.fillStyle = '#030712';
+    annotatedCtx.fillRect(0, v.videoHeight, cv.width, 32);
+    annotatedCtx.fillStyle = '#34d399';
+    annotatedCtx.font = 'bold 12px monospace';
+    annotatedCtx.fillText(`MAKE INDIA SAFE | LOCAL-CAM | ${target.lat.toFixed(5)}, ${target.lon.toFixed(5)} | ${stamp}`, 10, v.videoHeight + 20);
     setCaptures((prev) => [{
       id: `LOCAL-${Date.now()}`,
       camId: 'LOCAL-WEBCAM',
@@ -463,11 +475,12 @@ export function GodsEyeConsole({
       lat: target.lat,
       lon: target.lon,
       capturedAt: stamp,
+      source: 'local-webcam',
       sha256,
-      dataUrl: cv.toDataURL('image/png'),
-      blob,
+      dataUrl: annotatedCanvas.toDataURL('image/png'),
+      blob: rawBlob,
     }, ...prev.slice(0, 5)]);
-    setCaptureMsg(`Captured real-time local camera frame (SHA-256: ${sha256.slice(0, 16)}...)`);
+    setCaptureMsg(`Captured local webcam frame (raw PNG SHA-256: ${sha256.slice(0, 16)}...)`);
   };
 
   const runAiOnCapture = async (cap: CapturedFrame) => {
@@ -685,7 +698,7 @@ export function GodsEyeConsole({
       {captures.length > 0 && (
         <section className="card">
           <div className="row between">
-            <h3>Captured Real-Time Imaging ({captures.length})</h3>
+            <h3>Captured Imaging ({captures.length})</h3>
             <button type="button" className="btn small" onClick={() => setCaptures([])}>Clear Captures</button>
           </div>
           <div className="ge-grid">
@@ -694,10 +707,16 @@ export function GodsEyeConsole({
                 <img src={cap.dataUrl} alt={`Captured frame from ${cap.camName}`} style={{ width: '100%', display: 'block' }} />
                 <div className="ge-cam-body">
                   <strong>{cap.camId}: {cap.camName}</strong>
+                  <small>{cap.source === 'live-feed' ? 'Live public CCTV snapshot' : cap.source === 'satellite-map' ? 'Static satellite map tile, not CCTV' : 'Local webcam frame'}</small>
                   <small>{cap.capturedAt}</small>
                   <small>SHA-256: <code>{cap.sha256.slice(0, 18)}...</code></small>
                   <div className="row">
-                    <a className="btn small primary" href={cap.dataUrl} download={`${cap.camId}-${Date.now()}.png`}>Download PNG</a>
+                    <a className="btn small" href={cap.dataUrl} download={`${cap.camId}-${Date.now()}-annotated.png`}>Download Annotated PNG</a>
+                    <button type="button" className="btn small primary" onClick={() => {
+                      const url = URL.createObjectURL(cap.blob), link = document.createElement('a');
+                      link.href = url; link.download = `${cap.camId}-${Date.now()}-raw.png`; link.click();
+                      setTimeout(() => URL.revokeObjectURL(url), 0);
+                    }}>Download Raw PNG</button>
                     <button type="button" className="btn small" disabled={cap.aiScanning} onClick={() => void runAiOnCapture(cap)}>
                       {cap.aiScanning ? 'Scanning...' : 'Run AI Detection'}
                     </button>
@@ -745,11 +764,24 @@ export function StreetView360Card({
   useEffect(() => {
     let alive = true;
     const ac = new AbortController();
-    fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${target.lat}&lon=${target.lon}&zoom=18`, { signal: ac.signal })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d: { display_name?: string } | null) => { if (alive && d?.display_name) setAddress(d.display_name); })
-      .catch(() => {});
-    return () => { alive = false; ac.abort(); };
+    const lat = target.lat.toFixed(4), lon = target.lon.toFixed(4), key = `${lat},${lon}`;
+    const cached = reverseGeocodeCache.get(key);
+    if (cached) {
+      setAddress(cached);
+      return () => { alive = false; };
+    }
+    const timer = setTimeout(() => {
+      void fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}&zoom=18`, { signal: ac.signal })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d: { display_name?: string } | null) => {
+          if (alive && d?.display_name) {
+            reverseGeocodeCache.set(key, d.display_name);
+            setAddress(d.display_name);
+          }
+        })
+        .catch(() => {});
+    }, 1200);
+    return () => { alive = false; clearTimeout(timer); ac.abort(); };
   }, [target.lat, target.lon]);
 
   const svSrc = `https://www.google.com/maps/embed?origin=mfe&pb=!6m7!1m6!2m2!1d${target.lat}!2d${target.lon}!3f${target.heading}!4f0!5f1`;

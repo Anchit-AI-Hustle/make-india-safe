@@ -1,5 +1,8 @@
 *.log
 *.pyc
+*.sqlite
+*.sqlite3
+*.db
 .DS_Store
 .dev.vars*
 .env

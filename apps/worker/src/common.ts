@@ -2,7 +2,7 @@ import type { Severity } from '@mis/engine/contract';
 
 export type Role = 'admin' | 'supervisor' | 'operator' | 'responder' | 'auditor';
 export interface User { id: string; org_id: string | null; email: string; name: string; role: Role; totp_on: number; on_duty: number }
-export type Row = Record<string, SqlStorageValue>;
+export type Row = Record<string, unknown>;
 
 export const MIN = 60_000, DAY = 86_400_000;
 /** How long a person has to check, and then acknowledge, an incident before it is escalated. */

@@ -1,515 +1,311 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
-import { CORRIDOR_NODES, GodsEyeConsole, haversineKm, proxiedFrameUrl, satelliteTileUrl, StreetView360Card, useLiveCctvNetwork, type TargetLock } from './godsEye.tsx';
-import { PinMap, type Pin } from './map.tsx';
-import { Dialog, Mark, Page, Sev } from './ui.tsx';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router';
+import { api, ApiError, type Advisory, type Incident, type Me } from './api.ts';
+import { CORRIDOR_NODES, proxiedFrameUrl, satelliteTileUrl, useLiveCctvNetwork } from './godsEye.tsx';
+import { Empty, Page } from './ui.tsx';
 
-export const CMD_MENU = [
-  { to: '/command', label: 'Overview', code: 'CMD' },
-  { to: '/command/gods-eye', label: "God's Eye", code: 'EYE' },
-  { to: '/command/crime-ops', label: 'Crime Ops', code: 'OPS' },
-  { to: '/command/cameras', label: 'CCTV Wall', code: 'CAM' },
-  { to: '/command/crash-studio', label: 'Crash Studio', code: 'VID' },
-  { to: '/command/sensors', label: 'X-Ray & Sensors', code: 'XRY' },
-  { to: '/command/road-safety', label: 'Road Safety', code: 'SAF' },
-  { to: '/command/dispatch', label: 'Dispatch & Defense', code: '112' },
-] as const;
-
-export interface CrimeCase {
+type EnforcementAction = {
   id: string;
-  title: string;
-  corridor: string;
-  section: string;
+  incidentId: string;
+  actionType: 'challan' | 'efir' | 'dispatch' | 'citizen_notice';
+  legalSection: string;
   fineInr: number;
-  severity: 'critical' | 'high' | 'medium' | 'low';
-  plate: string;
-  verified: boolean;
-  challanId: string | null;
-  efirHash: string | null;
-  dispatchedUnit: string | null;
-  citizenNotified: boolean;
-  lat: number;
-  lon: number;
+  referenceCode: string;
+  sha256Certificate: string;
+  unitAssigned: string | null;
+  actorId: string;
+  createdAt: number;
+};
+type OpsCase = Incident & { enforcementActions: EnforcementAction[] };
+type ResponseUnit = { id: string; code: string; kind: string; zone: string; status: 'standby' | 'dispatched' | 'on_scene'; incidentId: string | null; incidentRef: string | null };
+type PublicOps = { metrics: { openIncidents: number; responseUnits: number; availableUnits: number }; notices: Advisory[] };
+
+function messageOf(error: unknown) {
+  if (error instanceof ApiError && error.fields.length) {
+    const field = error.fields[0]!;
+    return `${error.message} Check ${field.field}: ${field.message}`;
+  }
+  return error instanceof Error ? error.message : 'The service could not complete this request.';
 }
 
-const DEFAULT_CASES: CrimeCase[] = [
-  {
-    id: 'OPS-DEL-401',
-    title: 'Wrong-way SUV speeding on flyover ramp',
-    corridor: 'Outer Ring Rd / Greater Kailash-2, New Delhi',
-    section: 'MV Act Sec 184 (Dangerous Driving)',
-    fineInr: 5000,
-    severity: 'critical',
-    plate: 'DL-3C-AX-4821',
-    verified: false,
-    challanId: null,
-    efirHash: null,
-    dispatchedUnit: null,
-    citizenNotified: false,
-    lat: 28.5417,
-    lon: 77.2387,
-  },
-  {
-    id: 'OPS-NOI-402',
-    title: 'Stalled goods carrier in fast lane without hazard triangle',
-    corridor: 'DND Flyway Toll Plaza Gantry 04, Noida',
-    section: 'MV Act Sec 122 / 177 (Obstruction)',
-    fineInr: 1500,
-    severity: 'high',
-    plate: 'UP-16-BZ-9042',
-    verified: true,
-    challanId: 'ECH-2026-88412',
-    efirHash: null,
-    dispatchedUnit: 'PCR-NOIDA-04',
-    citizenNotified: true,
-    lat: 28.5701,
-    lon: 77.3112,
-  },
-  {
-    id: 'OPS-MUM-403',
-    title: 'Two-wheeler triple riding without helmets at BKC merge',
-    corridor: 'Bandra-Worli Sea Link / BKC Approach, Mumbai',
-    section: 'MV Act Sec 128 / 129 / 194D',
-    fineInr: 2000,
-    severity: 'medium',
-    plate: 'MH-02-DN-7711',
-    verified: false,
-    challanId: null,
-    efirHash: null,
-    dispatchedUnit: null,
-    citizenNotified: false,
-    lat: 19.0653,
-    lon: 72.8687,
-  },
-  {
-    id: 'OPS-BLR-404',
-    title: 'Chain-snatching suspect vehicle flagged on ORR corridor',
-    corridor: 'Silk Board Flyover / ORR Junction, Bengaluru',
-    section: 'BNS Sec 304 / BSA Sec 63 Digital Evidence',
-    fineInr: 0,
-    severity: 'critical',
-    plate: 'KA-01-MJ-3319',
-    verified: false,
-    challanId: null,
-    efirHash: null,
-    dispatchedUnit: null,
-    citizenNotified: false,
-    lat: 12.9177,
-    lon: 77.6238,
-  },
-];
-
-const CASES_KEY = 'mis_cmd_crime_cases_v1';
-
-export function loadCases(): CrimeCase[] {
-  try {
-    const raw = localStorage.getItem(CASES_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as CrimeCase[];
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-    }
-  } catch { /* ignore storage errors */ }
-  return DEFAULT_CASES;
-}
-
-export function saveCases(cases: CrimeCase[]) {
-  try { localStorage.setItem(CASES_KEY, JSON.stringify(cases)); } catch { /* ignore */ }
-}
-
-async function sha256Hex(text: string): Promise<string> {
-  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
-  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
-}
-
-export function CommandLayout() {
-  const [more, setMore] = useState(false);
-  const [clock, setClock] = useState(() => new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour12: false }));
-  const at = useLocation();
-
-  useEffect(() => { setMore(false); }, [at.pathname]);
-  useEffect(() => {
-    const t = setInterval(() => setClock(new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour12: false })), 1000);
-    return () => clearInterval(t);
-  }, []);
-
-  const link = (m: (typeof CMD_MENU)[number]) => (
-    <NavLink key={m.to} to={m.to} end={m.to === '/command'}>
-      <span className="cmd-code">{m.code}</span> {m.label}
-    </NavLink>
-  );
-
-  return (
-    <div className="desk">
-      <a className="skip" href="#main">Skip to the main content</a>
-      <header className="top">
-        <Link to="/command" className="brand">
-          <Mark />
-          <span>Make India Safe<small>National Command Centre</small></span>
-        </Link>
-        <div className="row">
-          <span className="tag st-resolved">{clock} IST</span>
-          <Link className="btn small" to="/">Citizen Site</Link>
-          <a className="btn small call" href="tel:112">Call 112</a>
-        </div>
-      </header>
-      <div className="shell">
-        <nav className="rail" aria-label="National Command Centre">
-          {CMD_MENU.map(link)}
-          <Link to="/control">Staff Control Room</Link>
-        </nav>
-        <main id="main" tabIndex={-1}>
-          <Outlet />
-        </main>
-      </div>
-      <nav className="tabs" aria-label="Command Centre short menu">
-        {CMD_MENU.slice(0, 4).map((m) => (
-          <NavLink key={m.to} to={m.to} end={m.to === '/command'}>{m.label.split(' ')[0]}</NavLink>
-        ))}
-        <button aria-expanded={more} onClick={() => setMore(true)}>More</button>
-      </nav>
-      {more && (
-        <Dialog title="Command Centre Modules" onClose={() => setMore(false)}>
-          <nav className="menu" aria-label="All command modules">
-            {CMD_MENU.map(link)}
-            <Link to="/">Citizen Site</Link>
-            <Link to="/control">Staff Control Room</Link>
-          </nav>
-        </Dialog>
-      )}
-    </div>
-  );
-}
-
-export function CommandOverviewPage() {
-  const cases = useMemo(() => loadCases(), []);
-  const verifiedCount = cases.filter((c) => c.verified).length;
-  const challanCount = cases.filter((c) => c.challanId).length;
-  const indiaCount = CORRIDOR_NODES.filter((n) => n.region === 'india').length;
-  const globalCount = CORRIDOR_NODES.filter((n) => n.region === 'global').length;
-
-  return (
-    <Page
-      title="National Command Overview"
-      lead="India-first situational awareness, God's Eye triangulation, Crime Ops pipeline, 19-camera CCTV wall, Crash Studio, X-Ray screening, and 112 dispatch."
-    >
-      <p className="note warn">
-        <strong>Hardware adapter boundary:</strong> NHAI/Smart City RTSP, DICOS X-Ray, LWIR Thermal, and ETD adapters are in interactive simulation mode until authorized credentials are connected. Enforcement is always human-gated. In an emergency, dial <a href="tel:112">112</a>.
-      </p>
-
-      <dl className="figures">
-        <div><dt>India primary corridors</dt><dd><Link to="/command/gods-eye">{indiaCount}</Link></dd></div>
-        <div><dt>Global partner hubs</dt><dd><Link to="/command/cameras">{globalCount}</Link></dd></div>
-        <div className={cases.length - verifiedCount > 0 ? 'hot' : ''}><dt>Pending human verification</dt><dd><Link to="/command/crime-ops">{cases.length - verifiedCount}</Link></dd></div>
-        <div><dt>e-Challans issued</dt><dd><Link to="/command/crime-ops">{challanCount}</Link></dd></div>
-      </dl>
-
-      <div className="cards">
-        <section className="card">
-          <h2>God's Eye Map &amp; Street View 360</h2>
-          <p className="hint">Search any street worldwide, India shorthand (GK-2, BKC, CP), coordinates, Camera ID, or demo plate with 3-cam HUD handoff and embedded 360 Street View.</p>
-          <Link className="btn primary" to="/command/gods-eye">Open God's Eye</Link>
-        </section>
-        <section className="card">
-          <h2>Crime Watch &amp; Action Pipeline</h2>
-          <p className="hint">Human-gated verification, MV Act e-Challan issuance, BSA Sec 63 SHA-256 e-FIR case packets, PCR dispatch, and citizen delivery notices.</p>
-          <Link className="btn primary" to="/command/crime-ops">Open Crime Ops</Link>
-        </section>
-        <section className="card">
-          <h2>19-Camera Live CCTV Wall</h2>
-          <p className="hint">Monitor 12 Indian ICCC corridors and 7 international hubs with live tactical HUD telemetry and instant Street View 360 lock.</p>
-          <Link className="btn primary" to="/command/cameras">Open CCTV Wall</Link>
-        </section>
-        <section className="card">
-          <h2>Crash Studio &amp; Video Analysis</h2>
-          <p className="hint">Run real on-device AI detection (D-FINE + DINOv2) on local video/image clips or simulate highway stopping distance and impact severity.</p>
-          <Link className="btn primary" to="/command/crash-studio">Open Crash Studio</Link>
-        </section>
-        <section className="card">
-          <h2>X-Ray, Thermal &amp; Sensors</h2>
-          <p className="hint">Inspect DICOS cargo X-Ray material overlays, LWIR thermal bays (Kherki Daula, Ghazipur, Samruddhi, Attari), and Article 21 privacy limits.</p>
-          <Link className="btn primary" to="/command/sensors">Open X-Ray Console</Link>
-        </section>
-        <section className="card">
-          <h2>Road Safety &amp; Greyspots</h2>
-          <p className="hint">Review Samruddhi Mahamarg ITMS, Project iRASTE Nagpur, NHAI dashcam defect analytics, and inspect highway blackspots in 360.</p>
-          <Link className="btn primary" to="/command/road-safety">Open Road Safety</Link>
-        </section>
-      </div>
-    </Page>
-  );
-}
-
-export function CommandGodsEyePage() {
-  const loc = useLocation();
-  const q = new URLSearchParams(loc.search);
-  const initLat = Number(q.get('lat')) || 28.5417;
-  const initLon = Number(q.get('lon')) || 77.2387;
-  const initLabel = q.get('label') || 'Outer Ring Rd / Greater Kailash-2, New Delhi';
-  const initLocked = Boolean(q.get('lat') && q.get('lon'));
-
-  const [target, setTarget] = useState<TargetLock>({ lat: initLat, lon: initLon, zoom: initLocked ? 18 : 5, label: initLabel, heading: 95 });
-  const [hasLocked, setHasLocked] = useState(initLocked);
-  const [mapStatus, setMapStatus] = useState<string | undefined>(initLocked ? `LOCKED: ${initLabel}` : undefined);
-  const svRef = useRef<HTMLElement>(null);
-
-  const pins = useMemo<Pin[]>(() => CORRIDOR_NODES.map((n): Pin => ({
-    id: n.id, lat: n.lat, lon: n.lon, tone: n.region === 'india' ? 'camera' : 'info',
-    title: `${n.id}: ${n.name}`, text: `${n.city}, ${n.country} (${n.auth})`, size: 6, bearing: n.bearing,
-  })), []);
-
-  const nearbyPeers = useMemo(() => CORRIDOR_NODES
-    .map((n) => ({ lat: n.lat, lon: n.lon, dist: haversineKm(target.lat, target.lon, n.lat, n.lon) }))
-    .filter((p) => p.dist <= 50 && p.dist > 0.02)
-    .sort((a, b) => a.dist - b.dist)
-    .slice(0, 3)
-    .map(({ lat, lon }) => ({ lat, lon })), [target.lat, target.lon]);
-
-  return (
-    <Page title="God's Eye Map" lead="India-first & Global corridor triangulation, real Satellite HD aerials, FoV cones, zoom 2-22 maps, and side-by-side Real Street View 360.">
-      <GodsEyeConsole
-        cameras={[]}
-        target={target}
-        externalStatus={mapStatus}
-        onTargetChange={(t) => { setTarget(t); setHasLocked(true); }}
-        onOpenStreetView={() => svRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })}
-      />
-      <div className="ge-split">
-        <PinMap
-          pins={pins}
-          tall
-          keepIndiaView
-          focus={hasLocked ? { lat: target.lat, lon: target.lon, zoom: target.zoom, label: target.label, peers: nearbyPeers } : null}
-          onPick={(p) => {
-            setTarget((prev) => ({ ...prev, lat: p.lat, lon: p.lon, zoom: 19, label: `Clicked Street (${p.lat.toFixed(4)}, ${p.lon.toFixed(4)})` }));
-            setMapStatus(`LOCKED (MAP CLICK): ${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}`);
-            setHasLocked(true);
-          }}
-          onOpen={(id) => {
-            const n = CORRIDOR_NODES.find((z) => z.id === id);
-            if (n) {
-              setTarget({ lat: n.lat, lon: n.lon, zoom: 19, label: `${n.id} - ${n.name}`, heading: n.bearing });
-              setMapStatus(`LOCKED: ${n.id} (${n.city}, ${n.country})`);
-              setHasLocked(true);
-            }
-          }}
-          label="National Command Gods Eye corridor map"
-        />
-        <StreetView360Card cardRef={svRef} target={target} onRotate={(h) => setTarget((prev) => ({ ...prev, heading: h }))} />
-      </div>
-      <ul className="legend"><li><i className="dot camera" />India Corridor + FoV Cone</li><li><i className="dot info" />Global Hub + FoV Cone</li></ul>
-    </Page>
-  );
+function downloadCertificate(action: EnforcementAction) {
+  const blob = new Blob([JSON.stringify({
+    certificateType: 'BSA Section 63 digital evidence certificate',
+    incidentId: action.incidentId,
+    referenceCode: action.referenceCode,
+    actionType: action.actionType,
+    legalSection: action.legalSection,
+    fineInr: action.fineInr,
+    unitAssigned: action.unitAssigned,
+    actorId: action.actorId,
+    createdAt: new Date(action.createdAt).toISOString(),
+    sha256Certificate: action.sha256Certificate,
+  }, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `${action.referenceCode}-certificate.json`;
+  link.click();
+  URL.revokeObjectURL(url);
 }
 
 export function CrimeOpsPage() {
-  const [cases, setCases] = useState<CrimeCase[]>(() => loadCases());
-  const [notice, setNotice] = useState('');
-  const go = useNavigate();
+  const [mode, setMode] = useState<'loading' | 'public' | 'staff' | 'denied'>('loading');
+  const [publicOps, setPublicOps] = useState<PublicOps | null>(null);
+  const [cases, setCases] = useState<OpsCase[]>([]);
+  const [units, setUnits] = useState<ResponseUnit[]>([]);
+  const [role, setRole] = useState<Me['user']['role'] | null>(null);
+  const [sections, setSections] = useState<Record<string, string>>({});
+  const [fines, setFines] = useState<Record<string, string>>({});
+  const [unitChoices, setUnitChoices] = useState<Record<string, string>>({});
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
 
-  const updateCase = (id: string, fn: (c: CrimeCase) => CrimeCase) => {
-    setCases((prev) => {
-      const next = prev.map((c) => (c.id === id ? fn(c) : c));
-      saveCases(next);
-      return next;
-    });
+  const refresh = useCallback(async () => {
+    setError('');
+    try {
+      const session = await api.get<{ signedIn: boolean }>('/session');
+      if (!session.signedIn) {
+        setPublicOps(await api.get<PublicOps>('/public/ops'));
+        setMode('public');
+        return;
+      }
+      try {
+        const [me, result, responseUnits] = await Promise.all([
+          api.get<Me>('/me'),
+          api.get<{ items: OpsCase[] }>('/ops/cases'),
+          api.get<ResponseUnit[]>('/dispatch/units'),
+        ]);
+        setRole(me.user.role);
+        setCases(result.items);
+        setUnits(responseUnits);
+        setMode('staff');
+      } catch (e) {
+        if ('status' in (e as object) && (e as { status: number }).status === 403) {
+          setMode('denied');
+          return;
+        }
+        throw e;
+      }
+    } catch (e) {
+      setError(messageOf(e));
+      setMode('public');
+    }
+  }, []);
+
+  useEffect(() => { void refresh(); }, [refresh]);
+
+  const recordAction = async (item: OpsCase, actionType: EnforcementAction['actionType']) => {
+    const legalSection = actionType === 'efir' ? 'BSA Section 63' : sections[item.id]?.trim();
+    const fineInr = actionType === 'challan' ? Number(fines[item.id] ?? 0) : 0;
+    const unit = actionType === 'dispatch' ? units.find((candidate) => candidate.id === unitChoices[item.id]) : undefined;
+    if (!legalSection) { setError('Enter the legal section before recording this action.'); return; }
+    if (actionType === 'challan' && (!Number.isInteger(fineInr) || fineInr < 0)) { setError('Enter a valid whole-number fine amount in rupees.'); return; }
+    if (actionType === 'dispatch' && !unit) { setError('Select a response unit before dispatching.'); return; }
+    setBusy(true);
+    setError('');
+    try {
+      if (actionType === 'dispatch' && unit) {
+        await api.post(`/dispatch/units/${unit.id}/status`, { status: 'dispatched', incidentId: item.id });
+      }
+      const payload: { actionType: EnforcementAction['actionType']; legalSection: string; fineInr: number; unitAssigned?: string } = {
+        actionType,
+        legalSection,
+        fineInr,
+      };
+      if (unit) payload.unitAssigned = unit.code;
+      await api.post(`/incidents/${item.id}/enforcement`, payload);
+      await refresh();
+    } catch (e) {
+      setError(messageOf(e));
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const issueChallan = (c: CrimeCase) => {
-    if (!c.verified) { setNotice(`Verify ${c.id} first. Automated enforcement without human verification is blocked (HTTP 409 policy).`); return; }
-    const cid = `ECH-2026-${Math.floor(10000 + Math.random() * 89999)}`;
-    updateCase(c.id, (x) => ({ ...x, challanId: cid }));
-    setNotice(`Issued MV Act e-Challan ${cid} for ${c.plate} (Rs ${c.fineInr || 1000}).`);
+  const verify = async (item: OpsCase) => {
+    setBusy(true);
+    setError('');
+    try {
+      await api.post(`/incidents/${item.id}/verify`, {});
+      await refresh();
+    } catch (e) {
+      setError(messageOf(e));
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const fileEfir = async (c: CrimeCase) => {
-    if (!c.verified) { setNotice(`Verify ${c.id} before generating a BSA Sec 63 digital evidence certificate.`); return; }
-    const hash = await sha256Hex(`${c.id}|${c.plate}|${c.section}|${new Date().toISOString()}`);
-    updateCase(c.id, (x) => ({ ...x, efirHash: hash }));
-    setNotice(`Generated BSA Sec 63 e-FIR evidence digest for ${c.id}: ${hash.slice(0, 16)}...`);
-  };
-
-  const dispatchHelp = (c: CrimeCase) => {
-    if (!c.verified) { setNotice(`Human verification is required before dispatching emergency units for ${c.id}.`); return; }
-    const unit = c.severity === 'critical' ? 'PCR-112-ALPHA + AMB-108' : 'TRAFFIC-PATROL-07';
-    updateCase(c.id, (x) => ({ ...x, dispatchedUnit: unit }));
-    setNotice(`Dispatched ${unit} to ${c.corridor}.`);
-  };
-
-  const resetDemo = () => {
-    saveCases(DEFAULT_CASES);
-    setCases(DEFAULT_CASES);
-    setNotice('Reset Crime Ops queue to default corridor cases.');
-  };
+  const writable = role === 'admin' || role === 'supervisor' || role === 'operator';
 
   return (
-    <Page
-      title="Crime Watch & Action Pipeline"
-      lead="Human-gated verification, MV Act e-Challans, BSA Sec 63 SHA-256 e-FIR evidence packets, PCR dispatch, and citizen delivery."
-      actions={<button type="button" className="btn small" onClick={resetDemo}>Reset queue</button>}
-    >
-      {notice && <p className="note good" role="status">{notice}</p>}
-
-      <div className="cards">
-        {cases.map((c) => (
-          <section key={c.id} className="card">
-            <div className="row between">
-              <div className="row">
-                <Sev of={c.severity} />
-                <strong>{c.id}</strong>
-              </div>
-              <span className={`tag ${c.verified ? 'st-resolved' : 'st-new'}`}>
-                {c.verified ? 'Human Verified' : 'Awaiting Verification'}
-              </span>
+    <Page title="Crime Ops & Enforcement" lead="Review incidents and record authorized actions. Every staff action is checked and recorded by the service.">
+      {error && <p className="error" role="alert">{error}</p>}
+      {mode === 'loading' && <p role="status">Loading operations status...</p>}
+      {(mode === 'public' || mode === 'denied') && (
+        <section className="card">
+          <h2>Public operations status</h2>
+          {publicOps ? (
+            <div className="row" aria-label="Public operations metrics">
+              <span>Active incidents: <strong>{publicOps.metrics.openIncidents}</strong></span>
+              <span>Response units: <strong>{publicOps.metrics.responseUnits}</strong></span>
+              <span>Available units: <strong>{publicOps.metrics.availableUnits}</strong></span>
             </div>
-            <h2>{c.title}</h2>
-            <p className="hint">{c.corridor}</p>
-            <dl className="facts">
-              <dt>Vehicle / ANPR</dt><dd><code>{c.plate}</code></dd>
-              <dt>Legal section</dt><dd>{c.section}</dd>
-              <dt>e-Challan</dt><dd>{c.challanId ? `${c.challanId} (Rs ${c.fineInr || 1000})` : 'Not issued'}</dd>
-              <dt>BSA Sec 63 e-FIR</dt><dd>{c.efirHash ? <code>{c.efirHash.slice(0, 20)}...</code> : 'Not filed'}</dd>
-              <dt>Dispatched unit</dt><dd>{c.dispatchedUnit ?? 'None'}</dd>
-              <dt>Citizen delivery</dt><dd>{c.citizenNotified ? 'Delivered' : 'Pending'}</dd>
-            </dl>
-            <div className="row">
-              {!c.verified && (
-                <button type="button" className="btn small primary" onClick={() => { updateCase(c.id, (x) => ({ ...x, verified: true })); setNotice(`Human verified ${c.id}. Enforcement actions unlocked.`); }}>
-                  Verify Incident
-                </button>
-              )}
-              <button type="button" className="btn small" onClick={() => issueChallan(c)}>Issue e-Challan</button>
-              <button type="button" className="btn small" onClick={() => void fileEfir(c)}>File BSA Sec 63 e-FIR</button>
-              <button type="button" className="btn small" onClick={() => dispatchHelp(c)}>Dispatch 112 Help</button>
-              <button type="button" className="btn small" onClick={() => { updateCase(c.id, (x) => ({ ...x, citizenNotified: true })); setNotice(`Sent citizen safety delivery notice for ${c.id}.`); }}>
-                Notify Citizen
-              </button>
-              <button type="button" className="btn small" onClick={() => go(`/gods-eye?lat=${c.lat}&lon=${c.lon}&label=${encodeURIComponent(c.corridor)}`)}>
-                Inspect in God's Eye
-              </button>
-            </div>
-          </section>
-        ))}
-      </div>
+          ) : <p>Public operations status is not available right now.</p>}
+          {publicOps?.notices.map((notice) => (
+            <article key={notice.id} className="card">
+              <strong>{notice.title}</strong><p>{notice.message}</p><small>{notice.area}</small>
+            </article>
+          ))}
+          {mode === 'denied' ? <p>Your signed-in role cannot access enforcement controls.</p> : (
+            <p><strong>Staff Sign-In Required for Enforcement &amp; Dispatch.</strong></p>
+          )}
+          <div className="row">
+            <a className="btn primary" href="/control">Staff sign in</a>
+            <a className="btn" href="tel:112">Call 112</a>
+          </div>
+        </section>
+      )}
+      {mode === 'staff' && (
+        <>
+          {!writable && <p className="hint">Audit-only access. Enforcement controls are restricted to authorized desk staff.</p>}
+          <p className="hint">Records created here are internal operations records. They do not submit a challan to a government system, file an FIR, contact a citizen, or dispatch emergency services.</p>
+          {cases.length === 0 ? <Empty title="No incidents are available in your organization." /> : cases.map((item) => {
+            const verified = ['verified', 'assigned', 'acknowledged', 'on_scene'].includes(item.state);
+            return (
+              <article className="card" key={item.id}>
+                <div className="row">
+                  <h2>{item.ref} · {item.label}</h2>
+                  <span className="pill">{item.state}</span>
+                </div>
+                <p>{item.summary || item.place || 'No incident description provided.'}</p>
+                {!verified && writable && <button className="btn primary" disabled={busy} onClick={() => void verify(item)}>Verify incident</button>}
+                {verified && writable && (
+                  <div className="row">
+                    <label>Legal section for recorded action
+                      <input value={sections[item.id] ?? ''} onChange={(event) => setSections((current) => ({ ...current, [item.id]: event.target.value }))} placeholder="Enter applicable legal section" />
+                    </label>
+                    <label>Challan amount (INR)
+                      <input type="number" min="0" step="1" value={fines[item.id] ?? ''} onChange={(event) => setFines((current) => ({ ...current, [item.id]: event.target.value }))} />
+                    </label>
+                    <button className="btn" disabled={busy} onClick={() => void recordAction(item, 'challan')}>Record e-Challan action</button>
+                    <button className="btn" disabled={busy} onClick={() => void recordAction(item, 'efir')}>Record e-FIR evidence action</button>
+                    <button className="btn" disabled={busy} onClick={() => void recordAction(item, 'citizen_notice')}>Record citizen notice</button>
+                    <label>Response unit
+                      <select value={unitChoices[item.id] ?? ''} onChange={(event) => setUnitChoices((current) => ({ ...current, [item.id]: event.target.value }))}>
+                        <option value="">Select unit</option>
+                        {units.filter((unit) => unit.status === 'standby').map((unit) => <option key={unit.id} value={unit.id}>{unit.code} · {unit.kind} · {unit.zone}</option>)}
+                      </select>
+                    </label>
+                    <button className="btn" disabled={busy} onClick={() => void recordAction(item, 'dispatch')}>Record unit dispatch</button>
+                  </div>
+                )}
+                {item.enforcementActions.map((action) => (
+                  <div className="row" key={action.id}>
+                    <span>{action.actionType} · {action.referenceCode} · {action.legalSection}</span>
+                    <button type="button" className="btn small" onClick={() => downloadCertificate(action)}>Download BSA Sec 63 certificate</button>
+                  </div>
+                ))}
+              </article>
+            );
+          })}
+        </>
+      )}
     </Page>
   );
 }
 
 export function CctvWallPage() {
-  const [filter, setFilter] = useState<'all' | 'live' | 'india' | 'global' | 'tfl-london' | 'nyc-dot' | 'caltrans-la' | 'lta-singapore'>('all');
+  const go = useNavigate();
+  const liveNet = useLiveCctvNetwork();
+  const [filter, setFilter] = useState('all');
   const [tick, setTick] = useState(0);
   const [videoId, setVideoId] = useState<string | null>(null);
-  const liveNet = useLiveCctvNetwork();
-  const go = useNavigate();
-
-  const liveItems = useMemo(() => liveNet.feeds.map((f) => ({
-    id: f.id,
-    region: 'live' as const,
-    provider: f.provider,
-    city: f.city,
-    country: f.country,
-    name: f.name,
-    lat: f.lat,
-    lon: f.lon,
+  const liveItems = useMemo(() => liveNet.feeds.map((feed) => ({
+    id: feed.id,
+    name: feed.name,
+    city: feed.city,
+    country: feed.country,
+    lat: feed.lat,
+    lon: feed.lon,
     bearing: 0,
-    auth: f.provider.toUpperCase(),
-    liveImageUrl: f.imageUrl,
-    liveVideoUrl: f.videoUrl,
+    auth: feed.provider.toUpperCase(),
+    provider: feed.provider,
+    region: 'global',
+    liveImageUrl: feed.imageUrl,
+    liveVideoUrl: feed.videoUrl,
   })), [liveNet.feeds]);
-
-  const corridorItems = useMemo(() => CORRIDOR_NODES.map((n) => ({
-    ...n,
-    provider: n.region,
+  const corridorItems = useMemo(() => CORRIDOR_NODES.map((node) => ({
+    ...node,
+    provider: node.region,
     liveImageUrl: undefined as string | undefined,
     liveVideoUrl: null as string | null,
   })), []);
-
   const list = useMemo(() => {
-    if (filter === 'india') return corridorItems.filter((n) => n.region === 'india');
-    if (filter === 'global') return corridorItems.filter((n) => n.region === 'global');
+    if (filter === 'india') return corridorItems.filter((node) => node.region === 'india');
+    if (filter === 'global') return corridorItems.filter((node) => node.region === 'global');
     if (filter === 'live') return liveItems;
-    if (['tfl-london', 'nyc-dot', 'caltrans-la', 'lta-singapore'].includes(filter)) {
-      return liveItems.filter((n) => n.provider === filter);
-    }
+    if (['tfl-london', 'nyc-dot', 'caltrans-la', 'lta-singapore'].includes(filter)) return liveItems.filter((node) => node.provider === filter);
     return [...liveItems.slice(0, 24), ...corridorItems];
   }, [filter, liveItems, corridorItems]);
 
   return (
     <Page
       title="Live CCTV Network & Corridor Wall"
-      lead={`${liveItems.length} real-time public government CCTV feeds (TfL London, NYC DOT, Caltrans LA, Singapore LTA) + 12 Indian ICCC corridors + 7 global hubs.`}
+      lead={`${liveItems.length} real-time public government CCTV feeds. India ICCC map corridors are static satellite/360 map anchors, not live cameras.`}
       actions={
         <div className="row">
-          <button type="button" className="btn small" onClick={() => { setTick((t) => t + 1); void liveNet.refresh(); }}>Refresh Live Feeds</button>
+          <button type="button" className="btn small" onClick={() => { setTick((value) => value + 1); void liveNet.refresh(); }}>Refresh Live Feeds</button>
           <div className="seg" role="group" aria-label="Filter cameras by network">
             <button aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>All</button>
             <button aria-pressed={filter === 'live'} onClick={() => setFilter('live')}>Live CCTV ({liveItems.length})</button>
-            <button aria-pressed={filter === 'india'} onClick={() => setFilter('india')}>India (12)</button>
-            <button aria-pressed={filter === 'global'} onClick={() => setFilter('global')}>Global (7)</button>
+            <button aria-pressed={filter === 'india'} onClick={() => setFilter('india')}>India ICCC Map Corridors (12)</button>
+            <button aria-pressed={filter === 'global'} onClick={() => setFilter('global')}>Global Map Anchors (7)</button>
           </div>
         </div>
       }
     >
       <div className="row" style={{ marginBottom: '1rem' }}>
-        {(['tfl-london', 'nyc-dot', 'caltrans-la', 'lta-singapore'] as const).map((p) => (
-          <button key={p} type="button" className={`btn small ${filter === p ? 'primary' : ''}`} onClick={() => setFilter(p)}>
-            {p === 'tfl-london' ? `London TfL (${liveNet.counts['tfl-london'] ?? 0})` : p === 'nyc-dot' ? `NYC DOT (${liveNet.counts['nyc-dot'] ?? 0})` : p === 'caltrans-la' ? `Caltrans LA (${liveNet.counts['caltrans-la'] ?? 0})` : `Singapore LTA (${liveNet.counts['lta-singapore'] ?? 0})`}
+        {(['tfl-london', 'nyc-dot', 'caltrans-la', 'lta-singapore'] as const).map((provider) => (
+          <button key={provider} type="button" className={`btn small ${filter === provider ? 'primary' : ''}`} onClick={() => setFilter(provider)}>
+            {provider === 'tfl-london' ? `London TfL (${liveNet.counts['tfl-london'] ?? 0})` : provider === 'nyc-dot' ? `NYC DOT (${liveNet.counts['nyc-dot'] ?? 0})` : provider === 'caltrans-la' ? `Caltrans LA (${liveNet.counts['caltrans-la'] ?? 0})` : `Singapore LTA (${liveNet.counts['lta-singapore'] ?? 0})`}
           </button>
         ))}
       </div>
-
       <div className="ge-grid">
-        {list.map((n) => {
-          const isLive = Boolean(n.liveImageUrl);
-          const isMp4 = Boolean(n.liveVideoUrl && n.liveVideoUrl.endsWith('.mp4'));
-          const showVid = isMp4 && videoId === n.id;
+        {list.map((node) => {
+          const isLive = Boolean(node.liveImageUrl);
+          const isMp4 = Boolean(node.liveVideoUrl && node.liveVideoUrl.endsWith('.mp4'));
+          const showVideo = isMp4 && videoId === node.id;
           return (
-            <div key={n.id} className="ge-cam">
+            <div key={node.id} className="ge-cam">
               <div className="ge-hud">
-                {showVid ? (
-                  <video className="ge-sat-img" src={proxiedFrameUrl(n.liveVideoUrl!, tick)} autoPlay loop muted playsInline controls />
+                {showVideo ? (
+                  <video className="ge-sat-img" src={proxiedFrameUrl(node.liveVideoUrl!, tick)} autoPlay loop muted playsInline controls />
                 ) : (
                   <img
                     className="ge-sat-img"
-                    src={isLive ? proxiedFrameUrl(n.liveImageUrl!, tick) : satelliteTileUrl(n.lat, n.lon, 17)}
-                    alt={`${isLive ? 'Live CCTV feed' : 'Satellite aerial'} of ${n.name}`}
+                    src={isLive ? proxiedFrameUrl(node.liveImageUrl!, tick) : satelliteTileUrl(node.lat, node.lon, 17)}
+                    alt={`${isLive ? 'Live CCTV feed' : 'Satellite map tile'} of ${node.name}`}
                     loading="lazy"
                     crossOrigin="anonymous"
                   />
                 )}
                 <div className="ge-hud-top">
-                  <span className={`ge-pill${isLive || n.region === 'india' ? ' locked' : ''}`}>
-                    {isLive ? 'LIVE CCTV' : n.region === 'india' ? 'INDIA ICCC' : 'GLOBAL HUB'}
-                  </span>
-                  <span className="ge-pill">{n.id}</span>
+                  <span className={`ge-pill${isLive ? ' locked' : ''}`}>{isLive ? 'LIVE CCTV' : node.region === 'india' ? 'MAP CORRIDOR (SAT/360)' : 'GLOBAL MAP ANCHOR'}</span>
+                  <span className="ge-pill">{node.id}</span>
                 </div>
                 <div className="ge-hud-bot">
-                  <span className="ge-pill">{isLive ? `${n.auth} | REAL-TIME` : `SAT HD | BRG ${n.bearing} DEG`}</span>
+                  <span className="ge-pill">{isLive ? `${node.auth} | REAL-TIME FEED` : `SATELLITE MAP | BRG ${node.bearing} DEG`}</span>
                 </div>
               </div>
               <div className="ge-cam-body">
-                <span className="ge-cam-title">{n.name}</span>
-                <p className="hint">{n.city}, {n.country} | {n.auth}</p>
+                <span className="ge-cam-title">{node.name}</span>
+                <p className="hint">{node.city}, {node.country} | {node.auth}</p>
                 <div className="row">
-                  <button
-                    type="button"
-                    className="btn small primary"
-                    onClick={() => go(`/gods-eye?lat=${n.lat}&lon=${n.lon}&label=${encodeURIComponent(`${n.id} - ${n.name}`)}`)}
-                  >
-                    Lock in God's Eye
-                  </button>
-                  {isMp4 && (
-                    <button type="button" className="btn small" onClick={() => setVideoId(showVid ? null : n.id)}>
-                      {showVid ? 'Photo' : 'Live Video'}
-                    </button>
-                  )}
-                  <a
-                    className="btn small"
-                    href={`https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${n.lat},${n.lon}&heading=${n.bearing}`}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    360 View
-                  </a>
+                  <button type="button" className="btn small primary" onClick={() => go(`/gods-eye?lat=${node.lat}&lon=${node.lon}&label=${encodeURIComponent(`${node.id} - ${node.name}`)}`)}>Open map anchor in God's Eye</button>
+                  {isMp4 && <button type="button" className="btn small" onClick={() => setVideoId(showVideo ? null : node.id)}>{showVideo ? 'Photo' : 'Live Video'}</button>}
+                  <a className="btn small" href={`https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${node.lat},${node.lon}&heading=${node.bearing}`} target="_blank" rel="noreferrer">360 View</a>
                 </div>
               </div>
             </div>

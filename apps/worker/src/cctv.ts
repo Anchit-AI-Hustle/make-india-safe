@@ -17,6 +17,10 @@ const ALLOWED_IMAGE_HOSTS = new Set([
   'webcams.nyctmc.org',
   'cwwp2.dot.ca.gov',
 ]);
+const FRAME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const CLIP_TYPE = 'video/mp4';
+const FRAME_LIMIT = 5 * 1024 * 1024;
+const CLIP_LIMIT = 15 * 1024 * 1024;
 
 async function fetchJson<T>(url: string, timeoutMs = 4500): Promise<T | null> {
   const ac = new AbortController();
@@ -125,14 +129,47 @@ export async function proxyCctvFrame(rawUrl: string | null): Promise<Response> {
   if (parsed.protocol !== 'https:' || !ALLOWED_IMAGE_HOSTS.has(parsed.hostname)) {
     return new Response('Host not allowed', { status: 403 });
   }
+  if (parsed.hostname === 's3-eu-west-1.amazonaws.com' && !parsed.pathname.startsWith('/jamcams.tfl.gov.uk/')) {
+    return new Response('Host not allowed', { status: 403 });
+  }
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 6000);
   try {
-    const upstream = await fetch(parsed.toString(), { headers: { 'user-agent': 'MakeIndiaSafe-GodsEye/1.0' } });
+    const upstream = await fetch(parsed.toString(), {
+      headers: { 'user-agent': 'MakeIndiaSafe-GodsEye/1.0' },
+      redirect: 'manual',
+      signal: controller.signal,
+    });
+    if (upstream.status >= 300 && upstream.status < 400) return new Response('Upstream redirects are not allowed', { status: 403 });
     if (!upstream.ok || !upstream.body) return new Response('Upstream unavailable', { status: 502 });
-    const ct = upstream.headers.get('content-type') || 'image/jpeg';
-    return new Response(upstream.body, {
+    const contentType = (upstream.headers.get('content-type') ?? '').split(';', 1)[0]!.trim().toLowerCase();
+    if (!FRAME_TYPES.has(contentType) && contentType !== CLIP_TYPE) return new Response('Unsupported upstream content type', { status: 415 });
+    const limit = contentType === CLIP_TYPE ? CLIP_LIMIT : FRAME_LIMIT;
+    const declaredLength = Number(upstream.headers.get('content-length'));
+    if (Number.isFinite(declaredLength) && declaredLength > limit) return new Response('Upstream frame is too large', { status: 413 });
+
+    const reader = upstream.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        size += value.byteLength;
+        if (size > limit) {
+          await reader.cancel();
+          return new Response('Upstream frame is too large', { status: 413 });
+        }
+        chunks.push(value);
+      }
+    }
+    const bytes = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+    return new Response(bytes, {
       status: 200,
       headers: {
-        'content-type': ct,
+        'content-type': contentType,
         'cache-control': 'no-store',
         'cross-origin-resource-policy': 'same-origin',
         'x-content-type-options': 'nosniff',
@@ -140,5 +177,7 @@ export async function proxyCctvFrame(rawUrl: string | null): Promise<Response> {
     });
   } catch {
     return new Response('Upstream error', { status: 502 });
+  } finally {
+    clearTimeout(timeout);
   }
 }

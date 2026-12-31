@@ -6,14 +6,14 @@ const CLIP = fileURLToPath(new URL('fixtures/cattle-still.webm', import.meta.url
 const shots = process.env['SHOTS'];
 test.describe.configure({ mode: 'serial' });
 
-/** The background map comes from another server, so its pictures are the one failure that is not ours. */
+/** Third-party map tiles and the embedded Google Maps controls are outside our DOM and cannot be made accessible here. */
 function watch(page: Page) { const bad: string[] = []; page.on('console', (m) => { if (['error', 'warning'].includes(m.type()) && !/(openstreetmap|arcgisonline|mt[0-3]\.google\.com|\/api\/v1\/cctv\/frame)/.test(m.text() + m.location().url)) bad.push(m.text()); }); page.on('pageerror', (e) => bad.push(e.message)); return bad; }
 async function inspect(page: Page, name: string) {
   for (const [width, height] of SIZES) {
     await page.setViewportSize({ width, height }); await page.waitForTimeout(150);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `${name} is wider than the screen at ${width}`).toBeLessThanOrEqual(0);
     if (shots) await page.screenshot({ path: `${shots}/${name}-${width}.png`, fullPage: true });
-    const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).exclude('.leaflet-container').analyze();
+    const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).exclude('.leaflet-container, .ge-sv').analyze();
     expect(r.violations.map((v) => `${name} at ${width}: ${v.id} ${v.nodes.map((n) => n.target).join(' ')}`)).toEqual([]);
   }
 }
@@ -45,24 +45,24 @@ test('gods eye view triangulates corridors, hands off cameras, and loads street 
   expect(bad).toEqual([]);
 });
 
-test('all national command centre tabs work interactively with zero errors or accessibility violations', async ({ page }) => {
+test('public command tabs stay read-only and render without errors or accessibility violations', async ({ page }) => {
   const bad = watch(page);
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Make India Safe Command' })).toBeVisible();
   await expect(page.getByRole('heading', { name: /God's Eye Quick Acquire/ })).toBeVisible();
 
   await page.goto('/crime-ops');
-  await expect(page.getByRole('heading', { name: 'Crime Watch & Action Pipeline' })).toBeVisible();
-  await page.getByRole('button', { name: 'Verify Incident' }).first().click();
-  await page.getByRole('button', { name: 'Issue e-Challan' }).first().click();
-  await page.getByRole('button', { name: 'File BSA Sec 63 e-FIR' }).first().click();
-  await expect(page.getByText(/Generated BSA Sec 63 e-FIR/)).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Crime Ops & Enforcement' })).toBeVisible();
+  await expect(page.getByText('Staff Sign-In Required for Enforcement & Dispatch.')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Staff sign in' })).toHaveAttribute('href', '/control');
+  await expect(page.getByRole('button', { name: /Verify incident/ })).toHaveCount(0);
   await inspect(page, 'command-crime-ops');
 
   await page.goto('/cameras');
-  await page.getByRole('button', { name: 'India (12)' }).click();
+  await page.getByRole('button', { name: 'India ICCC Map Corridors (12)' }).click();
   await expect(page.locator('.ge-cam')).toHaveCount(12);
-  await page.getByRole('button', { name: 'Global (7)' }).click();
+  await expect(page.getByText('MAP CORRIDOR (SAT/360)').first()).toBeVisible();
+  await page.getByRole('button', { name: 'Global Map Anchors (7)' }).click();
   await expect(page.locator('.ge-cam')).toHaveCount(7);
   await inspect(page, 'command-cameras');
 
@@ -82,8 +82,8 @@ test('all national command centre tabs work interactively with zero errors or ac
 
   await page.goto('/dispatch');
   await expect(page.getByRole('heading', { name: 'Emergency Dispatch, Taxonomy & Civil Defense' })).toBeVisible();
-  await page.getByRole('button', { name: 'Standby' }).first().click();
-  await expect(page.locator('pre')).toContainText('Dispatched');
+  await expect(page.getByText('Staff Sign-In Required for Enforcement & Dispatch.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Dispatch' })).toHaveCount(0);
   await inspect(page, 'command-dispatch');
 
   expect(bad).toEqual([]);
@@ -117,6 +117,38 @@ test('an incident is verified, assigned, handled, resolved and published', async
   const d = page.getByRole('dialog'); await d.getByLabel('Organisation').selectOption({ label: 'Test District Police' }); await d.getByLabel('Category').selectOption({ label: 'Animal on carriageway' }); await d.getByLabel('What was seen').fill('Two cattle standing in the left lane.'); await d.getByLabel('Place', { exact: true }).fill('Ring Road, km 4'); await d.getByRole('region', { name: 'Tap to set the position' }).click(); await d.getByRole('button', { name: 'Add incident' }).click();
   await expect(page.getByText('Did this happen?')).toBeVisible(); const url = page.url(); ref = (await page.locator('.page-head').innerText()).match(/MIS-[\w-]+/)?.[0] ?? '';
   await page.getByRole('button', { name: 'Yes, verify it' }).click(); await page.getByRole('button', { name: 'Verify', exact: true }).click(); await page.getByRole('button', { name: 'Assign a responder' }).click(); await page.getByRole('button', { name: 'Assign', exact: true }).click(); await expect(page.locator('.page-head').getByText('Assigned')).toBeVisible();
+  await page.goto('/crime-ops');
+  await expect(page.getByRole('heading', { name: 'Crime Ops & Enforcement' })).toBeVisible();
+  const opsCase = page.locator('article.card').filter({ hasText: ref }).first();
+  await opsCase.getByLabel('Legal section for recorded action').fill('Motor Vehicles Act Section 184');
+  await opsCase.getByLabel('Challan amount (INR)').fill('5000');
+  await opsCase.getByRole('button', { name: 'Record e-Challan action' }).click();
+  await expect(opsCase.getByText(/challan · ECH-/)).toBeVisible();
+  const certificate = page.waitForEvent('download');
+  await opsCase.getByRole('button', { name: 'Download BSA Sec 63 certificate' }).click();
+  expect((await certificate).suggestedFilename()).toMatch(/ECH-.*-certificate\.json/);
+  await page.reload();
+  await expect(page.locator('article.card').filter({ hasText: ref }).first().getByText(/challan · ECH-/)).toBeVisible();
+  await page.goto('/dispatch');
+  await page.getByLabel('Unit code').fill('TEST-PCR-01');
+  await page.getByLabel('Unit type').fill('Police response unit');
+  await page.getByLabel('Zone').fill('Test District');
+  await page.getByRole('button', { name: 'Add response unit' }).click();
+  await page.getByLabel('New readiness check').fill('Test readiness verification');
+  await page.getByRole('button', { name: 'Add check' }).click();
+  const unitRow = page.locator('li').filter({ hasText: 'TEST-PCR-01' });
+  await unitRow.getByLabel('Incident for dispatch').selectOption({ label: `${ref} · Animal on carriageway` });
+  await unitRow.getByRole('button', { name: 'Dispatch' }).click();
+  await expect(unitRow.getByText(/dispatched/)).toBeVisible();
+  await expect(page.getByLabel('Test readiness verification')).toBeEnabled();
+  await page.getByLabel('Test readiness verification').check();
+  await page.reload();
+  await expect(page.locator('li').filter({ hasText: 'TEST-PCR-01' }).getByText(/dispatched/)).toBeVisible();
+  await expect(page.getByLabel('Test readiness verification')).toBeChecked();
+  await page.goto('/control/records');
+  await page.getByRole('button', { name: 'Check for tampering' }).click();
+  await expect(page.getByText('The whole trail is intact.')).toBeVisible();
+  await page.goto(url);
   await page.getByRole('button', { name: 'Draft a public notice' }).click(); await page.getByLabel('Title').fill('Cattle on Ring Road'); await page.getByLabel('What should people do?').fill('Slow down near kilometre 4 and keep left.'); await page.getByLabel('Area').fill('Ring Road'); await page.getByRole('button', { name: 'Save draft' }).click(); await expect(page.getByText('A public notice is drafted.')).toBeVisible(); await inspect(page, 'incident');
   const pub = await browser.newContext(), p = await pub.newPage(); await p.goto('/'); await expect(p.getByText('No notices are being published here yet')).toBeVisible();
   await page.goto('/control/publish'); await page.getByText('Published notices').click(); await page.getByText('Map of notices').click(); await page.getByText('Accept reports from the public').click(); await page.getByRole('button', { name: 'Publish', exact: true }).click(); await expect(page.getByRole('button', { name: 'Withdraw' })).toBeVisible(); await inspect(page, 'publish');
