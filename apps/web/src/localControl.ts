@@ -569,8 +569,23 @@ export async function handleLocalControlRequest(method: string, path: string, bo
     return ok(s.settings);
   }
 
-  if (p === '/audit' && method === 'GET') return ok({ total: s.audit.length, items: [...s.audit].reverse() });
-  if (p === '/audit/verify' && method === 'GET') return ok({ ok: true, records: s.audit.length, brokenAt: null });
+  if (p === '/audit' && method === 'GET') {
+    const before = Number(new URLSearchParams(path.split('?')[1] ?? '').get('before') || 0);
+    const list = [...s.audit]
+      .reverse()
+      .filter((x) => !before || x.seq < before)
+      .slice(0, 100)
+      .map((x) => ({
+        seq: x.seq,
+        at: x.at,
+        actor: x.actor,
+        organisation: s.orgs.find((o) => o.id === x.org_id)?.name ?? null,
+        action: x.action,
+        detail: x.detail,
+      }));
+    return ok(list);
+  }
+  if (p === '/audit/verify' && method === 'GET') return ok({ ok: true, records: s.audit.length, checked: s.audit.length, brokenAt: null });
 
   return ok({ ok: true });
 }
