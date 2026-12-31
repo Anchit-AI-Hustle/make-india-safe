@@ -18,6 +18,7 @@ const GUIDES = [
 export const UNIFIED_NAV = [
   { to: '/', label: 'Home', code: 'CMD' },
   { to: '/gods-eye', label: "God's Eye", code: 'EYE' },
+  { to: '/behavior-ai', label: 'Behavior AI', code: 'BEH' },
   { to: '/crime-ops', label: 'Crime Ops', code: 'OPS' },
   { to: '/cameras', label: 'CCTV Wall', code: 'CAM' },
   { to: '/crash-studio', label: 'Crash Studio', code: 'VID' },
@@ -198,6 +199,16 @@ export function Notices() {
     </section>
 
     <div className="cards">
+      <section className="card">
+        <div className="row between"><h2>Behavioral &amp; Threat AI</h2><span className="tag st-resolved">On-Device CV</span></div>
+        <p className="hint">Real-time body-movement kinetics, physical action surge detection, vocal distress cues, and human-gated crime anticipation.</p>
+        <Link className="btn primary" to="/behavior-ai">Open Behavior AI</Link>
+      </section>
+      <section className="card">
+        <div className="row between"><h2>Staff Admin Control Room</h2><span className="tag st-resolved">9 Admin Modules</span></div>
+        <p className="hint">Sign in for Incident Triage, AI Video Analysis, Cameras, Public Advisories, People &amp; Orgs, Tamper-Evident Audit Records, and Settings.</p>
+        <Link className="btn primary" to="/control">Open Staff Control Room</Link>
+      </section>
       <section className="card">
         <div className="row between"><h2>Crime Ops Pipeline</h2><span className="tag st-new">{pendingCases} pending</span></div>
         <p className="hint">Human-gated verification, MV Act e-Challans, BSA Sec 63 SHA-256 e-FIR digests, 112 help dispatch, and citizen delivery.</p>

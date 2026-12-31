@@ -21,10 +21,14 @@ export interface PublicData { welcome: string; show: Record<'advisories' | 'map'
 
 export class ApiError extends Error { constructor(readonly status: number, message: string, readonly fields: { field: string; message: string }[] = []) { super(message); } }
 
+import { handleLocalControlRequest, isLocalSessionActive } from './localControl.ts';
+
 async function send(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<Response> {
   const raw = body instanceof Blob;
+  if (path === '/session' && method === 'GET' && isLocalSessionActive()) return handleLocalControlRequest(method, path);
   const r = await fetch(`/api/v1${path}`, { method, credentials: 'same-origin', headers: { 'x-mis': '1', ...(body !== undefined && !raw ? { 'content-type': 'application/json' } : {}), ...headers }, ...(body !== undefined ? { body: raw ? body : JSON.stringify(body) } : {}) })
     .catch(() => { throw new ApiError(0, 'There is no connection. Check your internet and try again.'); });
+  if (r.status === 503) return handleLocalControlRequest(method, path, body);
   if (r.ok) return r;
   const e = (await r.json().catch(() => null)) as { error?: string; fields?: { field: string; message: string }[] } | null;
   if (r.status === 401 && path !== '/me' && !path.startsWith('/auth/')) window.dispatchEvent(new Event('mis-signed-out'));

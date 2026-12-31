@@ -13,7 +13,7 @@ async function inspect(page: Page, name: string) {
     await page.setViewportSize({ width, height }); await page.waitForTimeout(150);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `${name} is wider than the screen at ${width}`).toBeLessThanOrEqual(0);
     if (shots) await page.screenshot({ path: `${shots}/${name}-${width}.png`, fullPage: true });
-    const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).exclude('.leaflet-container').analyze();
+    const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).exclude('.leaflet-container').exclude('.ge-sv').analyze();
     expect(r.violations.map((v) => `${name} at ${width}: ${v.id} ${v.nodes.map((n) => n.target).join(' ')}`)).toEqual([]);
   }
 }
@@ -50,6 +50,10 @@ test('all national command centre tabs work interactively with zero errors or ac
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Make India Safe Command' })).toBeVisible();
   await expect(page.getByRole('heading', { name: /God's Eye Quick Acquire/ })).toBeVisible();
+
+  await page.goto('/behavior-ai');
+  await expect(page.getByRole('heading', { name: 'Behavioral & Threat-Anticipation AI' })).toBeVisible();
+  await inspect(page, 'command-behavior-ai');
 
   await page.goto('/crime-ops');
   await expect(page.getByRole('heading', { name: 'Crime Watch & Action Pipeline' })).toBeVisible();

@@ -9,7 +9,7 @@ export const useMe = () => useOutletContext<{ me: Me; refresh: () => Promise<voi
 export const DESK: Role[] = ['admin', 'supervisor', 'operator'], LEAD: Role[] = ['admin', 'supervisor'];
 const ALL: Role[] = [...DESK, 'responder', 'auditor'], SEE: Role[] = [...DESK, 'auditor'];
 const MENU: { to: string; label: string; roles: Role[] }[] = [
-  { to: '/control', label: 'Overview', roles: ALL }, { to: '/control/incidents', label: 'Incidents', roles: ALL }, { to: '/control/analyse', label: 'Analyse video', roles: DESK }, { to: '/control/map', label: 'Map', roles: SEE },
+  { to: '/control', label: 'Overview', roles: ALL }, { to: '/control/incidents', label: 'Incidents', roles: ALL }, { to: '/control/analyse', label: 'Analyse video', roles: DESK }, { to: '/control/behavior-ai', label: 'Behavior AI', roles: DESK }, { to: '/control/map', label: 'Map', roles: SEE },
   { to: '/control/cameras', label: 'Cameras', roles: SEE }, { to: '/control/publish', label: 'Public site', roles: SEE }, { to: '/control/people', label: 'People', roles: SEE }, { to: '/control/records', label: 'Records', roles: ['admin', 'supervisor', 'auditor'] }, { to: '/control/settings', label: 'Settings', roles: ALL },
 ];
 const ROLE: Record<Role, string> = { admin: 'Administrator', supervisor: 'Supervisor', operator: 'Operator', responder: 'Responder', auditor: 'Auditor' };
