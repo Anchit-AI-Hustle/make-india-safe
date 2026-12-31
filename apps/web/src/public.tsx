@@ -107,6 +107,25 @@ export function Notices() {
     go(q ? `/gods-eye?q=${encodeURIComponent(q)}` : '/gods-eye');
   };
 
+  const homeMapPins = useMemo<Pin[]>(() => [
+    ...liveNet.feeds.map((f): Pin => ({
+      id: `live/${f.id}`, lat: f.lat, lon: f.lon, tone: 'camera',
+      title: `${f.id}: ${f.name}`, text: `${f.city}, ${f.country} (${f.provider.toUpperCase()})`, size: 5,
+    })),
+    ...CORRIDOR_NODES.map((n): Pin => ({
+      id: `cor/${n.id}`, lat: n.lat, lon: n.lon, tone: n.region === 'india' ? 'camera' : 'info',
+      title: `${n.id}: ${n.name}`, text: `${n.city}, ${n.country} (${n.auth})`, size: 6, bearing: n.bearing,
+    })),
+  ], [liveNet.feeds]);
+
+  const openHomePin = (id: string) => {
+    const [, raw] = id.split('/');
+    const f = liveNet.feeds.find((x) => x.id === raw);
+    if (f) { go(`/gods-eye?lat=${f.lat}&lon=${f.lon}&label=${encodeURIComponent(`${f.id} - ${f.name}`)}`); return; }
+    const n = CORRIDOR_NODES.find((x) => x.id === raw);
+    if (n) go(`/gods-eye?lat=${n.lat}&lon=${n.lon}&label=${encodeURIComponent(`${n.id} - ${n.name}`)}`);
+  };
+
   return <Page title="Make India Safe Command" lead={d.data?.welcome || "Unified real-time CCTV network, India-first God's Eye satellite view, Crime Ops, Crash Studio, X-Ray screening, 112 dispatch, and public safety notices."}>
     <dl className="figures">
       <div><dt>Live CCTV feeds online</dt><dd><Link to="/cameras">{liveNet.feeds.length || 19}</Link></dd></div>
@@ -118,10 +137,10 @@ export function Notices() {
     <section className="card">
       <div className="row between">
         <div>
-          <h2>God's Eye Quick Acquire &amp; Live CCTV Feeds</h2>
-          <p className="hint">Search any street, Indian shorthand (GK-2, BKC, CP), live global CCTV city (London, NYC, LA, Singapore), Camera ID, or Demo Plate.</p>
+          <h2>God's Eye Quick Acquire &amp; Live Full Map</h2>
+          <p className="hint">Search any street, Indian shorthand (GK-2, BKC, CP), live global CCTV city (London, NYC, LA, Singapore), Camera ID, or Demo Plate, or zoom straight into the full satellite map below.</p>
         </div>
-        <Link className="btn primary" to="/gods-eye">Open God's Eye</Link>
+        <Link className="btn primary" to="/gods-eye">Open Full God's Eye</Link>
       </div>
       <form className="row" onSubmit={launchGodsEye}>
         <input
@@ -133,6 +152,15 @@ export function Notices() {
         />
         <button type="submit" className="btn primary">Acquire Target</button>
       </form>
+      <PinMap
+        pins={homeMapPins}
+        tall
+        keepIndiaView
+        satelliteDefault
+        onOpen={openHomePin}
+        onPick={(p) => go(`/gods-eye?lat=${p.lat}&lon=${p.lon}&label=${encodeURIComponent(`Clicked Street (${p.lat.toFixed(4)}, ${p.lon.toFixed(4)})`)}`)}
+        label="Homepage full interactive God's Eye satellite map"
+      />
       <div className="ge-grid">
         {(liveNet.feeds.length >= 3 ? liveNet.feeds.slice(0, 3) : null)?.map((f) => (
           <div key={f.id} className="ge-cam">
@@ -269,6 +297,7 @@ export function GodsEyePublic() {
   const [hasLocked, setHasLocked] = useState(initLocked);
   const [mapStatus, setMapStatus] = useState<string | undefined>(initLocked ? `LOCKED: ${initLabel}` : undefined);
   const [liveNodes, setLiveNodes] = useState<CorridorNode[]>([]);
+  const [layout, setLayout] = useState<'split' | 'full-map' | 'full-360'>('split');
   const svRef = useRef<HTMLElement>(null);
 
   const allMapNodes = useMemo(() => [...liveNodes, ...CORRIDOR_NODES], [liveNodes]);
@@ -284,11 +313,25 @@ export function GodsEyePublic() {
     .slice(0, 3)
     .map(({ lat, lon }) => ({ lat, lon })), [allMapNodes, target.lat, target.lon]);
 
-  return <Page title="God's Eye View" lead="Real-time live public CCTV networks (TfL London, NYC DOT, Caltrans LA, Singapore LTA), India ICCC corridors, Satellite HD, FoV cones, frame capture, and Street View 360.">
-    <GodsEyeConsole cameras={[]} target={target} initialQuery={initQuery} externalStatus={mapStatus} onLiveFeedsLoaded={setLiveNodes} onTargetChange={(t) => { setTarget(t); setHasLocked(true); }} onOpenStreetView={() => svRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })} />
-    <div className="ge-split">
-      <PinMap pins={pins} tall keepIndiaView satelliteDefault focus={hasLocked ? { lat: target.lat, lon: target.lon, zoom: target.zoom, label: target.label, peers: nearbyPeers } : null} onPick={(p) => { setTarget((prev) => ({ ...prev, lat: p.lat, lon: p.lon, zoom: 20, label: `Clicked Street (${p.lat.toFixed(4)}, ${p.lon.toFixed(4)})` })); setMapStatus(`LOCKED (MAP CLICK): ${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}`); setHasLocked(true); }} onOpen={(id) => { const n = allMapNodes.find((z) => z.id === id); if (n) { setTarget({ lat: n.lat, lon: n.lon, zoom: 20, label: `${n.id} - ${n.name}`, heading: n.bearing }); setMapStatus(`LOCKED: ${n.id} (${n.city}, ${n.country})`); setHasLocked(true); } }} label="Gods Eye public corridor map" />
-      <StreetView360Card cardRef={svRef} target={target} onRotate={(h) => setTarget((prev) => ({ ...prev, heading: h }))} />
+  return <Page
+    title="God's Eye View"
+    lead="Real-time live public CCTV networks (TfL London, NYC DOT, Caltrans LA, Singapore LTA), India ICCC corridors, Satellite HD, FoV cones, frame capture, and Street View 360."
+    actions={
+      <div className="seg" role="group" aria-label="God's Eye layout mode">
+        <button aria-pressed={layout === 'split'} onClick={() => setLayout('split')}>Split View</button>
+        <button aria-pressed={layout === 'full-map'} onClick={() => setLayout('full-map')}>Full Map</button>
+        <button aria-pressed={layout === 'full-360'} onClick={() => setLayout('full-360')}>Full 360</button>
+      </div>
+    }
+  >
+    <GodsEyeConsole cameras={[]} target={target} initialQuery={initQuery} externalStatus={mapStatus} onLiveFeedsLoaded={setLiveNodes} onTargetChange={(t) => { setTarget(t); setHasLocked(true); }} onOpenStreetView={() => { if (layout === 'full-map') setLayout('split'); setTimeout(() => svRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 50); }} />
+    <div className={`ge-split ge-mode-${layout}`}>
+      {layout !== 'full-360' && (
+        <PinMap pins={pins} tall keepIndiaView satelliteDefault focus={hasLocked ? { lat: target.lat, lon: target.lon, zoom: target.zoom, label: target.label, peers: nearbyPeers } : null} onPick={(p) => { setTarget((prev) => ({ ...prev, lat: p.lat, lon: p.lon, zoom: 20, label: `Clicked Street (${p.lat.toFixed(4)}, ${p.lon.toFixed(4)})` })); setMapStatus(`LOCKED (MAP CLICK): ${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}`); setHasLocked(true); }} onOpen={(id) => { const n = allMapNodes.find((z) => z.id === id); if (n) { setTarget({ lat: n.lat, lon: n.lon, zoom: 20, label: `${n.id} - ${n.name}`, heading: n.bearing }); setMapStatus(`LOCKED: ${n.id} (${n.city}, ${n.country})`); setHasLocked(true); } }} label="Gods Eye public corridor map" />
+      )}
+      {layout !== 'full-map' && (
+        <StreetView360Card cardRef={svRef} target={target} onRotate={(h) => setTarget((prev) => ({ ...prev, heading: h }))} />
+      )}
     </div>
     <ul className="legend"><li><i className="dot camera" />Live CCTV / India Corridor + FoV Cone</li><li><i className="dot info" />Global Hub + FoV Cone</li></ul>
   </Page>;
