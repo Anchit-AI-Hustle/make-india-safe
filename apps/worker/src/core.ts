@@ -10,6 +10,10 @@ export interface Env {
   SETUP_CODE_HASH: string;
   /** Optional 32-byte base64 key. Without it, a key is generated and kept inside the database's own storage. */
   APP_SECRET?: string;
+  /** Optional LLM API keys for Agent Mode. Falls back to grounded-local deterministic Q&A when unset. */
+  GEMINI_API_KEY?: string;
+  GROQ_API_KEY?: string;
+  OPENAI_API_KEY?: string;
 }
 
 export function toBytes(v: unknown): Uint8Array {

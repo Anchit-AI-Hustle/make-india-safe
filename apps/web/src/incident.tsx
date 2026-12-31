@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
+import { AgentDrawerButton } from './agent.tsx';
 import { api, shrink, type IncidentDetail, type Person } from './api.ts';
 import { DESK, LEAD, useMe } from './control.tsx';
 import { PinMap } from './map.tsx';
@@ -18,7 +19,23 @@ export function IncidentPage() {
   const can = (r: string[]) => r.includes(me.user.role), done = async () => { setAsk(null); await d.reload(); };
   return <Loaded of={d}>{(i) => {
     const mine = i.assignedTo === me.user.id, act = can(LEAD) || (me.user.role === 'responder' && mine), live = !['resolved', 'dismissed'].includes(i.state), go = (m: string) => async (f: Record<string, string>) => { await api.post(`/incidents/${i.id}/${m}`, { note: f['note'] ?? '', ...(f['severity'] ? { severity: f['severity'] } : {}), ...(f['responderId'] ? { responderId: f['responderId'] } : {}) }); await done(); };
-    return <Page title={i.label} lead={<span className="row"><Sev of={i.severity} /><St of={i.state} />{!!i.synthetic && <TestTag />}{!!i.legalHold && <span className="tag">Legal hold</span>}<span>{i.ref}</span></span>} actions={<Link className="btn" to="/control/incidents">All incidents</Link>}>
+    return <Page
+      title={i.label}
+      lead={<span className="row"><Sev of={i.severity} /><St of={i.state} />{!!i.synthetic && <TestTag />}{!!i.legalHold && <span className="tag">Legal hold</span>}<span>{i.ref}</span></span>}
+      actions={
+        <div className="row">
+          <AgentDrawerButton
+            label="Ask Agent (Chat / Talk / Call)"
+            incidentId={i.id}
+            incidentRef={i.ref}
+            contextType="incident"
+            canAttachNote={can(DESK)}
+            onNoteAttached={() => void d.reload()}
+          />
+          <Link className="btn" to="/control/incidents">All incidents</Link>
+        </div>
+      }
+    >
       {i.escalation > 0 && live && <p className="note bad">This has passed its time limit. Supervisors have been alerted.</p>}
       <div className="two wide"><div>
         <section className="card"><p className="big">{i.summary}</p><dl className="facts"><dt>Place</dt><dd>{i.place || 'Not given'}</dd><dt>Happened</dt><dd>{when(i.occurredAt)}</dd><dt>Source</dt><dd>{ORIGIN[i.origin]}{i.seen > 1 && `, seen ${i.seen} times`}</dd>{i.confidence !== null && <><dt>Model score</dt><dd>{Math.round(i.confidence * 100)} of 100. This is not the chance that it is real.</dd></>}<dt>Organisation</dt><dd>{i.organisation}</dd>{i.verifiedBy && <><dt>Verified by</dt><dd>{i.verifiedBy}</dd></>}{i.assignee && <><dt>Assigned to</dt><dd>{i.assignee}</dd></>}{i.contact && <><dt>Reporter</dt><dd>{i.contact}</dd></>}{i.dueAt && live && <><dt>Next step due</dt><dd>{when(i.dueAt)}</dd></>}{i.outcome && <><dt>Outcome</dt><dd>{i.outcome}</dd></>}</dl></section>

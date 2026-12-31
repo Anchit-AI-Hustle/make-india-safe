@@ -3,9 +3,20 @@ import 'leaflet/dist/leaflet.css';
 import { useEffect, useRef, useState } from 'react';
 import { geocodeUniversal } from './godsEye.tsx';
 
-export interface Pin { id: string; lat: number; lon: number; tone: 'critical' | 'high' | 'medium' | 'low' | 'info' | 'camera' | 'off'; title: string; text?: string; size?: number }
+export interface Pin { id: string; lat: number; lon: number; tone: 'critical' | 'high' | 'medium' | 'low' | 'info' | 'camera' | 'off'; title: string; text?: string; size?: number; bearing?: number }
 export interface MapFocus { lat: number; lon: number; zoom?: number; label?: string; peers?: { lat: number; lon: number }[] }
 const INDIA: L.LatLngBoundsLiteral = [[7.5, 68.2], [35.6, 97.3]];
+
+function fovCone(lat: number, lon: number, bearing: number, distKm = 0.32, halfAngle = 28): L.LatLngTuple[] {
+  const rad = Math.PI / 180;
+  const pt = (deg: number): L.LatLngTuple => {
+    const a = deg * rad;
+    const dLat = (distKm / 111.32) * Math.cos(a);
+    const dLon = (distKm / (111.32 * Math.max(0.2, Math.cos(lat * rad)))) * Math.sin(a);
+    return [lat + dLat, lon + dLon];
+  };
+  return [[lat, lon], pt(bearing - halfAngle), pt(bearing), pt(bearing + halfAngle)];
+}
 
 /** Every pin is also listed as text by the page that shows the map, so nothing depends on seeing it. */
 export function PinMap({
@@ -16,6 +27,8 @@ export function PinMap({
   focus,
   label,
   tall,
+  keepIndiaView,
+  satelliteDefault,
 }: {
   pins: Pin[];
   onOpen?: (id: string) => void;
@@ -24,22 +37,58 @@ export function PinMap({
   focus?: MapFocus | null;
   label: string;
   tall?: boolean;
+  keepIndiaView?: boolean;
+  satelliteDefault?: boolean;
 }) {
   const box = useRef<HTMLDivElement>(null), map = useRef<L.Map | null>(null), layer = useRef<L.LayerGroup | null>(null), lockLayer = useRef<L.LayerGroup | null>(null), fitted = useRef(''), pick = useRef(onPick), open = useRef(onOpen);
   pick.current = onPick;
   open.current = onOpen;
   const [tilesDown, setTilesDown] = useState(false);
+  const [noInvert, setNoInvert] = useState(Boolean(satelliteDefault));
+  const [zoomLevel, setZoomLevel] = useState(5);
 
   useEffect(() => {
     const m = L.map(box.current!, { minZoom: 2, maxZoom: 22, zoomSnap: 0.5, scrollWheelZoom: true, worldCopyJump: true }).fitBounds(INDIA);
     m.attributionControl.setPrefix(false);
     L.control.scale({ imperial: false }).addTo(m);
-    const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxNativeZoom: 19, maxZoom: 22, crossOrigin: 'anonymous', attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' }).addTo(m);
-    const voyager = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', { maxNativeZoom: 20, maxZoom: 22, subdomains: 'abcd', attribution: '&copy; OpenStreetMap &copy; CARTO' });
-    const dark = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { maxNativeZoom: 20, maxZoom: 22, subdomains: 'abcd', attribution: '&copy; OpenStreetMap &copy; CARTO' });
-    L.control.layers({ 'Streets, Houses & Shops (OSM 2-22)': osm, 'HD Landmarks (CARTO 2-22)': voyager, 'Tactical Dark (CARTO 2-22)': dark }, undefined, { position: 'topright' }).addTo(m);
-    osm.on('tileerror', () => setTilesDown(true));
-    osm.on('tileload', () => setTilesDown(false));
+    const hybrid = L.tileLayer('https://mt{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', { subdomains: ['0', '1', '2', '3'], maxNativeZoom: 21, maxZoom: 22, crossOrigin: 'anonymous', attribution: 'Satellite &copy; Google' });
+    const pureSat = L.tileLayer('https://mt{s}.google.com/vt/lyrs=s&x={x}&y={y}&z={z}', { subdomains: ['0', '1', '2', '3'], maxNativeZoom: 21, maxZoom: 22, crossOrigin: 'anonymous', attribution: 'Satellite &copy; Google' });
+    const esri = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxNativeZoom: 18, maxZoom: 22, crossOrigin: 'anonymous', attribution: 'Tiles &copy; Esri' });
+    const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxNativeZoom: 19, maxZoom: 22, crossOrigin: 'anonymous', attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' });
+    const dark = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { maxNativeZoom: 20, maxZoom: 22, subdomains: 'abcd', crossOrigin: 'anonymous', attribution: '&copy; OpenStreetMap &copy; CARTO' });
+
+    const initial = satelliteDefault ? hybrid : osm;
+    initial.addTo(m);
+    const layers = {
+      'Satellite Hybrid HD (z2-22)': hybrid,
+      'Pure Satellite Ultra-HD (z2-22)': pureSat,
+      'Esri World Imagery (z2-22)': esri,
+      'Streets, Houses & Shops (OSM 2-22)': osm,
+      'Tactical Dark (CARTO 2-22)': dark,
+    };
+    L.control.layers(layers, undefined, { position: 'topright' }).addTo(m);
+
+    let googleErrs = 0;
+    let fellBack = false;
+    for (const [name, lyr] of Object.entries(layers)) {
+      lyr.on('tileerror', () => {
+        setTilesDown(true);
+        if ((name.includes('Satellite') || name.includes('Hybrid')) && !fellBack) {
+          googleErrs++;
+          if (googleErrs >= 3 && m.hasLayer(lyr)) {
+            fellBack = true;
+            m.removeLayer(lyr);
+            esri.addTo(m);
+            setNoInvert(true);
+          }
+        }
+      });
+      lyr.on('tileload', () => setTilesDown(false));
+    }
+
+    m.on('baselayerchange', (e) => setNoInvert(e.name.includes('Dark') || e.name.includes('Satellite') || e.name.includes('Esri')));
+    m.on('zoomend', () => setZoomLevel(m.getZoom()));
+    setZoomLevel(m.getZoom());
     m.on('click', (e) => pick.current?.({ lat: +e.latlng.lat.toFixed(6), lon: +e.latlng.wrap().lng.toFixed(6) }));
     layer.current = L.layerGroup().addTo(m);
     lockLayer.current = L.layerGroup().addTo(m);
@@ -47,13 +96,17 @@ export function PinMap({
     const ro = new ResizeObserver(() => m.invalidateSize());
     ro.observe(box.current!);
     return () => { ro.disconnect(); m.remove(); map.current = null; };
-  }, []);
+  }, [satelliteDefault]);
 
   useEffect(() => {
     const g = layer.current, m = map.current;
     if (!g || !m) return;
     g.clearLayers();
     for (const p of pins) {
+      if (typeof p.bearing === 'number') {
+        const col = p.tone === 'camera' ? '#10b981' : '#38bdf8';
+        L.polygon(fovCone(p.lat, p.lon, p.bearing), { color: col, weight: 1, fillColor: col, fillOpacity: 0.16, interactive: false }).addTo(g);
+      }
       const el = document.createElement('div'), b = document.createElement('strong');
       b.textContent = p.title;
       el.append(b);
@@ -64,26 +117,73 @@ export function PinMap({
     if (picked) L.circleMarker([picked.lat, picked.lon], { radius: 11, className: 'pin pin-picked', weight: 4 }).addTo(g);
     const key = pins.map((p) => p.id).join() + (picked ? 'p' : '');
     const all: L.LatLngTuple[] = [...pins.map((p) => [p.lat, p.lon] as L.LatLngTuple), ...(picked ? [[picked.lat, picked.lon] as L.LatLngTuple] : [])];
-    if (all.length && key !== fitted.current && !focus) {
+    if (all.length && key !== fitted.current && !focus && !keepIndiaView) {
       fitted.current = key;
       if (!(picked && onPick && m.getZoom() > 12)) m.fitBounds(L.latLngBounds(all).pad(0.3), { maxZoom: 15 });
     }
-  }, [pins, picked?.lat, picked?.lon]);
+  }, [pins, picked?.lat, picked?.lon, keepIndiaView]);
 
+  const peerKey = (focus?.peers ?? []).map((p) => `${p.lat.toFixed(4)},${p.lon.toFixed(4)}`).join('|');
   useEffect(() => {
     const m = map.current, lg = lockLayer.current;
     if (!m || !lg) return;
     lg.clearLayers();
     if (!focus) return;
-    m.flyTo([focus.lat, focus.lon], focus.zoom ?? 18, { duration: 1.0 });
-    L.circle([focus.lat, focus.lon], { radius: 280, color: '#10b981', weight: 2, dashArray: '6 4', fillColor: '#10b981', fillOpacity: 0.08 }).addTo(lg);
-    L.circle([focus.lat, focus.lon], { radius: 75, color: '#38bdf8', weight: 2, fillColor: '#38bdf8', fillOpacity: 0.16 }).addTo(lg);
-    for (const peer of focus.peers ?? []) {
-      L.polyline([[peer.lat, peer.lon], [focus.lat, focus.lon]], { color: '#38bdf8', weight: 2, dashArray: '5 5', opacity: 0.85 }).addTo(lg);
-    }
-  }, [focus?.lat, focus?.lon, focus?.zoom]);
+    m.flyTo([focus.lat, focus.lon], focus.zoom ?? 20, { duration: 0.9 });
+    L.circle([focus.lat, focus.lon], { radius: 220, color: '#10b981', weight: 2, dashArray: '6 4', fillColor: '#10b981', fillOpacity: 0.08 }).addTo(lg);
+    L.circle([focus.lat, focus.lon], { radius: 45, color: '#38bdf8', weight: 2, fillColor: '#38bdf8', fillOpacity: 0.16 }).addTo(lg);
+    (focus.peers ?? []).forEach((peer, idx) => {
+      L.polyline([[peer.lat, peer.lon], [focus.lat, focus.lon]], { color: idx === 0 ? '#10b981' : '#38bdf8', weight: idx === 0 ? 2.5 : 1.8, dashArray: '5 5', opacity: 0.9 }).addTo(lg);
+    });
+  }, [focus?.lat, focus?.lon, focus?.zoom, peerKey]);
 
-  return <div className="map-wrap"><div ref={box} className={`map ${tall ? 'tall' : ''}`} role="region" aria-label={label} />{tilesDown && <p className="note warn">The background map could not be loaded. Positions are still correct.</p>}</div>;
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const [isFull, setIsFull] = useState(false);
+
+  useEffect(() => {
+    const onFs = () => {
+      setIsFull(document.fullscreenElement === wrapRef.current);
+      setTimeout(() => map.current?.invalidateSize(), 120);
+    };
+    document.addEventListener('fullscreenchange', onFs);
+    return () => document.removeEventListener('fullscreenchange', onFs);
+  }, []);
+
+  const toggleFull = () => {
+    if (!wrapRef.current) return;
+    if (document.fullscreenElement === wrapRef.current) void document.exitFullscreen();
+    else void wrapRef.current.requestFullscreen?.().catch(() => {});
+  };
+
+  const setZoom = (z: number) => {
+    const m = map.current;
+    if (!m) return;
+    if (focus) m.flyTo([focus.lat, focus.lon], z, { duration: 0.6 });
+    else m.setZoom(z);
+  };
+
+  const depthLabel = zoomLevel >= 20 ? 'MAX ROOFTOP / SHOPS' : zoomLevel >= 17 ? 'STREET / INTERSECTION' : zoomLevel >= 12 ? 'METRO SECTOR' : zoomLevel >= 5 ? 'NATIONAL GRID' : 'ORBITAL VIEW';
+
+  return (
+    <div ref={wrapRef} className={`map-wrap${isFull ? ' map-fs' : ''}`}>
+      {satelliteDefault && (
+        <div className="row between" style={{ gap: '.35rem' }}>
+          <span className="tag st-resolved">OPTICAL ZOOM {zoomLevel.toFixed(1)} | {depthLabel}</span>
+          <div className="row" style={{ gap: '.25rem' }}>
+            <button type="button" className="btn small" onClick={() => setZoom(3)}>Orbital</button>
+            <button type="button" className="btn small" onClick={() => setZoom(5)}>India</button>
+            <button type="button" className="btn small" onClick={() => setZoom(13)}>City</button>
+            <button type="button" className="btn small" onClick={() => setZoom(17)}>Street</button>
+            <button type="button" className="btn small" onClick={() => setZoom(20)}>Rooftop (z20)</button>
+            <button type="button" className="btn small primary" onClick={() => setZoom(22)}>Max Detail (z22)</button>
+            <button type="button" className="btn small" onClick={toggleFull}>{isFull ? 'Exit Fullscreen' : 'Fullscreen'}</button>
+          </div>
+        </div>
+      )}
+      <div ref={box} className={`map ${tall ? 'tall' : ''} ${noInvert ? 'no-invert' : ''}`} role="region" aria-label={label} />
+      {tilesDown && <p className="note warn">The background map could not be loaded. Positions are still correct.</p>}
+    </div>
+  );
 }
 
 export function PlacePicker({ value, onChange }: { value: { lat: number; lon: number } | null; onChange: (p: { lat: number; lon: number } | null) => void }) {

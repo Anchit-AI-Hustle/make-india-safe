@@ -1,4 +1,5 @@
 import { buildApp } from './app.ts';
+import { fetchLiveCctvFeeds, proxyCctvFrame } from './cctv.ts';
 import { Core, type Env } from './core.ts';
 
 /** Static files get their headers from apps/web/public/_headers; this covers the API. */
@@ -21,6 +22,12 @@ export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(req);
+    if (req.method === 'GET' && url.pathname === '/api/v1/cctv/live') {
+      return harden(Response.json(await fetchLiveCctvFeeds(), { headers: { 'Cache-Control': 'public, max-age=15' } }));
+    }
+    if (req.method === 'GET' && url.pathname === '/api/v1/cctv/frame') {
+      return proxyCctvFrame(url.searchParams.get('url'));
+    }
     if (Number(req.headers.get('content-length') ?? 0) > LIMIT) return tooLarge();
     const has = !['GET', 'HEAD'].includes(req.method), data = has ? await readBody(req).catch(() => null) : undefined; if (data === null) return tooLarge();
     const inner = new Request(req.url, { method: req.method, headers: req.headers, ...(has ? { body: data as BodyInit } : {}) }); inner.headers.set('x-client-ip', req.headers.get('cf-connecting-ip') ?? 'local');

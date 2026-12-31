@@ -2,9 +2,9 @@ import React, { useCallback, useEffect, useState } from "react";
 import * as Location from "expo-location";
 import { ActivityIndicator, AppState, Linking, RefreshControl, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 
-// The same public API as the website. It returns only what an administrator has chosen to publish.
-const API = "https://make-india-safe.anchit-tandon.com/api/v1";
-const TABS = ["Notices", "Report", "Call"] as const;
+// The same public API as the website. Configurable via EXPO_PUBLIC_API_URL for staging/local testing.
+const API = process.env.EXPO_PUBLIC_API_URL || "https://make-india-safe.anchit-tandon.com/api/v1";
+const TABS = ["Notices", "Report", "Agent", "Call"] as const;
 type TabName = (typeof TABS)[number];
 type Notice = { id: string; title: string; message: string; level: "danger" | "caution" | "info"; area: string; publishedAt: number };
 type PublicData = { show: { advisories: boolean; reports: boolean }; advisories: Notice[]; categories: { id: string; label: string }[]; areas: { id: string; name: string; area: string }[]; needsSetup: boolean };
@@ -20,7 +20,6 @@ export default function App() {
     catch { setError("Notices could not be loaded. The numbers under Call still work."); } finally { setLoading(false); }
   }, []);
   const [code, setCode] = useState("");
-  // A notice can be withdrawn at any time, so the list is fetched again whenever the app comes back to the front.
   useEffect(() => { load(); const s = AppState.addEventListener("change", (a) => { if (a === "active") load(); }); return () => s.remove(); }, [load]);
   return (
     <SafeAreaView style={styles.root}>
@@ -31,6 +30,7 @@ export default function App() {
         {loading && !data && <ActivityIndicator size="small" color="#0f4c81" />}
         {tab === "Notices" && data && <Notices data={data} />}
         {tab === "Report" && data && <Report data={data} code={code} onSent={setCode} />}
+        {tab === "Agent" && <AgentTab />}
         {tab === "Call" && <View style={styles.card}><Text style={styles.cardTitle}>Emergency numbers</Text>{HELPLINES.map(([n, l]) => <TouchableOpacity key={n} style={styles.helplineRow} accessibilityRole="button" accessibilityLabel={`Call ${n}, ${l}`} onPress={() => call(n)}><Text style={styles.text}>{l}</Text><Text style={styles.itemTitle}>{n}</Text></TouchableOpacity>)}</View>}
       </ScrollView>
       <View style={styles.tabBar} accessibilityRole="tablist">{TABS.map((t) => <TouchableOpacity key={t} style={styles.tabBtn} accessibilityRole="tab" accessibilityState={{ selected: tab === t }} onPress={() => setTab(t)}><Text style={[styles.tabText, tab === t && styles.tabActive]}>{t}</Text></TouchableOpacity>)}</View>
@@ -47,6 +47,24 @@ function Notices({ data }: { data: PublicData }) {
 
 function Report({ data, code, onSent }: { data: PublicData; code: string; onSent: (code: string) => void }) {
   const [category, setCategory] = useState(""), [orgId, setOrg] = useState(data.areas.length === 1 ? data.areas[0].id : ""), [description, setDescription] = useState(""), [place, setPlace] = useState(""), [pos, setPos] = useState<{ lat: number; lon: number } | null>(null), [say, setSay] = useState(""), [busy, setBusy] = useState(false);
+  const [trackCode, setTrackCode] = useState(code), [trackStatus, setTrackStatus] = useState(""), [tracking, setTracking] = useState(false);
+
+  const checkStatus = async () => {
+    const clean = trackCode.trim();
+    if (clean.length < 6) return setTrackStatus("Enter a valid report code.");
+    setTracking(true);
+    try {
+      const r = await fetch(`${API}/public/reports/${encodeURIComponent(clean)}`);
+      const j = await r.json();
+      if (!r.ok) setTrackStatus(j.error ?? "No report matched that code.");
+      else setTrackStatus(`${j.status}`);
+    } catch {
+      setTrackStatus("Could not check status right now.");
+    } finally {
+      setTracking(false);
+    }
+  };
+
   if (!data.show.reports || !data.areas.length) return <View style={styles.card}><Text style={styles.cardTitle}>Report a danger</Text><Text style={styles.text}>Reports are not being accepted here yet. Call 112 for an emergency, or 100 to reach the police.</Text></View>;
   const locate = async () => {
     const p = await Location.requestForegroundPermissionsAsync(); if (!p.granted) return setSay("Location is not allowed. Describe the place instead.");
@@ -57,20 +75,93 @@ function Report({ data, code, onSent }: { data: PublicData; code: string; onSent
     setBusy(true);
     try {
       const r = await fetch(`${API}/public/reports`, { method: "POST", headers: { "Content-Type": "application/json", "x-mis": "1" }, body: JSON.stringify({ orgId, category, description: description.trim(), place: place.trim(), contact: "", lat: pos?.lat ?? null, lon: pos?.lon ?? null }) }), j = await r.json();
-      if (!r.ok) setSay(j.error ?? "The report was not sent. Try again."); else { onSent(j.code); setSay(""); setDescription(""); setPlace(""); setPos(null); }
+      if (!r.ok) setSay(j.error ?? "The report was not sent. Try again."); else { onSent(j.code); setTrackCode(j.code); setSay(""); setDescription(""); setPlace(""); setPos(null); }
     } catch { setSay("There is no connection, so the report was not sent."); } finally { setBusy(false); }
   };
   const pick = (list: { id: string; label: string }[], value: string, set: (v: string) => void) => <View style={styles.row}>{list.map((x) => <TouchableOpacity key={x.id} style={[styles.chip, value === x.id && styles.chipActive]} accessibilityRole="radio" accessibilityState={{ checked: value === x.id }} onPress={() => set(x.id)}><Text style={[styles.chipText, value === x.id && styles.chipTextActive]}>{x.label}</Text></TouchableOpacity>)}</View>;
-  return <View style={styles.card}><Text style={styles.cardTitle}>Report a danger</Text><Text style={styles.muted}>For something that is not an emergency. Reports are not watched every minute.</Text>
-    <Text style={styles.label}>What did you see?</Text>{pick(data.categories, category, setCategory)}
-    <Text style={styles.label}>Who should receive this?</Text>{pick(data.areas.map((a) => ({ id: a.id, label: a.name })), orgId, setOrg)}
-    <Text style={styles.label}>Describe it</Text><TextInput style={styles.input} accessibilityLabel="Describe it" value={description} onChangeText={setDescription} multiline maxLength={2000} />
-    <Text style={styles.label}>Where is it?</Text><TextInput style={styles.input} accessibilityLabel="Where is it?" value={place} onChangeText={setPlace} maxLength={160} />
-    <TouchableOpacity style={[styles.chip, { marginTop: 10 }]} accessibilityRole="button" onPress={locate}><Text style={styles.chipText}>{pos ? "Position added" : "Add my position"}</Text></TouchableOpacity>
-    <TouchableOpacity style={styles.primaryBtn} accessibilityRole="button" disabled={busy} onPress={send}><Text style={styles.primaryBtnText}>{busy ? "Sending" : "Send report"}</Text></TouchableOpacity>
-    {!!code && <Text selectable style={styles.statusBox}>Your report was sent. Keep this code to follow it on the website: {code}</Text>}
-    {!!say && <Text style={styles.statusBox} accessibilityLiveRegion="polite">{say}</Text>}
+  return <View style={{ gap: 12 }}>
+    <View style={styles.card}><Text style={styles.cardTitle}>Report a danger</Text><Text style={styles.muted}>For something that is not an emergency. Reports are not watched every minute.</Text>
+      <Text style={styles.label}>What did you see?</Text>{pick(data.categories, category, setCategory)}
+      <Text style={styles.label}>Who should receive this?</Text>{pick(data.areas.map((a) => ({ id: a.id, label: a.name })), orgId, setOrg)}
+      <Text style={styles.label}>Describe it</Text><TextInput style={styles.input} accessibilityLabel="Describe it" value={description} onChangeText={setDescription} multiline maxLength={2000} />
+      <Text style={styles.label}>Where is it?</Text><TextInput style={styles.input} accessibilityLabel="Where is it?" value={place} onChangeText={setPlace} maxLength={160} />
+      <TouchableOpacity style={[styles.chip, { marginTop: 10 }]} accessibilityRole="button" onPress={locate}><Text style={styles.chipText}>{pos ? "Position added" : "Add my position"}</Text></TouchableOpacity>
+      <TouchableOpacity style={styles.primaryBtn} accessibilityRole="button" disabled={busy} onPress={send}><Text style={styles.primaryBtnText}>{busy ? "Sending" : "Send report"}</Text></TouchableOpacity>
+      {!!code && <Text selectable style={styles.statusBox}>Your report was sent. Keep this code: {code}</Text>}
+      {!!say && <Text style={styles.statusBox} accessibilityLiveRegion="polite">{say}</Text>}
+    </View>
+    <View style={styles.card}>
+      <Text style={styles.cardTitle}>Follow a report</Text>
+      <Text style={styles.label}>Report code</Text>
+      <TextInput style={styles.input} accessibilityLabel="Report code" value={trackCode} onChangeText={setTrackCode} autoCapitalize="characters" maxLength={40} />
+      <TouchableOpacity style={styles.primaryBtn} accessibilityRole="button" disabled={tracking} onPress={checkStatus}><Text style={styles.primaryBtnText}>{tracking ? "Checking" : "Check status"}</Text></TouchableOpacity>
+      {!!trackStatus && <Text style={styles.statusBox} accessibilityLiveRegion="polite">{trackStatus}</Text>}
+    </View>
   </View>;
+}
+
+function AgentTab() {
+  const [sessionId, setSessionId] = useState<string | null>(null);
+  const [input, setInput] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [emergency, setEmergency] = useState(false);
+  const [messages, setMessages] = useState<{ role: "user" | "assistant"; text: string }[]>([]);
+
+  const ask = async (raw?: string) => {
+    const q = (raw ?? input).trim();
+    if (!q) return;
+    setInput("");
+    setBusy(true);
+    setMessages((prev) => [...prev, { role: "user", text: q }]);
+    try {
+      const r = await fetch(`${API}/agent/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-mis": "1" },
+        body: JSON.stringify({ ...(sessionId ? { sessionId } : {}), contextType: "public", mode: "chat", language: "en-IN", message: q }),
+      });
+      const j = await r.json();
+      if (!r.ok) {
+        setMessages((prev) => [...prev, { role: "assistant", text: j.error ?? "Agent could not reply right now." }]);
+      } else {
+        setSessionId(j.sessionId);
+        if (j.emergencyFlag) setEmergency(true);
+        setMessages((prev) => [...prev, { role: "assistant", text: j.reply }]);
+      }
+    } catch {
+      setMessages((prev) => [...prev, { role: "assistant", text: "No connection. For emergencies, call 112." }]);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <View style={styles.card}>
+      <Text style={styles.cardTitle}>Assessment Agent</Text>
+      <Text style={styles.muted}>Ask about AI detection accuracy, BSA Sec 63 evidence rules, MV Act / BNS sections, or safety steps. Does not replace 112.</Text>
+      {emergency && (
+        <TouchableOpacity style={[styles.callBtn, { backgroundColor: "#b91c1c" }]} accessibilityRole="button" onPress={() => call("112")}>
+          <Text style={styles.callText}>Emergency detected: Call 112 now</Text>
+        </TouchableOpacity>
+      )}
+      <View style={styles.row}>
+        {["How accurate are the AI detectors?", "Explain BSA Sec 63", "MV Act Sec 184 rules"].map((p) => (
+          <TouchableOpacity key={p} style={styles.chip} disabled={busy} onPress={() => ask(p)}>
+            <Text style={styles.chipText}>{p}</Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+      {messages.map((m, idx) => (
+        <View key={idx} style={[styles.item, { backgroundColor: m.role === "user" ? "#e0f2fe" : "#f8fafc", padding: 10, borderRadius: 8 }]}>
+          <Text style={styles.itemTitle}>{m.role === "user" ? "You" : "Assessment Agent"}</Text>
+          <Text style={styles.text}>{m.text}</Text>
+        </View>
+      ))}
+      <TextInput style={[styles.input, { marginTop: 10 }]} accessibilityLabel="Ask the Assessment Agent" placeholder="Ask about assessment findings or safety rules..." value={input} onChangeText={setInput} maxLength={1000} />
+      <TouchableOpacity style={styles.primaryBtn} accessibilityRole="button" disabled={busy || !input.trim()} onPress={() => ask()}>
+        <Text style={styles.primaryBtnText}>{busy ? "Thinking..." : "Ask Agent"}</Text>
+      </TouchableOpacity>
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({

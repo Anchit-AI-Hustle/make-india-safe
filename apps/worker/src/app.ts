@@ -3,6 +3,8 @@ import { getCookie, setCookie } from 'hono/cookie';
 import { z } from 'zod';
 import type { Severity } from '@mis/engine/contract';
 import { groundIsUsable } from '@mis/engine/contract';
+import { buildGroundedContext, generateAgentReply, type AssessmentSnapshot } from './agent.ts';
+import { proxyCustomCameraUrl } from './cctv.ts';
 import { DAY, DEFAULT_SETTINGS, DUE, MIN, type Role, type Row, type User } from './common.ts';
 import { fromBytes, toBytes, type Core } from './core.ts';
 import { checkTotp, hmac, newTotpSecret, open, same, seal, sha256, token } from './secure.ts';
@@ -496,6 +498,232 @@ export function buildApp(db: Core) {
     await db.audit(u.id, u.org_id, 'report.export', '', { rows: rows.length });
     return new Response(`\ufeff${[cols.join(','), ...rows.map((r) => cols.map((k) => cell(r[k], k)).join(','))].join('\r\n')}`, { headers: { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': 'attachment; filename="incidents.csv"' } });
   });
+  // ---- Authenticated custom camera frame proxy (SSRF-hardened) ----
+  app.get('/cctv/custom-frame', need(DESK), async (c) => proxyCustomCameraUrl(c.req.query('url') ?? null));
+
+  // ---- Real DB-backed Crime Ops, Enforcement & Dispatch ----
+  app.get('/public/ops', async (c) => {
+    const openVerified = Number((await db.one("SELECT count(*) n FROM incidents WHERE synthetic = 0 AND state IN ('verified','assigned','acknowledged','on_scene')"))?.['n'] ?? 0);
+    const pendingReview = Number((await db.one("SELECT count(*) n FROM incidents WHERE synthetic = 0 AND state = 'new'"))?.['n'] ?? 0);
+    const challans = Number((await db.one("SELECT count(*) n FROM enforcement_actions WHERE action_type = 'challan'"))?.['n'] ?? 0);
+    const efirs = Number((await db.one("SELECT count(*) n FROM enforcement_actions WHERE action_type = 'efir'"))?.['n'] ?? 0);
+    return c.json({ openVerified, pendingReview, challans, efirs, openIncidents: openVerified + pendingReview, verifiedCases: openVerified, challansIssued: challans, firDigests: efirs });
+  });
+  app.get('/ops/cases', need([...DESK, 'auditor']), async (c) => {
+    const [w, a] = scope(c.get('user'));
+    const rows = await db.all<Row>(`SELECT ${LIST} ${FROM} WHERE ${w} AND i.state != 'dismissed' ORDER BY i.created_at DESC LIMIT 60`, ...a);
+    const actions = await db.all<Row>(
+      `SELECT e.id, e.incident_id AS incidentId, e.action_type AS actionType, e.legal_section AS legalSection, e.fine_inr AS fineInr, e.plate, e.reference_code AS referenceCode, e.sha256_certificate AS sha256Certificate, e.unit_assigned AS unitAssigned, e.notes, e.created_at AS createdAt, u.name AS actor FROM enforcement_actions e JOIN incidents i ON i.id = e.incident_id LEFT JOIN users u ON u.id = e.actor_id WHERE ${w} ORDER BY e.created_at DESC LIMIT 200`,
+      ...a,
+    );
+    const byInc = new Map<string, Row[]>();
+    for (const act of actions) {
+      const k = String(act['incidentId']);
+      byInc.set(k, [...(byInc.get(k) ?? []), act]);
+    }
+    return c.json({ items: rows.map((r) => ({ ...r, actions: byInc.get(String(r['id'])) ?? [] })) });
+  });
+  app.post('/incidents/:id/enforcement', need(DESK), async (c) => {
+    const u = c.get('user');
+    const i = await incident(u, c.req.param('id')!);
+    if (!['verified', 'assigned', 'acknowledged', 'on_scene', 'resolved'].includes(i.state)) {
+      no(409, 'Verify the incident before issuing e-Challan, BSA Sec 63 e-FIR, or dispatch.');
+    }
+    const b = await body(c, z.object({
+      actionType: z.enum(['challan', 'efir', 'dispatch', 'citizen_notice']),
+      legalSection: text(160).default(''),
+      fineInr: z.number().int().min(0).max(500_000).default(0),
+      plate: text(30).default(''),
+      unitAssigned: text(80).default(''),
+      notes: text(500).default(''),
+    }));
+    const evRows = await db.all<{ sha256: string }>('SELECT sha256 FROM evidence WHERE incident_id = ? ORDER BY created_at', i.id);
+    const now = Date.now();
+    const countRow = await db.one<{ n: number }>('SELECT count(*) n FROM enforcement_actions WHERE action_type = ?', b.actionType);
+    const seq = Number(countRow?.n ?? 0) + 1;
+    const yr = new Date(now + 5.5 * 3_600_000).getUTCFullYear();
+    const prefix = { challan: 'ECH', efir: 'EFIR', dispatch: 'DSP', citizen_notice: 'CTZ' }[b.actionType];
+    const referenceCode = `${prefix}-${yr}-${String(seq).padStart(6, '0')}`;
+    const canonical = JSON.stringify({ ref: i.ref, incidentId: i.id, actionType: b.actionType, legalSection: b.legalSection, fineInr: b.fineInr, plate: b.plate, unitAssigned: b.unitAssigned, evidenceSha256: evRows.map((x) => x.sha256), actorId: u.id, at: now });
+    const sha256Certificate = sha256(canonical);
+    const eid = token(12);
+    await db.tx(async () => {
+      await db.run(
+        'INSERT INTO enforcement_actions (id, incident_id, org_id, action_type, legal_section, fine_inr, plate, reference_code, sha256_certificate, unit_assigned, notes, actor_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        eid, i.id, i.org_id, b.actionType, b.legalSection, b.fineInr, b.plate, referenceCode, sha256Certificate, b.unitAssigned, b.notes, u.id, now,
+      );
+      await db.note(i.id, u.id, `enforcement_${b.actionType}`, `${referenceCode}: ${b.legalSection || b.unitAssigned || b.actionType} (BSA Sec 63 SHA-256: ${sha256Certificate.slice(0, 16)})`);
+      await db.run('UPDATE incidents SET updated_at = ? WHERE id = ?', now, i.id);
+      await db.audit(u.id, i.org_id, `enforcement.${b.actionType}`, i.id, { referenceCode, sha256Certificate, fineInr: b.fineInr, unitAssigned: b.unitAssigned });
+    });
+    return c.json({ id: eid, referenceCode, sha256Certificate, createdAt: now }, 201);
+  });
+
+  const DEFAULT_UNITS: [string, string, string][] = [
+    ['PCR-DEL-112', 'Police PCR (112)', 'South Delhi / GK-2'],
+    ['AMB-NOI-108', 'Trauma Ambulance (108)', 'DND / Noida Sec 18'],
+    ['FIRE-MUM-101', 'Fire Tender (101)', 'BKC / Bandra-Worli'],
+    ['NHAI-PATROL-09', 'Highway Patrol (1033)', 'NH-48 Gurugram'],
+    ['NDRF-UNIT-04', 'Civil Defense / NDRF', 'NCR Reserve'],
+  ];
+  const DEFAULT_CHECKS = [
+    '112 ERSS failover lines tested',
+    'District hospital trauma beds synced',
+    'Public siren & shelter map verified',
+    'BSA Sec 63 hash audit trail intact',
+  ];
+  async function ensureDispatchSeed(orgId: string, actorId: string) {
+    const now = Date.now();
+    const existingUnits = await db.one<{ n: number }>('SELECT count(*) n FROM response_units WHERE org_id = ?', orgId);
+    if (!Number(existingUnits?.n ?? 0)) {
+      for (const [code, kind, zone] of DEFAULT_UNITS) {
+        await db.run('INSERT OR IGNORE INTO response_units (id, org_id, code, kind, zone, status, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', token(12), orgId, code, kind, zone, 'standby', actorId, now);
+      }
+    }
+    const existingChecks = await db.one<{ n: number }>('SELECT count(*) n FROM readiness_checks WHERE org_id = ?', orgId);
+    if (!Number(existingChecks?.n ?? 0)) {
+      for (const label of DEFAULT_CHECKS) {
+        await db.run('INSERT OR IGNORE INTO readiness_checks (id, org_id, label, checked, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?)', token(12), orgId, label, label.includes('BSA') ? 1 : 0, actorId, now);
+      }
+    }
+  }
+  app.get('/dispatch/units', need([...DESK, 'auditor']), async (c) => {
+    const u = c.get('user');
+    const targetOrg = u.org_id ?? (await db.one<{ id: string }>('SELECT id FROM organisations WHERE active = 1 ORDER BY created_at LIMIT 1'))?.id ?? null;
+    if (targetOrg) await ensureDispatchSeed(targetOrg, u.id);
+    const [w, a] = scope(u, 'r');
+    const rows = await db.all<Row>(`SELECT r.id, r.org_id AS orgId, r.code, r.code AS callsign, r.kind, r.zone, r.status, r.incident_id AS incidentId, r.updated_at AS updatedAt, u.name AS updatedBy FROM response_units r LEFT JOIN users u ON u.id = r.updated_by WHERE ${w} ORDER BY r.code`, ...a);
+    return c.json({ units: rows });
+  });
+  app.post('/dispatch/units/:id/status', need(DESK), async (c) => {
+    const u = c.get('user'), [w, a] = scope(u, 'r');
+    const row = (await db.one<{ id: string; org_id: string; code: string; status: string }>(`SELECT r.id, r.org_id, r.code, r.status FROM response_units r WHERE r.id = ? AND ${w}`, c.req.param('id')!, ...a)) ?? no(404, 'That response unit does not exist.');
+    const b = await body(c, z.object({ status: z.enum(['standby', 'dispatched', 'on_scene']), incidentId: id.nullable().optional() }));
+    const now = Date.now();
+    await db.tx(async () => {
+      await db.run('UPDATE response_units SET status = ?, incident_id = ?, updated_by = ?, updated_at = ? WHERE id = ?', b.status, b.incidentId ?? null, u.id, now, row.id);
+      await db.audit(u.id, row.org_id, 'dispatch.unit_status', row.id, { code: row.code, from: row.status, to: b.status, incidentId: b.incidentId ?? null });
+    });
+    return c.json({ ok: true, status: b.status, updatedAt: now });
+  });
+  app.get('/dispatch/checks', need([...DESK, 'auditor']), async (c) => {
+    const u = c.get('user');
+    const targetOrg = u.org_id ?? (await db.one<{ id: string }>('SELECT id FROM organisations WHERE active = 1 ORDER BY created_at LIMIT 1'))?.id ?? null;
+    if (targetOrg) await ensureDispatchSeed(targetOrg, u.id);
+    const [w, a] = scope(u, 'r');
+    const rows = await db.all<Row>(`SELECT r.id, r.org_id AS orgId, r.label, r.checked, r.updated_at AS updatedAt FROM readiness_checks r WHERE ${w} ORDER BY r.label`, ...a);
+    return c.json({ checks: rows.map((r) => ({ ...r, checked: Boolean(r['checked']) })) });
+  });
+  app.post('/dispatch/checks/:id', need(LEAD), async (c) => {
+    const u = c.get('user'), [w, a] = scope(u, 'r');
+    const row = (await db.one<{ id: string; org_id: string; label: string }>(`SELECT r.id, r.org_id, r.label FROM readiness_checks r WHERE r.id = ? AND ${w}`, c.req.param('id')!, ...a)) ?? no(404, 'That readiness check does not exist.');
+    const b = await body(c, z.object({ checked: z.boolean() }));
+    const now = Date.now();
+    await db.tx(async () => {
+      await db.run('UPDATE readiness_checks SET checked = ?, updated_by = ?, updated_at = ? WHERE id = ?', b.checked ? 1 : 0, u.id, now, row.id);
+      await db.audit(u.id, row.org_id, 'dispatch.readiness', row.id, { label: row.label, checked: b.checked });
+    });
+    return c.json({ ok: true, checked: b.checked });
+  });
+
+  // ---- Agent Mode (Chat, Talk & Call for Assessment Q&A) ----
+  const snapshotSchema = z.object({
+    sourceName: text(160).optional(),
+    sha256: text(80).nullable().optional(),
+    events: z.array(z.object({
+      type: text(60, 1),
+      label: text(120).optional(),
+      confidence: z.number().min(0).max(1),
+      startS: z.number().min(0).optional(),
+      endS: z.number().min(0).optional(),
+      explanation: text(400).optional(),
+    })).max(40),
+  });
+  app.post('/agent/sessions', async (c) => {
+    if (!(await db.allow(`agent-new:${ip(c)}`, 40, 10 * MIN))) no(429, 'Too many agent sessions. Wait a few minutes.');
+    const u = await session(c);
+    const b = await body(c, z.object({
+      incidentId: id.nullable().optional(),
+      contextType: z.enum(['incident', 'assessment', 'gods_eye', 'crime_ops', 'public']).default('public'),
+      mode: z.enum(['chat', 'talk', 'call']).default('chat'),
+      language: z.enum(['en-IN', 'hi-IN']).default('en-IN'),
+    }));
+    if (b.incidentId) {
+      const authed = u ?? no(401, 'Sign in to inspect a specific incident with the agent.');
+      await incident(authed, b.incidentId);
+    }
+    const sid = token(12), now = Date.now();
+    const safeContext = u ? b.contextType : 'public';
+    await db.run(
+      'INSERT INTO agent_sessions (id, user_id, org_id, incident_id, context_type, mode, language, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      sid, u?.id ?? null, u?.org_id ?? null, u ? (b.incidentId ?? null) : null, safeContext, b.mode, b.language, now, now,
+    );
+    return c.json({ id: sid, contextType: safeContext, mode: b.mode, language: b.language, createdAt: now }, 201);
+  });
+  app.get('/agent/sessions/:id', async (c) => {
+    const u = await session(c);
+    const s = (await db.one<Row>('SELECT * FROM agent_sessions WHERE id = ?', c.req.param('id')!)) ?? no(404, 'Agent session not found.');
+    if (s['user_id'] && (!u || (u.role !== 'admin' && String(s['user_id']) !== u.id))) no(403, 'This agent session belongs to another user.');
+    const messages = await db.all<Row>('SELECT id, role, content, citations_json AS citationsJson, emergency_flag AS emergencyFlag, provider, latency_ms AS latencyMs, created_at AS createdAt FROM agent_messages WHERE session_id = ? ORDER BY created_at ASC', String(s['id']));
+    return c.json({
+      id: s['id'], incidentId: s['incident_id'], contextType: s['context_type'], mode: s['mode'], language: s['language'],
+      messages: messages.map((m) => ({ id: m['id'], role: m['role'], content: m['content'], citations: JSON.parse(String(m['citationsJson'] || '[]')), emergencyFlag: Boolean(m['emergencyFlag']), provider: m['provider'], latencyMs: m['latencyMs'], createdAt: m['createdAt'] })),
+    });
+  });
+  app.post('/agent/chat', async (c) => {
+    if (!(await db.allow(`agent-chat:${ip(c)}`, 60, 10 * MIN))) no(429, 'Too many messages. Wait a few minutes.');
+    const u = await session(c);
+    const b = await body(c, z.object({
+      sessionId: id.optional(),
+      incidentId: id.nullable().optional(),
+      contextType: z.enum(['incident', 'assessment', 'gods_eye', 'crime_ops', 'public']).default('public'),
+      mode: z.enum(['chat', 'talk', 'call']).default('chat'),
+      language: z.enum(['en-IN', 'hi-IN']).default('en-IN'),
+      message: text(2000, 1),
+      assessmentSnapshot: snapshotSchema.nullable().optional(),
+    }));
+    let sid = b.sessionId ?? '';
+    let incidentId: string | null = u ? (b.incidentId ?? null) : null;
+    if (sid) {
+      const existing = (await db.one<Row>('SELECT * FROM agent_sessions WHERE id = ?', sid)) ?? no(404, 'Agent session not found.');
+      if (existing['user_id'] && (!u || (u.role !== 'admin' && String(existing['user_id']) !== u.id))) no(403, 'This agent session belongs to another user.');
+      if (!incidentId && existing['incident_id'] && u) incidentId = String(existing['incident_id']);
+      await db.run('UPDATE agent_sessions SET mode = ?, language = ?, updated_at = ? WHERE id = ?', b.mode, b.language, Date.now(), sid);
+    } else {
+      if (b.incidentId && !u) no(401, 'Sign in to inspect a specific incident with the agent.');
+      if (incidentId && u) await incident(u, incidentId);
+      sid = token(12);
+      const now = Date.now();
+      await db.run(
+        'INSERT INTO agent_sessions (id, user_id, org_id, incident_id, context_type, mode, language, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        sid, u?.id ?? null, u?.org_id ?? null, incidentId, u ? b.contextType : 'public', b.mode, b.language, now, now,
+      );
+    }
+    if (incidentId && u) await incident(u, incidentId);
+    const history = await db.all<{ role: string; content: string }>('SELECT role, content FROM agent_messages WHERE session_id = ? ORDER BY created_at ASC LIMIT 12', sid);
+    const ctx = await buildGroundedContext(db, u, { incidentId, snapshot: (b.assessmentSnapshot as AssessmentSnapshot | null | undefined) ?? null });
+    const res = await generateAgentReply(db.env, ctx, history, b.message, b.language);
+    const now = Date.now();
+    await db.run('INSERT INTO agent_messages (id, session_id, role, content, citations_json, emergency_flag, provider, latency_ms, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', token(12), sid, 'user', b.message, '[]', res.emergencyFlag ? 1 : 0, 'user', 0, now);
+    await db.run('INSERT INTO agent_messages (id, session_id, role, content, citations_json, emergency_flag, provider, latency_ms, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', token(12), sid, 'assistant', res.reply, JSON.stringify(res.citations), res.emergencyFlag ? 1 : 0, res.provider, res.latencyMs, now + 1);
+    return c.json({ sessionId: sid, ...res });
+  });
+  app.post('/agent/sessions/:id/attach-note', need(DESK), async (c) => {
+    const u = c.get('user');
+    const s = (await db.one<Row>('SELECT * FROM agent_sessions WHERE id = ?', c.req.param('id')!)) ?? no(404, 'Agent session not found.');
+    const b = await body(c, z.object({ incidentId: id.optional(), summary: text(1000).optional() }));
+    const targetIncidentId = b.incidentId ?? (s['incident_id'] ? String(s['incident_id']) : null) ?? no(400, 'Choose an incident to attach the agent assessment summary.');
+    const i = await incident(u, targetIncidentId);
+    const msgs = await db.all<{ role: string; content: string }>('SELECT role, content FROM agent_messages WHERE session_id = ? ORDER BY created_at ASC LIMIT 20', String(s['id']));
+    const textNote = (b.summary && b.summary.length >= 3) ? b.summary : `Agent ${String(s['mode'])} assessment (${msgs.length} turns): ${msgs.filter((m) => m.role === 'assistant').slice(-1)[0]?.content.slice(0, 320) ?? 'No reply recorded.'}`;
+    await db.tx(async () => {
+      await db.note(i.id, u.id, 'note', textNote);
+      await db.run('UPDATE incidents SET updated_at = ? WHERE id = ?', Date.now(), i.id);
+      await db.audit(u.id, i.org_id, 'agent.attach_note', i.id, { sessionId: s['id'], mode: s['mode'], turns: msgs.length });
+    });
+    return c.json({ ok: true, incidentId: i.id }, 201);
+  });
+
   app.get('/audit', need(['admin', 'auditor']), async (c) => { const u = c.get('user'), before = Number(c.req.query('before')) || Number.MAX_SAFE_INTEGER, w = u.role === 'admin' ? '1 = 1' : 'x.org_id = ?', a = u.role === 'admin' ? [] : [u.org_id!]; return c.json(await db.all(`SELECT x.seq, x.at, u.name AS actor, o.name AS organisation, x.action, x.target, x.detail FROM audit x LEFT JOIN users u ON u.id = x.actor LEFT JOIN organisations o ON o.id = x.org_id WHERE x.seq < ? AND ${w} ORDER BY x.seq DESC LIMIT 100`, before, ...a)); });
   app.get('/audit/verify', need(['admin', 'auditor']), async (c) => c.json(await db.verifyAudit()));
   return app;

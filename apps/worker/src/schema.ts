@@ -30,4 +30,15 @@ export const MIGRATIONS: string[][] = [
     `CREATE TRIGGER IF NOT EXISTS audit_no_update BEFORE UPDATE ON audit BEGIN SELECT RAISE(ABORT, 'audit records cannot be changed'); END`,
     `CREATE TRIGGER IF NOT EXISTS audit_no_delete BEFORE DELETE ON audit BEGIN SELECT RAISE(ABORT, 'audit records cannot be deleted'); END`,
   ],
+  [
+    `CREATE TABLE IF NOT EXISTS enforcement_actions (id TEXT PRIMARY KEY, incident_id TEXT NOT NULL REFERENCES incidents(id) ON DELETE CASCADE, org_id TEXT NOT NULL REFERENCES organisations(id), action_type TEXT NOT NULL CHECK (action_type IN ('challan','efir','dispatch','citizen_notice')), legal_section TEXT NOT NULL DEFAULT '', fine_inr INTEGER NOT NULL DEFAULT 0, plate TEXT NOT NULL DEFAULT '', reference_code TEXT NOT NULL, sha256_certificate TEXT NOT NULL, unit_assigned TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '', actor_id TEXT NOT NULL REFERENCES users(id), created_at INTEGER NOT NULL)`,
+    `CREATE INDEX IF NOT EXISTS enforcement_incident ON enforcement_actions(incident_id, created_at DESC)`,
+    `CREATE TABLE IF NOT EXISTS response_units (id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES organisations(id), code TEXT NOT NULL, kind TEXT NOT NULL, zone TEXT NOT NULL, status TEXT NOT NULL CHECK (status IN ('standby','dispatched','on_scene')), incident_id TEXT REFERENCES incidents(id) ON DELETE SET NULL, updated_by TEXT REFERENCES users(id), updated_at INTEGER NOT NULL, UNIQUE(org_id, code))`,
+    `CREATE INDEX IF NOT EXISTS units_org ON response_units(org_id, status)`,
+    `CREATE TABLE IF NOT EXISTS readiness_checks (id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES organisations(id), label TEXT NOT NULL, checked INTEGER NOT NULL DEFAULT 0, updated_by TEXT REFERENCES users(id), updated_at INTEGER NOT NULL, UNIQUE(org_id, label))`,
+    `CREATE TABLE IF NOT EXISTS agent_sessions (id TEXT PRIMARY KEY, user_id TEXT REFERENCES users(id) ON DELETE SET NULL, org_id TEXT REFERENCES organisations(id) ON DELETE SET NULL, incident_id TEXT REFERENCES incidents(id) ON DELETE SET NULL, context_type TEXT NOT NULL CHECK (context_type IN ('incident','assessment','gods_eye','crime_ops','public')), mode TEXT NOT NULL CHECK (mode IN ('chat','talk','call')), language TEXT NOT NULL DEFAULT 'en-IN', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`,
+    `CREATE INDEX IF NOT EXISTS agent_sessions_user ON agent_sessions(user_id, updated_at DESC)`,
+    `CREATE TABLE IF NOT EXISTS agent_messages (id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES agent_sessions(id) ON DELETE CASCADE, role TEXT NOT NULL CHECK (role IN ('user','assistant','system')), content TEXT NOT NULL, citations_json TEXT NOT NULL DEFAULT '[]', emergency_flag INTEGER NOT NULL DEFAULT 0, provider TEXT NOT NULL DEFAULT 'grounded-local', latency_ms INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)`,
+    `CREATE INDEX IF NOT EXISTS agent_messages_session ON agent_messages(session_id, created_at ASC)`,
+  ],
 ];

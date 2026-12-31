@@ -186,3 +186,79 @@ describe('findings of the independent review', () => {
     const t = (await op.post('/incidents/analysis', { basis, place: 'Bench', synthetic: true, engine: { ...engine, sourceSha256: sha256('nolimit') }, events: [event()] })).data.incidents[0]; await op.post(`/incidents/${t.id}/verify`); expect((await op.get(`/incidents/${t.id}`)).data.dueAt).toBeNull();
   });
 });
+
+describe('crime ops, dispatch, cctv proxy hardening and assessment agent', () => {
+  it('enforces RBAC and verification gating on Crime Ops enforcement with BSA Sec 63 SHA-256 certificates', async () => {
+    const op = people['n_operator']!;
+    expect((await anon.get('/ops/cases')).status).toBe(401);
+    const inc = await manual(op, { category: 'wrong_way', severity: 'high', place: 'Outer Ring Rd GK-2' });
+    expect((await anon.post(`/incidents/${inc.id}/enforcement`, { actionType: 'challan', legalSection: 'MV Act Sec 184', fineInr: 5000 })).status).toBe(401);
+    expect((await op.post(`/incidents/${inc.id}/enforcement`, { actionType: 'challan', legalSection: 'MV Act Sec 184', fineInr: 5000 })).status).toBe(409);
+    await op.post(`/incidents/${inc.id}/verify`);
+    const ch = await op.post(`/incidents/${inc.id}/enforcement`, { actionType: 'challan', legalSection: 'MV Act Sec 184', fineInr: 5000, plate: 'DL3CAX4821' });
+    expect(ch.status).toBe(201);
+    expect(ch.data.referenceCode).toMatch(/^ECH-\d{4}-\d{6}$/);
+    expect(ch.data.sha256Certificate).toMatch(/^[0-9a-f]{64}$/);
+    const fir = await op.post(`/incidents/${inc.id}/enforcement`, { actionType: 'efir', legalSection: 'BNS Sec 281 + BSA Sec 63' });
+    expect(fir.status).toBe(201);
+    expect(fir.data.referenceCode).toMatch(/^EFIR-\d{4}-\d{6}$/);
+    const ops = await op.get('/ops/cases');
+    expect(ops.status).toBe(200);
+    const matched = ops.data.items.find((x: any) => x.id === inc.id);
+    expect(matched.actions.length).toBe(2);
+    const pubOps = await anon.get('/public/ops');
+    expect(pubOps.status).toBe(200);
+    expect(pubOps.data.challans).toBeGreaterThanOrEqual(1);
+    expect(pubOps.data.efirs).toBeGreaterThanOrEqual(1);
+  });
+
+  it('persists dispatch unit status and civil defense readiness checks with RBAC', async () => {
+    const op = people['n_operator']!, su = people['n_supervisor']!;
+    expect((await anon.get('/dispatch/units')).status).toBe(401);
+    const units = await op.get('/dispatch/units');
+    expect(units.status).toBe(200);
+    expect(units.data.units.length).toBeGreaterThanOrEqual(5);
+    const u0 = units.data.units[0];
+    expect((await op.post(`/dispatch/units/${u0.id}/status`, { status: 'dispatched' })).status).toBe(200);
+    const unitsAfter = await op.get('/dispatch/units');
+    expect(unitsAfter.data.units.find((x: any) => x.id === u0.id).status).toBe('dispatched');
+    const checks = await op.get('/dispatch/checks');
+    expect(checks.status).toBe(200);
+    const c0 = checks.data.checks[0];
+    expect((await op.post(`/dispatch/checks/${c0.id}`, { checked: !c0.checked })).status).toBe(403);
+    expect((await su.post(`/dispatch/checks/${c0.id}`, { checked: !c0.checked })).status).toBe(200);
+  });
+
+  it('blocks disallowed hosts and private network targets in CCTV proxy endpoints', async () => {
+    const op = people['n_operator']!;
+    expect((await anon.get('/cctv/frame?url=https%3A%2F%2Fevil.test%2Fcam.jpg')).status).toBe(403);
+    expect((await anon.get('/cctv/custom-frame?url=https%3A%2F%2Fevil.test%2Fcam.jpg')).status).toBe(401);
+    expect((await op.get('/cctv/custom-frame?url=http%3A%2F%2Flocalhost%2Fcam.jpg')).status).toBe(403);
+    expect((await op.get('/cctv/custom-frame?url=https%3A%2F%2F10.0.0.5%2Fcam.jpg')).status).toBe(403);
+  });
+
+  it('grounds Assessment Agent replies in verified metrics and RBAC-scoped incidents, detects 112 emergencies, and attaches timeline notes', async () => {
+    const op = people['n_operator']!;
+    const inc = await manual(op, { category: 'fire', severity: 'critical', place: 'DND Flyway Km 2', summary: 'Visible smoke near toll booth' });
+    expect((await anon.post('/agent/chat', { incidentId: inc.id, message: 'Why was this flagged?' })).status).toBe(401);
+    const pubAcc = await anon.post('/agent/chat', { contextType: 'public', mode: 'chat', language: 'en-IN', message: 'How accurate are the AI fire and crash detectors?' });
+    expect(pubAcc.status).toBe(200);
+    expect(pubAcc.data.provider).toBe('grounded-local');
+    expect(pubAcc.data.reply).toContain('87.7%');
+    expect(pubAcc.data.reply).toContain('75.0%');
+    expect(pubAcc.data.emergencyFlag).toBe(false);
+    const pubUrgent = await anon.post('/agent/chat', { contextType: 'public', mode: 'call', language: 'hi-IN', message: 'Aag lagi hai madad chahiye abhi!' });
+    expect(pubUrgent.status).toBe(200);
+    expect(pubUrgent.data.emergencyFlag).toBe(true);
+    expect(pubUrgent.data.reply).toContain('112');
+    const staffChat = await op.post('/agent/chat', { incidentId: inc.id, contextType: 'incident', mode: 'talk', language: 'en-IN', message: 'Explain BSA Sec 63 and next steps for this incident' });
+    expect(staffChat.status).toBe(200);
+    expect(staffChat.data.reply).toContain(inc.ref);
+    expect(staffChat.data.reply).toContain('BSA');
+    const attach = await op.post(`/agent/sessions/${staffChat.data.sessionId}/attach-note`, { incidentId: inc.id });
+    expect(attach.status).toBe(201);
+    const detail = (await op.get(`/incidents/${inc.id}`)).data;
+    expect(detail.timeline.some((t: any) => t.kind === 'note' && String(t.note).includes('Agent talk assessment'))).toBe(true);
+    expect((await people['s_operator']!.get(`/agent/sessions/${staffChat.data.sessionId}`)).status).toBe(403);
+  });
+});

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate, useOutletContext } from 'react-router';
 import { api, type Camera, type Category, type Incident, type Me, type Org, type Role } from './api.ts';
 import { CORRIDOR_NODES, GodsEyeConsole, haversineKm, StreetView360Card, type TargetLock } from './godsEye.tsx';
@@ -87,20 +87,35 @@ function AddIncident({ cats, onClose }: { cats: Category[]; onClose: () => void 
 
 export function MapPage() {
   const go = useNavigate(), [view, setView] = useState<'open' | 'hotspots'>('open');
-  const [target, setTarget] = useState<TargetLock>({ lat: 28.5417, lon: 77.2387, zoom: 17, label: 'IND-DEL-01 - Outer Ring Rd / Greater Kailash-2, New Delhi', heading: 95 });
-  const [hasLocked, setHasLocked] = useState(true);
+  const [target, setTarget] = useState<TargetLock>({ lat: 28.5417, lon: 77.2387, zoom: 5, label: 'Outer Ring Rd / Greater Kailash-2, New Delhi', heading: 95 });
+  const [hasLocked, setHasLocked] = useState(false);
+  const [mapStatus, setMapStatus] = useState<string | undefined>(undefined);
+  const svRef = useRef<HTMLElement>(null);
   const d = useLoad(async () => { const [i, c, h] = await Promise.all([api.get<{ items: Incident[] }>('/incidents?state=open'), api.get<Camera[]>('/cameras'), api.get<{ lat: number; lon: number; n: number; serious: number; latest: number }[]>('/hotspots?days=90')]); return { i: i.items, c, h }; }, [], 30_000);
   const pins = useMemo<Pin[]>(() => !d.data ? [] : view === 'open' ? [
-    ...CORRIDOR_NODES.map((n): Pin => ({ id: `g/${n.id}`, lat: n.lat, lon: n.lon, tone: n.region === 'india' ? 'camera' : 'info', title: `${n.id}: ${n.name}`, text: `${n.city}, ${n.country} (${n.auth})`, size: 6 })),
+    ...CORRIDOR_NODES.map((n): Pin => ({ id: `g/${n.id}`, lat: n.lat, lon: n.lon, tone: n.region === 'india' ? 'camera' : 'info', title: `${n.id}: ${n.name}`, text: `${n.city}, ${n.country} (${n.auth})`, size: 6, bearing: n.bearing })),
     ...d.data.c.filter((c) => c.active).map((c): Pin => ({ id: `c/${c.id}`, lat: c.lat, lon: c.lon, tone: c.online ? 'camera' : 'off', title: c.name, text: c.online ? 'Camera, connected' : 'Camera, not connected', size: 7 })),
     ...d.data.i.filter((i) => i.lat !== null).map((i): Pin => ({ id: `i/${i.id}`, lat: i.lat!, lon: i.lon!, tone: i.severity, title: i.label, text: `${i.place}. ${ago(i.occurredAt)}` }))
   ] : d.data.h.map((h, n): Pin => ({ id: `h/${n}`, lat: h.lat, lon: h.lon, tone: h.serious > 1 ? 'critical' : 'medium', title: `${h.n} verified incidents`, text: `${h.serious} high or critical. Latest ${when(h.latest)}`, size: Math.min(26, 8 + h.n * 2) })), [d.data, view]);
-  const nearbyPeers = useMemo(() => CORRIDOR_NODES.filter((n) => haversineKm(target.lat, target.lon, n.lat, n.lon) <= 50).slice(0, 3).map((n) => ({ lat: n.lat, lon: n.lon })), [target.lat, target.lon]);
-  return <Page title="God's Eye Map" lead={view === 'open' ? 'India-first & Global corridor triangulation, open incidents, cameras, and Real Street View 360.' : 'Places with verified incidents in the last 90 days, grouped to about 500 metres.'} actions={<div className="seg" role="group" aria-label="What to show"><button aria-pressed={view === 'open'} onClick={() => setView('open')}>Open now</button><button aria-pressed={view === 'hotspots'} onClick={() => setView('hotspots')}>Repeat places</button></div>}>
+  const nearbyPeers = useMemo(() => {
+    const all = [
+      ...(d.data?.c.filter((c) => c.active).map((c) => ({ lat: c.lat, lon: c.lon })) ?? []),
+      ...CORRIDOR_NODES.map((n) => ({ lat: n.lat, lon: n.lon })),
+    ];
+    return all
+      .map((p) => ({ ...p, dist: haversineKm(target.lat, target.lon, p.lat, p.lon) }))
+      .filter((p) => p.dist <= 50 && p.dist > 0.02)
+      .sort((a, b) => a.dist - b.dist)
+      .slice(0, 3)
+      .map(({ lat, lon }) => ({ lat, lon }));
+  }, [d.data?.c, target.lat, target.lon]);
+  return <Page title="God's Eye Map" lead={view === 'open' ? 'India-first & Global corridor triangulation, real Satellite HD aerials, FoV cones, open incidents, cameras, and side-by-side Real Street View 360.' : 'Places with verified incidents in the last 90 days, grouped to about 500 metres.'} actions={<div className="seg" role="group" aria-label="What to show"><button aria-pressed={view === 'open'} onClick={() => setView('open')}>Open now</button><button aria-pressed={view === 'hotspots'} onClick={() => setView('hotspots')}>Repeat places</button></div>}>
     <Loaded of={d}>{(x) => <>
-      <GodsEyeConsole cameras={x.c} target={target} onTargetChange={(t) => { setTarget(t); setHasLocked(true); }} />
-      <PinMap key={view} pins={pins} tall focus={hasLocked ? { lat: target.lat, lon: target.lon, zoom: target.zoom, label: target.label, peers: nearbyPeers } : null} onPick={(p) => { setTarget((prev) => ({ ...prev, lat: p.lat, lon: p.lon, zoom: 19, label: `Clicked Street (${p.lat.toFixed(4)}, ${p.lon.toFixed(4)})` })); setHasLocked(true); }} label={view === 'open' ? 'Gods Eye map of corridors, incidents and cameras' : 'Map of places with repeated incidents'} {...(view === 'open' ? { onOpen: (id: string) => { const [k, v] = id.split('/'); if (k === 'i') go(`/control/incidents/${v}`); else if (k === 'c') go('/control/cameras'); else if (k === 'g') { const n = CORRIDOR_NODES.find((z) => z.id === v); if (n) { setTarget({ lat: n.lat, lon: n.lon, zoom: 19, label: `${n.id} - ${n.name}`, heading: n.bearing }); setHasLocked(true); } } } } : {})} />
-      <StreetView360Card target={target} onRotate={(h) => setTarget((prev) => ({ ...prev, heading: h }))} />
+      <GodsEyeConsole cameras={x.c} target={target} externalStatus={mapStatus} onTargetChange={(t) => { setTarget(t); setHasLocked(true); }} onOpenStreetView={() => svRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })} />
+      <div className="ge-split ge-mode-split">
+        <PinMap key={view} pins={pins} tall keepIndiaView satelliteDefault focus={hasLocked ? { lat: target.lat, lon: target.lon, zoom: target.zoom, label: target.label, peers: nearbyPeers } : null} onPick={(p) => { setTarget((prev) => ({ ...prev, lat: p.lat, lon: p.lon, zoom: 20, label: `Clicked Street (${p.lat.toFixed(4)}, ${p.lon.toFixed(4)})` })); setMapStatus(`LOCKED (MAP CLICK): ${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}`); setHasLocked(true); }} label={view === 'open' ? 'Gods Eye map of corridors, incidents and cameras' : 'Map of places with repeated incidents'} {...(view === 'open' ? { onOpen: (id: string) => { const [k, v] = id.split('/'); if (k === 'i') go(`/control/incidents/${v}`); else if (k === 'c') go('/control/cameras'); else if (k === 'g') { const n = CORRIDOR_NODES.find((z) => z.id === v); if (n) { setTarget({ lat: n.lat, lon: n.lon, zoom: 20, label: `${n.id} - ${n.name}`, heading: n.bearing }); setMapStatus(`LOCKED: ${n.id} (${n.city}, ${n.country})`); setHasLocked(true); } } } } : {})} />
+        <StreetView360Card cardRef={svRef} target={target} onRotate={(h) => setTarget((prev) => ({ ...prev, heading: h }))} />
+      </div>
       <ul className="legend">{view === 'open' ? <><li><i className="dot critical" />Critical</li><li><i className="dot high" />High</li><li><i className="dot medium" />Medium</li><li><i className="dot low" />Low</li><li><i className="dot camera" />Camera / India Corridor</li><li><i className="dot info" />Global Hub</li><li><i className="dot off" />Camera not connected</li></> : <li>A larger circle means more incidents.</li>}</ul>
       {view === 'open' ? <section className="card"><h2>Open incidents</h2>{x.i.length ? <IncidentLines items={x.i} /> : <Empty title="Nothing is open" />}</section> : <section className="card"><h2>Repeat places</h2>{x.h.length ? <ul className="lines">{x.h.slice(0, 20).map((h) => <li key={`${h.lat},${h.lon}`}><span><strong>{h.n}</strong> incidents, {h.serious} high or critical</span><a href={`https://www.openstreetmap.org/?mlat=${h.lat}&mlon=${h.lon}#map=17/${h.lat}/${h.lon}`} target="_blank" rel="noreferrer">{h.lat}, {h.lon}</a></li>)}</ul> : <Empty title="No verified incidents with a position yet" />}</section>}</>}</Loaded>
   </Page>;
