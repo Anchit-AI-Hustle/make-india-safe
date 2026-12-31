@@ -666,7 +666,7 @@ export function FloatingAgentWidget() {
       <button
         type="button"
         className="agent-fab"
-        aria-label="Open AI Assessment Agent chat"
+        aria-label="AI Agent chat"
         onClick={() => setOpen(true)}
       >
         <span className="agent-fab-dot" aria-hidden="true" />
