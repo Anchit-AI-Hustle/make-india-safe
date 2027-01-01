@@ -545,6 +545,52 @@ export function DualCamPage() {
         </p>
       </div>
 
+      {/* Stagewise Automated Pipeline Output Summary (Stages 1 -> 6) */}
+      <section className="card" aria-labelledby="stagewise-pipeline" style={{ marginTop: '1rem' }}>
+        <div className="row between">
+          <h2 id="stagewise-pipeline" style={{ margin: 0 }}>Stagewise Automated Pipeline Output (Stages 1 to 6)</h2>
+          <span className="tag st-resolved">Live Automated Flow</span>
+        </div>
+        <ol style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.6rem', listStyle: 'none', padding: 0, margin: '0.75rem 0 0' }}>
+          <li className="card" style={{ margin: 0 }}>
+            <strong>1. Edge Ingestion</strong>
+            <p className="muted" style={{ fontSize: '0.84rem', margin: '0.25rem 0 0' }}>
+              {scenario.frames.length} paired frames ({DUAL_CAM_RIG.rig_mode}, {DUAL_CAM_RIG.region}). Raw video stays on-device.
+            </p>
+          </li>
+          <li className="card" style={{ margin: 0 }}>
+            <strong>2. Six Data-Science Agents</strong>
+            <p className="muted" style={{ fontSize: '0.84rem', margin: '0.25rem 0 0' }}>
+              {allOutputs.filter((o) => o.quality_gate === 'ok').length} OK / {allOutputs.filter((o) => o.quality_gate === 'degraded').length} degraded / {allOutputs.filter((o) => o.quality_gate === 'unsupported').length} unsupported.
+            </p>
+          </li>
+          <li className="card" style={{ margin: 0 }}>
+            <strong>3. Autonomous Sync Bus</strong>
+            <p className="muted" style={{ fontSize: '0.84rem', margin: '0.25rem 0 0' }}>
+              {autonomous.roundsUsed} rounds, {autonomous.messages.length} peer messages ({autonomous.completed ? 'synced' : `${autonomous.missing.length} gap(s)`}).
+            </p>
+          </li>
+          <li className="card" style={{ margin: 0 }}>
+            <strong>4. Triage &amp; India SOP</strong>
+            <p className="muted" style={{ fontSize: '0.84rem', margin: '0.25rem 0 0' }}>
+              {triage.severity}: <code>{triage.primary_trigger}</code> (consensus {Math.round(triage.consensus_score * 100)}%, helplines {sop.helplines_in.join('/')}).
+            </p>
+          </li>
+          <li className="card" style={{ margin: 0 }}>
+            <strong>5. SPOC Approval Queue</strong>
+            <p className="muted" style={{ fontSize: '0.84rem', margin: '0.25rem 0 0' }}>
+              {signedIn ? `${cases.filter((c) => c.state === 'pending_spoc').length} pending / ${cases.filter((c) => c.state === 'approved').length} approved` : 'Staff sign-in required (human gate)'}.
+            </p>
+          </li>
+          <li className="card" style={{ margin: 0 }}>
+            <strong>6. Public Safety Feed</strong>
+            <p className="muted" style={{ fontSize: '0.84rem', margin: '0.25rem 0 0' }}>
+              {publicFeed.length} SPOC-published India advisories (pending &amp; synthetic cases hidden).
+            </p>
+          </li>
+        </ol>
+      </section>
+
       {/* Camera Switcher, Scenario Selector & Confidence Threshold */}
       <section className="card" aria-labelledby="dual-controls">
         <h2 id="dual-controls">Dual-Camera Switcher &amp; On-Device Telemetry Controls</h2>
