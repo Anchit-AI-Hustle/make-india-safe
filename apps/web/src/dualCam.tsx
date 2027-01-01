@@ -49,14 +49,24 @@ function analyseFrame(video: HTMLVideoElement, prev: { data: Uint8ClampedArray |
   };
 }
 
-interface QueueItem { id: number; severity: string; triggers: string[]; state: string; stateVersion: number }
+interface QueueItem { id: number; severity: string; triggers: string[]; state: string; stateVersion: number; at?: string; evidence?: string }
+interface AuditEntry { at: string; action: string; detail: string }
+const STORE_KEY = 'mis_dual_cam_spoc_v1';
+function loadStore(): { queue: QueueItem[]; audit: AuditEntry[] } {
+  try {
+    const raw = localStorage.getItem(STORE_KEY);
+    if (raw) { const parsed = JSON.parse(raw) as { queue: QueueItem[]; audit: AuditEntry[] }; return { queue: parsed.queue ?? [], audit: parsed.audit ?? [] }; }
+  } catch { /* storage unavailable */ }
+  return { queue: [], audit: [] };
+}
 
 export function DualCamPage() {
   const [view, setView] = useState<CameraId>('cam_user_facing');
   const [scenarioId, setScenarioId] = useState('distress');
   const [threshold, setThreshold] = useState(0.55);
   const [layer, setLayer] = useState('all');
-  const [queue, setQueue] = useState<QueueItem[]>([]);
+  const [queue, setQueue] = useState<QueueItem[]>(() => loadStore().queue);
+  const [audit, setAudit] = useState<AuditEntry[]>(() => loadStore().audit);
   const [confirm, setConfirm] = useState<{ item: QueueItem; decision: string } | null>(null);
   const [live, setLive] = useState(false);
   const [liveError, setLiveError] = useState('');
@@ -76,10 +86,27 @@ export function DualCamPage() {
   const cam = RIG.cameras.find((c) => c.id === view)!;
 
   useEffect(() => {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify({ queue, audit })); } catch { /* storage full or unavailable */ }
+  }, [queue, audit]);
+
+  const logAudit = (action: string, detail: string) =>
+    setAudit((a) => [{ at: new Date().toISOString(), action, detail }, ...a].slice(0, 200));
+
+  const captureEvidence = (): string | undefined => {
+    const video = videoRefs.current.cam_user_facing ?? videoRefs.current.cam_front_facing;
+    if (!video || video.readyState < 2) return undefined;
+    const canvas = document.createElement('canvas');
+    canvas.width = 320; canvas.height = 180;
+    canvas.getContext('2d')!.drawImage(video, 0, 0, 320, 180);
+    return canvas.toDataURL('image/jpeg', 0.7);
+  };
+
+  useEffect(() => {
     if (!live || !alertsOn || triage.severity === 'LOW' || !triage.activeTriggers.length) return;
     if (queuedKeysRef.current.has(triage.dedupeKey)) return;
     queuedKeysRef.current.add(triage.dedupeKey);
-    setQueue((q) => [...q, { id: q.length + 1, severity: triage.severity, triggers: triage.activeTriggers, state: 'pending_spoc', stateVersion: 1 }]);
+    setQueue((q) => [...q, { id: (q.at(-1)?.id ?? 0) + 1, severity: triage.severity, triggers: triage.activeTriggers, state: 'pending_spoc', stateVersion: 1, at: new Date().toISOString() }]);
+    logAudit('spoc.auto_queue', `${triage.severity}: ${triage.activeTriggers.join(', ')}`);
     if ('Notification' in window && Notification.permission === 'granted') {
       new Notification(`Make India Safe ${triage.severity} alert`, { body: `SPOC review needed: ${triage.activeTriggers.join(', ')}` });
     }
@@ -147,14 +174,18 @@ export function DualCamPage() {
 
   useEffect(() => () => { streamsRef.current.forEach((stream) => stream.getTracks().forEach((track) => track.stop())); }, []);
 
-  const queueForSpoc = () => setQueue((q) => [...q, {
-    id: q.length + 1, severity: triage.severity, triggers: triage.activeTriggers,
-    state: 'pending_spoc', stateVersion: 1,
-  }]);
+  const queueForSpoc = () => {
+    setQueue((q) => [...q, {
+      id: (q.at(-1)?.id ?? 0) + 1, severity: triage.severity, triggers: triage.activeTriggers,
+      state: 'pending_spoc', stateVersion: 1, at: new Date().toISOString(), evidence: captureEvidence(),
+    }]);
+    logAudit('spoc.queue', `${triage.severity}: ${triage.activeTriggers.join(', ')}`);
+  };
   const decide = () => {
     if (!confirm) return;
     setQueue((q) => q.map((item) => item.id === confirm.item.id
       ? { ...item, state: confirm.decision, stateVersion: item.stateVersion + 1 } : item));
+    logAudit(`spoc.${confirm.decision}`, `item ${confirm.item.id} version ${confirm.item.stateVersion}`);
     setConfirm(null);
   };
 
@@ -270,7 +301,7 @@ export function DualCamPage() {
             {queue.map((item) => (
               <li key={item.id}>
                 #{item.id} {item.severity} - {item.triggers.join(', ') || 'no triggers'} - {item.state} (version {item.stateVersion}){' '}
-                {item.state === 'pending_spoc' && <>
+                {item.evidence && <img src={item.evidence} alt="Evidence still captured on device" width={160} />} {item.state === 'pending_spoc' && <>
                   <button type="button" onClick={() => setConfirm({ item, decision: 'approved' })}>Approve SOP</button>{' '}
                   <button type="button" onClick={() => setConfirm({ item, decision: 'rejected' })}>Reject</button>
                 </>}
@@ -297,6 +328,20 @@ export function DualCamPage() {
           <button type="button" className="btn ghost" onClick={() => setConfirm(null)}>Cancel</button>
         </div>
       )}
+
+      <section aria-label="Stored audit log">
+        <h2>Stored audit log</h2>
+        <p>Queue, decisions and evidence stills are stored in this browser (localStorage) and restored on reload. Server storage activates when the worker D1 binding is attached; the same state machine and audit shape are used there.</p>
+        <button type="button" className="btn ghost" onClick={() => {
+          const blob = new Blob([JSON.stringify({ queue, audit }, null, 2)], { type: 'application/json' });
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(blob); a.download = 'make-india-safe-spoc-export.json'; a.click();
+          URL.revokeObjectURL(a.href);
+        }}>Export queue and audit JSON</button>
+        {audit.length === 0 ? <p>No audit entries yet.</p> : (
+          <ul>{audit.slice(0, 20).map((entry, i) => <li key={i}>{entry.at} - {entry.action} - {entry.detail}</li>)}</ul>
+        )}
+      </section>
 
       <section aria-label="Sensor limitations">
         <h2>Sensor limitations</h2>
