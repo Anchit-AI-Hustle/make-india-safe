@@ -1,6 +1,7 @@
 import { buildApp } from './app.ts';
 import { fetchLiveCctvFeeds, proxyCctvFrame } from './cctv.ts';
 import { Core, type Env } from './core.ts';
+import { APK_BASE64 } from '../../../functions/downloads/apkBase64.ts';
 
 /** Static files get their headers from apps/web/public/_headers; this covers the API. */
 function harden(res: Response): Response {
@@ -21,6 +22,14 @@ const LIMIT = 2_000_000, tooLarge = () => harden(Response.json({ error: 'That up
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
+    if (url.pathname === '/downloads/make-india-safe.apk') {
+      const bytes = Uint8Array.from(atob(APK_BASE64), (c) => c.charCodeAt(0));
+      return new Response(bytes, { headers: {
+        'Content-Type': 'application/vnd.android.package-archive',
+        'Content-Disposition': 'attachment; filename="make-india-safe.apk"',
+        'Cache-Control': 'public, max-age=3600',
+      } });
+    }
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(req);
     if (req.method === 'GET' && url.pathname === '/api/v1/cctv/live') {
       return harden(Response.json(await fetchLiveCctvFeeds(), { headers: { 'Cache-Control': 'public, max-age=15' } }));
