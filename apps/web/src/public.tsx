@@ -147,7 +147,7 @@ export function Notices() {
       <div className="row between">
         <div>
           <h2>God's Eye Quick Acquire &amp; Live Full Map</h2>
-          <p className="hint">Search any street, Indian shorthand (GK-2, BKC, CP), live global CCTV city (London, NYC, LA, Singapore), Camera ID, or Demo Plate, or zoom straight into the full satellite map below.</p>
+          <p className="hint">Search any Indian street, Indian shorthand (GK-2, BKC, CP), Camera ID, or Demo Plate, or zoom straight into the full satellite map below.</p>
         </div>
         <Link className="btn primary" to="/gods-eye">Open Full God's Eye</Link>
       </div>
@@ -155,7 +155,7 @@ export function Notices() {
         <input
           style={{ flex: '1 1 16rem', width: 'auto' }}
           aria-label="Quick search God's Eye target"
-          placeholder="Try London, New York, Singapore, GK-2, IND-DEL-01, DL-3C-AX-4821..."
+          placeholder="Try GK-2, BKC, CP, IND-DEL-01, DL-3C-AX-4821..."
           value={quickQ}
           onChange={(e) => setQuickQ(e.target.value)}
         />
@@ -355,7 +355,7 @@ export function GodsEyePublic() {
 
   return <Page
     title="God's Eye View"
-    lead="Real-time live public CCTV networks (TfL London, NYC DOT, Caltrans LA, Singapore LTA), India ICCC corridors, Satellite HD, FoV cones, frame capture, and Street View 360."
+    lead="Authorised India CCTV networks, India ICCC corridors, Satellite HD, FoV cones, frame capture, and Street View 360. India only."
     actions={
       <div className="seg" role="group" aria-label="God's Eye layout mode">
         <button aria-pressed={layout === 'split'} onClick={() => setLayout('split')}>Split View</button>
