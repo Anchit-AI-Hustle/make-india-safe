@@ -95,7 +95,7 @@ export function MapPage() {
   const svRef = useRef<HTMLElement>(null);
   const d = useLoad(async () => { const [i, c, h] = await Promise.all([api.get<{ items: Incident[] }>('/incidents?state=open'), api.get<Camera[]>('/cameras'), api.get<{ lat: number; lon: number; n: number; serious: number; latest: number }[]>('/hotspots?days=90')]); return { i: i.items, c, h }; }, [], 30_000);
   const pins = useMemo<Pin[]>(() => !d.data ? [] : view === 'open' ? [
-    ...CORRIDOR_NODES.map((n): Pin => ({ id: `g/${n.id}`, lat: n.lat, lon: n.lon, tone: n.region === 'india' ? 'camera' : 'info', title: `${n.id}: ${n.name}`, text: `${n.city}, ${n.country} (${n.auth})`, size: 6, bearing: n.bearing })),
+    ...CORRIDOR_NODES.map((n): Pin => ({ id: `g/${n.id}`, lat: n.lat, lon: n.lon, tone: 'info', title: `${n.id}: ${n.name}`, text: `${n.city}, ${n.country} (${n.auth})`, size: 6, bearing: n.bearing })),
     ...d.data.c.filter((c) => c.active).map((c): Pin => ({ id: `c/${c.id}`, lat: c.lat, lon: c.lon, tone: c.online ? 'camera' : 'off', title: c.name, text: c.online ? 'Camera, connected' : 'Camera, not connected', size: 7 })),
     ...d.data.i.filter((i) => i.lat !== null).map((i): Pin => ({ id: `i/${i.id}`, lat: i.lat!, lon: i.lon!, tone: i.severity, title: i.label, text: `${i.place}. ${ago(i.occurredAt)}` }))
   ] : d.data.h.map((h, n): Pin => ({ id: `h/${n}`, lat: h.lat, lon: h.lon, tone: h.serious > 1 ? 'critical' : 'medium', title: `${h.n} verified incidents`, text: `${h.serious} high or critical. Latest ${when(h.latest)}`, size: Math.min(26, 8 + h.n * 2) })), [d.data, view]);

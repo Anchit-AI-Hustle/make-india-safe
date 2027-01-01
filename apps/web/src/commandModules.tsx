@@ -198,10 +198,10 @@ export function CrashStudioPage() {
 }
 
 const BAYS = [
-  { id: 'BAY-NCR-02', name: 'Kherki Daula, Gurugram', lat: 28.3951, lon: 76.9817, throughput: 54, note: 'Sits beside the toll plaza so the main highway lane never slows for screening.' },
-  { id: 'BAY-NCR-03', name: 'Ghazipur, Delhi-UP Border', lat: 28.6284, lon: 77.3250, throughput: 62, note: 'State border commercial inspection bay.' },
-  { id: 'BAY-SAM-01', name: 'Samruddhi, Karanja Stretch', lat: 20.65895, lon: 77.94414, throughput: 41, note: 'Commercial vehicles only, triggered by route anomaly.' },
-  { id: 'BAY-ATT-01', name: 'Attari Cargo Lane', lat: 31.5975, lon: 74.5925, throughput: 73, note: 'Border cargo lane. X-ray supports a manual search; it does not replace it.' },
+  { id: 'BAY-NCR-02', name: 'Kherki Daula, Gurugram', lat: 28.3951, lon: 76.9817, note: 'Sits beside the toll plaza so the main highway lane never slows for screening.' },
+  { id: 'BAY-NCR-03', name: 'Ghazipur, Delhi-UP Border', lat: 28.6284, lon: 77.3250, note: 'State border commercial inspection bay.' },
+  { id: 'BAY-SAM-01', name: 'Samruddhi, Karanja Stretch', lat: 20.65895, lon: 77.94414, note: 'Commercial vehicles only, triggered by route anomaly.' },
+  { id: 'BAY-ATT-01', name: 'Attari Cargo Lane', lat: 31.5975, lon: 74.5925, note: 'Border cargo lane. X-ray supports a manual search; it does not replace it.' },
 ] as const;
 
 const REALITY_CHECKS = [
@@ -296,7 +296,7 @@ export function SensorsXrayPage() {
             ))}
           </div>
           <canvas ref={cvRef} width={540} height={210} style={{ width: '100%', borderRadius: '6px', border: '1px solid var(--border)' }} aria-label={`Simulated ${mode} cargo scan at ${bay.name}`} />
-          <p className="hint">{bay.note} Throughput target: {bay.throughput} vehicles/hour.</p>
+          <p className="hint">{bay.note} This is a drawing, not a real scan, and no scanner is connected at this place.</p>
           <button type="button" className="btn small" onClick={() => go(`/gods-eye?lat=${bay.lat}&lon=${bay.lon}&label=${encodeURIComponent(bay.name)}`)}>
             Inspect Bay in God's Eye
           </button>
@@ -338,10 +338,10 @@ export function SensorsXrayPage() {
 }
 
 const BENCHMARKS = [
-  { id: 'REF-SAM', name: 'Samruddhi Mahamarg ITMS', date: 'Sep 2026', lat: 19.94215, lon: 74.97499, risk: 78, fact: 'Nearly 4,000 AI cameras covering 17 offence types across the expressway in a Rs 1,700 crore ITMS deployment.' },
-  { id: 'REF-NAG', name: 'Project iRASTE Nagpur', date: '2021 to 2024', lat: 21.1185, lon: 79.0702, risk: 64, fact: '150 city buses with driver-alert ADAS had 41% fewer accidents than 250 without; mapped 33 urban greyspots.' },
-  { id: 'REF-NHAI', name: 'NHAI Dashcam Analytics', date: 'Dec 2026', lat: 28.585, lon: 77.045, risk: 72, fact: 'Patrol-car dashcams cover nearly 50,000 km of national highways, logging 92,088 road defects in 2 months (72% fixed).' },
-  { id: 'REF-ATT', name: 'Attari Border Truck Scanner', date: '2021 to 2022', lat: 31.60522, lon: 74.57955, risk: 85, fact: 'Rs 23 crore truck scanner missed contraband later found by manual search, showing why human checks remain essential.' },
+  { id: 'REF-SAM', name: 'Samruddhi Mahamarg ITMS', date: 'Sep 2026', lat: 19.94215, lon: 74.97499, fact: 'Nearly 4,000 AI cameras covering 17 offence types across the expressway in a Rs 1,700 crore ITMS deployment.' },
+  { id: 'REF-NAG', name: 'Project iRASTE Nagpur', date: '2021 to 2024', lat: 21.1185, lon: 79.0702, fact: '150 city buses with driver-alert ADAS had 41% fewer accidents than 250 without; mapped 33 urban greyspots.' },
+  { id: 'REF-NHAI', name: 'NHAI Dashcam Analytics', date: 'Dec 2026', lat: 28.585, lon: 77.045, fact: 'Patrol-car dashcams cover nearly 50,000 km of national highways, logging 92,088 road defects in 2 months (72% fixed).' },
+  { id: 'REF-ATT', name: 'Attari Border Truck Scanner', date: '2021 to 2022', lat: 31.60522, lon: 74.57955, fact: 'Rs 23 crore truck scanner missed contraband later found by manual search, showing why human checks remain essential.' },
 ] as const;
 
 export function RoadSafetyPage() {
@@ -349,27 +349,8 @@ export function RoadSafetyPage() {
   return (
     <Page
       title="Road Safety, Benchmarks & Greyspots"
-      lead="Indian highway safety deployments, greyspot risk scores, and direct Street View 360 corridor inspection."
+      lead="Reported Indian road safety projects, with Street View of each place. The figures are as reported by others; this site has not checked them."
     >
-      <section className="card">
-        <h2>Corridor Risk &amp; Intervention Index</h2>
-        <figure className="bars">
-          <svg viewBox="0 0 360 110" role="img" aria-label="Corridor risk scores across Indian road safety benchmarks">
-            {BENCHMARKS.map((b, i) => {
-              const x = 15 + i * 86;
-              const h = (b.risk / 100) * 72;
-              return (
-                <g key={b.id}>
-                  <rect x={x} y={84 - h} width={54} height={h} rx="3" />
-                  <text x={x + 27} y={98} textAnchor="middle">{b.id.replace('REF-', '')} ({b.risk})</text>
-                </g>
-              );
-            })}
-            <line x1="0" x2="360" y1="84.5" y2="84.5" />
-          </svg>
-        </figure>
-      </section>
-
       <div className="cards">
         {BENCHMARKS.map((b) => (
           <section key={b.id} className="card">
@@ -424,7 +405,7 @@ export function DispatchDefensePage() {
   const [needsAuth, setNeedsAuth] = useState(false);
   const [err, setErr] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [log, setLog] = useState<string[]>(['Connected to D1 dispatch board. All dispatches require authenticated operator confirmation.']);
+  const [log, setLog] = useState<string[]>(['All dispatches require authenticated operator confirmation.']);
 
   const loadBoard = useCallback(async () => {
     setLoading(true);
@@ -451,6 +432,32 @@ export function DispatchDefensePage() {
   useEffect(() => {
     void loadBoard();
   }, [loadBoard]);
+
+  const addUnit = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const form = e.currentTarget, f = new FormData(form);
+    setErr('');
+    try {
+      await api.post('/dispatch/units', { code: String(f.get('code')), kind: String(f.get('kind')), zone: String(f.get('zone')) });
+      form.reset();
+      await loadBoard();
+    } catch (x) {
+      setErr(x instanceof Error ? x.message : 'Could not add the unit.');
+    }
+  };
+
+  const removeUnit = async (u: Unit) => {
+    setBusyId(u.id);
+    setErr('');
+    try {
+      await api.del(`/dispatch/units/${u.id}`);
+      await loadBoard();
+    } catch (x) {
+      setErr(x instanceof Error ? x.message : 'Could not remove the unit.');
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   const cycleStatus = async (u: Unit) => {
     const next: Unit['status'] = u.status === 'standby' ? 'dispatched' : u.status === 'dispatched' ? 'on_scene' : 'standby';
@@ -483,7 +490,7 @@ export function DispatchDefensePage() {
   return (
     <Page
       title="Emergency Dispatch, Taxonomy & Civil Defense"
-      lead="Human-gated 112/101/108/1033 response board, legal violation taxonomy, and civil defense readiness."
+      lead="A board for recording what your own units are doing. Changing a status here does not contact anyone: call 112, 101, 108 or 1033."
       actions={<AgentDrawerButton label="Ask Agent about 112 & Taxonomy" contextType="public" />}
     >
       {err && <p className="note bad" role="alert">{err}</p>}
@@ -499,6 +506,7 @@ export function DispatchDefensePage() {
             </div>
           ) : (
             <>
+              {units.length === 0 && <p className="hint">No units yet. A supervisor or administrator can add the units you really have.</p>}
               <ul className="lines">
                 {units.map((u) => (
                   <li key={u.id}>
@@ -514,9 +522,16 @@ export function DispatchDefensePage() {
                     >
                       {STATUS_LABEL[u.status]}
                     </button>
+                    {u.status === 'standby' && <button type="button" className="btn small" disabled={busyId === u.id} aria-label={`Remove ${u.callsign}`} onClick={() => void removeUnit(u)}>Remove</button>}
                   </li>
                 ))}
               </ul>
+              <form onSubmit={(e) => void addUnit(e)}>
+                <div className="field"><label htmlFor="du-code">Call sign</label><input id="du-code" name="code" required minLength={2} maxLength={40} /></div>
+                <div className="field"><label htmlFor="du-kind">Type of unit</label><input id="du-kind" name="kind" required minLength={2} maxLength={60} /></div>
+                <div className="field"><label htmlFor="du-zone">Area covered</label><input id="du-zone" name="zone" required minLength={2} maxLength={80} /></div>
+                <button type="submit" className="btn small primary">Add unit</button>
+              </form>
               <pre aria-label="Dispatch activity log">{log.join('\n')}</pre>
             </>
           )}

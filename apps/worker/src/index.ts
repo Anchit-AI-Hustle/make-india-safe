@@ -1,6 +1,6 @@
-import { buildApp } from './app.ts';
 import { fetchLiveCctvFeeds, proxyCctvFrame } from './cctv.ts';
 import { Core, type Env } from './core.ts';
+export { Core };
 import { APK_BASE64 } from '../../../functions/downloads/apkBase64.ts';
 
 /** Static files get their headers from apps/web/public/_headers; this covers the API. */
@@ -41,16 +41,10 @@ export default {
     const has = !['GET', 'HEAD'].includes(req.method), data = has ? await readBody(req).catch(() => null) : undefined; if (data === null) return tooLarge();
     const inner = new Request(req.url, { method: req.method, headers: req.headers, ...(has ? { body: data as BodyInit } : {}) }); inner.headers.set('x-client-ip', req.headers.get('cf-connecting-ip') ?? 'local');
     try {
-      const core = new Core(env);
-      await core.init();
-      return harden(await buildApp(core).fetch(inner));
+      return harden(await env.CORE.get(env.CORE.idFromName('main')).fetch(inner));
     } catch (e) {
       console.error(JSON.stringify({ level: 'error', path: url.pathname, message: String(e) }));
       return harden(Response.json({ error: 'Something went wrong on our side. Try again in a moment.' }, { status: 500 }));
     }
-  },
-  async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
-    const core = new Core(env);
-    ctx.waitUntil(core.sweep(Date.now()));
   },
 } satisfies ExportedHandler<Env>;

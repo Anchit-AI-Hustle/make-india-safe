@@ -23,13 +23,14 @@ export const onRequest = async (context: { request: Request }) => {
   if (url.pathname === '/api/v1/public') {
     return new Response(
       JSON.stringify({
-        welcome: "Official safety notices and India-first God's Eye real-time CCTV & satellite corridor grid.",
+        connected: false,
+        welcome: 'Emergency numbers, safety guides and maps. The control room is not connected yet.',
         show: { advisories: false, map: false, stats: false, reports: false },
         advisories: [],
         stats: null,
         categories: [],
         areas: [],
-        needsSetup: true,
+        needsSetup: false,
       }),
       { status: 200, headers },
     );
@@ -45,7 +46,7 @@ export const onRequest = async (context: { request: Request }) => {
   }
   return new Response(
     JSON.stringify({
-      error: 'Control room storage is not attached yet. Falling back to local control room mode.',
+      error: 'The control room is not connected yet, so nothing was saved. In an emergency, call 112.',
     }),
     { status: 503, headers },
   );

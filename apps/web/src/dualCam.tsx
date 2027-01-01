@@ -28,6 +28,7 @@ interface SpocCaseItem {
   place: string;
   region: 'IN';
   summary: string;
+  synthetic?: boolean;
   agents?: AgentOutput[];
   sop?: { title?: string; helplines_in?: string[]; recommended_actions?: string[] };
   consensusScore: number;
@@ -330,13 +331,12 @@ function LiveCameras() {
   const top = [...signals].sort((a, b) => b.score - a.score).slice(0, 8);
   return (
     <section className="card" aria-labelledby="live-cameras" style={{ marginTop: '1rem' }}>
-      <h2 id="live-cameras">Live Cameras - Nervous-Sync Micro-Agent Network</h2>
+      <h2 id="live-cameras">Live camera movement test (experimental)</h2>
       <p>
-        Real camera streams, analysed on this device every 500 ms. Every parameter is an independent micro-agent
-        (Gati Sanket, Jhukav Sanket, Ulti Disha, Seema Tod and 20+ more) firing on one sync pulse, blending through
-        synaptic weights with temporal memory and cross-inhibition into Mudra Mitra, Haath Nazar, Sadak Sathi,
-        Seema Prahari, Swasthya Sanket and Vaani Sanket, then Suraksha Samanvayak triage and SPOC Salahkar SOPs.
-        Presence is anonymous; there is no face recognition. Raw video never leaves this device.
+        This uses your real camera, but it only measures movement and brightness, twice a second. The scores below
+        are estimated from those two numbers. They do not recognise falls, weapons, lane changes, zone breaches or
+        vital signs, and nothing here is sent to staff. Presence means movement was seen; there is no face recognition.
+        Video never leaves this device.
       </p>
       <div className="row">
         {!live
@@ -489,6 +489,7 @@ export function DualCamPage() {
           consensusScore: triage.consensus_score,
           conflictScore: triage.conflict_score,
           region: 'IN',
+          synthetic: true,
         });
         setStatusMsg(`Queued SPOC case ${res.id} (state: ${res.state}, version ${res.stateVersion}).`);
       } else if (modal.kind === 'decide') {
@@ -573,7 +574,7 @@ export function DualCamPage() {
 
         <div className="row" style={{ flexWrap: 'wrap', gap: '1rem', alignItems: 'center' }}>
           <label style={{ maxWidth: '100%', minWidth: 0 }}>
-            <strong>India Test Scenario:</strong>{' '}
+            <strong>Made-up example:</strong>{' '}
             <select value={scenarioId} onChange={(e) => setScenarioId(e.target.value)} style={{ maxWidth: '100%' }}>
               {INDIA_SCENARIOS.map((s) => (
                 <option key={s.id} value={s.id}>{s.label}</option>
@@ -595,7 +596,7 @@ export function DualCamPage() {
           </label>
         </div>
         <p className="muted" style={{ marginTop: '0.5rem' }}>
-          <strong>Location:</strong> {scenario.place} | {scenario.description}
+          <strong>Every number below comes from this written example, not from a camera.</strong> Place: {scenario.place} | {scenario.description}
         </p>
 
         <div className="row" style={{ flexWrap: 'wrap', gap: '0.4rem', marginTop: '0.75rem' }}>
@@ -745,6 +746,7 @@ export function DualCamPage() {
                 <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
                   <strong>{c.id} ({c.triggerKey})</strong>
                   <span className="tag">{c.state} (v{c.stateVersion})</span>
+                  {c.synthetic && <span className="tag test">Made-up example</span>}
                 </div>
                 <p style={{ margin: '0.35rem 0' }}><strong>{c.place}</strong> | Severity: {c.severity} | Region: {c.region}</p>
                 <p style={{ fontSize: '0.88rem' }}>{c.summary}</p>
@@ -768,7 +770,7 @@ export function DualCamPage() {
                       </button>
                     </>
                   )}
-                  {c.state === 'approved' && (
+                  {c.state === 'approved' && !c.synthetic && (
                     <button
                       type="button"
                       className="btn small primary"

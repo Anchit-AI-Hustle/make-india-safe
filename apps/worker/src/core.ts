@@ -1,10 +1,12 @@
+import { DurableObject } from 'cloudflare:workers';
 import { EVENT_TYPES, type Severity } from '@mis/engine/contract';
+import { buildApp } from './app.ts';
 import { DAY, DEFAULT_SETTINGS, DUE, MIN, type Role, type Row, type Settings } from './common.ts';
 import { MIGRATIONS } from './schema.ts';
 import { sha256, token } from './secure.ts';
 
 export interface Env {
-  DB: D1Database;
+  CORE: DurableObjectNamespace<Core>;
   ASSETS: Fetcher;
   /** SHA-256 of the one-time code that creates the first administrator. */
   SETUP_CODE_HASH: string;
@@ -28,22 +30,27 @@ export function fromBytes(b: Uint8Array): string {
   return Buffer.from(b).toString('base64');
 }
 
-export class Core {
-  readonly db: D1Database;
-  readonly env: Env;
+/** One object holds the whole database, so a change and its audit record are saved together or not at all. */
+export class Core extends DurableObject<Env> {
+  override readonly env: Env;
   key!: Uint8Array;
-  private ready?: Promise<void>;
+  private readonly app: ReturnType<typeof buildApp>;
 
-  constructor(env: Env) {
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
     this.env = env;
-    this.db = env.DB;
+    this.app = buildApp(this);
+    void ctx.blockConcurrencyWhile(async () => {
+      await this.migrateAndInit();
+      if ((await ctx.storage.getAlarm()) === null) await ctx.storage.setAlarm(Date.now() + 5 * MIN);
+    });
   }
 
-  init(): Promise<void> {
-    return (this.ready ??= this.migrateAndInit().catch((e) => {
-      this.ready = undefined;
-      throw e;
-    }));
+  override fetch(req: Request): Response | Promise<Response> { return this.app.fetch(req); }
+
+  override async alarm() {
+    await this.ctx.storage.setAlarm(Date.now() + 5 * MIN);
+    await this.sweep(Date.now());
   }
 
   private async migrateAndInit() {
@@ -51,8 +58,10 @@ export class Core {
     const row = await this.one<{ n: number }>('SELECT coalesce(max(n), 0) AS n FROM migrations');
     const at = Number(row?.n ?? 0);
     for (let i = at; i < MIGRATIONS.length; i++) {
-      for (const stmt of MIGRATIONS[i]!) await this.run(stmt);
-      await this.run('INSERT OR IGNORE INTO migrations (n, at) VALUES (?, ?)', i + 1, Date.now());
+      await this.tx(async () => {
+        for (const stmt of MIGRATIONS[i]!) await this.run(stmt);
+        await this.run('INSERT OR IGNORE INTO migrations (n, at) VALUES (?, ?)', i + 1, Date.now());
+      });
     }
     for (const [id, e] of Object.entries(EVENT_TYPES)) {
       await this.run(
@@ -88,23 +97,25 @@ export class Core {
     return String(after?.value ?? k);
   }
 
+  private exec(q: string, a: unknown[]) {
+    return this.ctx.storage.sql.exec(q, ...a.map((v) => (typeof v === 'boolean' ? Number(v) : v ?? null) as SqlStorageValue));
+  }
+
   async tx<T>(f: () => Promise<T>): Promise<T> {
-    return await f();
+    return await this.ctx.storage.transaction(f);
   }
 
   async all<T = Row>(q: string, ...a: unknown[]): Promise<T[]> {
-    const res = await this.db.prepare(q).bind(...a).all<T>();
-    return (res.results ?? []) as T[];
+    return this.exec(q, a).toArray() as T[];
   }
 
   async one<T = Row>(q: string, ...a: unknown[]): Promise<T | null> {
-    const res = await this.db.prepare(q).bind(...a).first<T>();
-    return res ?? null;
+    return (this.exec(q, a).toArray()[0] as T | undefined) ?? null;
   }
 
   async run(q: string, ...a: unknown[]): Promise<number> {
-    const res = await this.db.prepare(q).bind(...a).run();
-    return Number(res.meta?.changes ?? 0);
+    this.exec(q, a).toArray();
+    return Number(this.exec('SELECT changes() AS n', []).one()['n']);
   }
 
   async settings(): Promise<Settings> {
@@ -117,13 +128,13 @@ export class Core {
 
   /** Each record carries the hash of the one before it, so an edit or a gap anywhere breaks the chain. */
   async audit(actor: string | null, org: string | null, action: string, target = '', detail: unknown = '') {
-    const last = await this.one<{ seq: number; hash: string }>('SELECT seq, hash FROM audit ORDER BY seq DESC LIMIT 1');
+    // No await between reading the last record and adding the next, so two requests can never claim the same place.
+    const last = this.exec('SELECT seq, hash FROM audit ORDER BY seq DESC LIMIT 1', []).toArray()[0] as { seq: number; hash: string } | undefined;
     const at = Date.now(), seq = (last?.seq ?? 0) + 1, prev = last?.hash ?? '';
     const d = typeof detail === 'string' ? detail : JSON.stringify(detail);
-    await this.run(
-      'INSERT INTO audit VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      seq, at, actor, org, action, target, d, prev, sha256(JSON.stringify([seq, at, actor, org, action, target, d, prev]))
-    );
+    this.exec('INSERT INTO audit VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', [
+      seq, at, actor, org, action, target, d, prev, sha256(JSON.stringify([seq, at, actor, org, action, target, d, prev])),
+    ]).toArray();
   }
 
   async verifyAudit(): Promise<{ ok: boolean; records: number; brokenAt: number | null }> {
@@ -166,7 +177,6 @@ export class Core {
 
   /** Escalates overdue incidents and applies retention. Nothing here contacts anyone outside the platform. */
   async sweep(now: number) {
-    await this.init();
     const overdue = await this.all<{ id: string; ref: string; org_id: string; state: string; severity: Severity; escalation: number }>(
       'SELECT id, ref, org_id, state, severity, escalation FROM incidents WHERE due_at IS NOT NULL AND due_at <= ? LIMIT 100',
       now

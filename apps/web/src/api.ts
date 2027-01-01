@@ -17,18 +17,15 @@ export interface Person { id: string; orgId: string | null; organisation: string
 export interface Category { id: string; label: string; grp: string; severity: Severity; builtin: number; active: number }
 export interface Advisory { id: string; title: string; message: string; level: 'info' | 'caution' | 'danger'; area: string; lat: number | null; lon: number | null; publishedAt: number | null; expiresAt: number | null }
 export interface DeskAdvisory extends Advisory { incidentId: string | null; ref: string | null; published: number; publishedBy: string | null }
-export interface PublicData { welcome: string; show: Record<'advisories' | 'map' | 'stats' | 'reports', boolean>; advisories: Advisory[]; stats: { resolved30d: number; open: number } | null; categories: { id: string; label: string }[]; areas: { id: string; name: string; area: string }[]; needsSetup: boolean }
+/** connected is false only where the site is served without its server and database. */
+export interface PublicData { connected?: boolean; welcome: string; show: Record<'advisories' | 'map' | 'stats' | 'reports', boolean>; advisories: Advisory[]; stats: { resolved30d: number; open: number } | null; categories: { id: string; label: string }[]; areas: { id: string; name: string; area: string }[]; needsSetup: boolean }
 
 export class ApiError extends Error { constructor(readonly status: number, message: string, readonly fields: { field: string; message: string }[] = []) { super(message); } }
 
-import { handleLocalControlRequest, isLocalSessionActive } from './localControl.ts';
-
 async function send(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<Response> {
   const raw = body instanceof Blob;
-  if (path === '/session' && method === 'GET' && isLocalSessionActive()) return handleLocalControlRequest(method, path);
-  let r = await fetch(`/api/v1${path}`, { method, credentials: 'same-origin', headers: { 'x-mis': '1', ...(body !== undefined && !raw ? { 'content-type': 'application/json' } : {}), ...headers }, ...(body !== undefined ? { body: raw ? body : JSON.stringify(body) } : {}) })
+  const r = await fetch(`/api/v1${path}`, { method, credentials: 'same-origin', headers: { 'x-mis': '1', ...(body !== undefined && !raw ? { 'content-type': 'application/json' } : {}), ...headers }, ...(body !== undefined ? { body: raw ? body : JSON.stringify(body) } : {}) })
     .catch(() => { throw new ApiError(0, 'There is no connection. Check your internet and try again.'); });
-  if (r.status === 503) r = await handleLocalControlRequest(method, path, body);
   if (r.ok) return r;
   const e = (await r.json().catch(() => null)) as { error?: string; fields?: { field: string; message: string }[] } | null;
   if (r.status === 401 && path !== '/me' && !path.startsWith('/auth/')) window.dispatchEvent(new Event('mis-signed-out'));

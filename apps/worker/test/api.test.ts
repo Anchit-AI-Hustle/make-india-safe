@@ -1,4 +1,4 @@
-import { env, SELF } from 'cloudflare:test';
+import { env, runInDurableObject, SELF } from 'cloudflare:test';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { Core, toBytes, type Env } from '../src/core.ts';
 import { sha256, totp } from '../src/secure.ts';
@@ -14,7 +14,7 @@ class Client {
   }
   get = (p: string) => this.call('GET', p); post = (p: string, b: unknown = {}) => this.call('POST', p, b);
 }
-const inside = async <R,>(f: (c: Core) => Promise<R> | R): Promise<R> => { const c = new Core(env as unknown as Env); await c.init(); return await f(c); };
+const inside = async <R,>(f: (c: Core) => Promise<R> | R): Promise<R> => { const ns = (env as unknown as Env).CORE; return runInDurableObject(ns.get(ns.idFromName('main')), (c: Core) => f(c)); };
 const pass = (e: string) => sha256(`pw:${e}`);
 const engine = { contract: 'engine/v1', version: '1.0.0', models: ['m'], sourceSha256: sha256('clip'), sampleFps: 5 };
 const event = (o = {}) => ({ type: 'collision_suspected', confidence: 0.8, startS: 3, endS: 5, bbox: [0, 0, 0.5, 0.5], explanation: 'A car and a car came into contact.', evidenceTimeS: 3.5, ...o });
@@ -215,15 +215,20 @@ describe('crime ops, dispatch, cctv proxy hardening and assessment agent', () =>
   it('persists dispatch unit status and civil defense readiness checks with RBAC', async () => {
     const op = people['n_operator']!, su = people['n_supervisor']!;
     expect((await anon.get('/dispatch/units')).status).toBe(401);
+    expect((await op.get('/dispatch/units')).data.units).toEqual([]);
+    const unit = { code: 'TEST-1', kind: 'Ambulance', zone: 'Test zone' };
+    expect((await op.post('/dispatch/units', unit)).status).toBe(403);
+    expect((await su.post('/dispatch/units', unit)).status).toBe(201);
+    expect((await su.post('/dispatch/units', unit)).status).toBe(409);
     const units = await op.get('/dispatch/units');
-    expect(units.status).toBe(200);
-    expect(units.data.units.length).toBeGreaterThanOrEqual(5);
+    expect(units.data.units).toHaveLength(1);
     const u0 = units.data.units[0];
     expect((await op.post(`/dispatch/units/${u0.id}/status`, { status: 'dispatched' })).status).toBe(200);
     const unitsAfter = await op.get('/dispatch/units');
     expect(unitsAfter.data.units.find((x: any) => x.id === u0.id).status).toBe('dispatched');
     const checks = await op.get('/dispatch/checks');
     expect(checks.status).toBe(200);
+    expect(checks.data.checks.every((x: any) => x.checked === false)).toBe(true);
     const c0 = checks.data.checks[0];
     expect((await op.post(`/dispatch/checks/${c0.id}`, { checked: !c0.checked })).status).toBe(403);
     expect((await su.post(`/dispatch/checks/${c0.id}`, { checked: !c0.checked })).status).toBe(200);
@@ -304,3 +309,27 @@ describe('crime ops, dispatch, cctv proxy hardening and assessment agent', () =>
   });
 });
 
+
+describe('storage', () => {
+  it('saves a change and its audit record together, or neither', async () => {
+    await inside(async (c) => {
+      const before = Number((await c.one<{ n: number }>('SELECT count(*) n FROM audit'))!.n);
+      await expect(c.tx(async () => { await c.audit(null, null, 'test.rollback'); await c.run('INSERT INTO organisations (id) VALUES (NULL)'); })).rejects.toThrow();
+      expect(Number((await c.one<{ n: number }>('SELECT count(*) n FROM audit'))!.n)).toBe(before);
+    });
+  });
+  it('keeps the audit chain whole when many people write at once', async () => {
+    const rows = () => inside((c) => c.all<{ seq: number; prev: string; hash: string }>('SELECT seq, prev, hash FROM audit ORDER BY seq'));
+    const before = (await rows()).length;
+    await Promise.all(Array.from({ length: 12 }, () => manual(people['n_operator']!)));
+    const after = await rows();
+    expect(after.length).toBeGreaterThanOrEqual(before + 12);
+    for (let i = before; i < after.length; i++) expect(after[i]!.prev).toBe(after[i - 1]!.hash);
+  });
+  it('never publishes a case that came from a made-up example', async () => {
+    const op = people['n_operator']!, q = await op.post('/spoc/cases', { triggerKey: 'example', severity: 'LOW', place: 'Example place', summary: 'A made-up example', synthetic: true });
+    expect((await op.post(`/spoc/cases/${q.data.id}/decide`, { decision: 'approved', stateVersion: 1 })).status).toBe(200);
+    expect((await op.post(`/spoc/cases/${q.data.id}/publish`, { stateVersion: 2 })).status).toBe(409);
+    expect((await anon.get('/public/spoc-feed')).data.cases.some((x: any) => x.id === q.data.id)).toBe(false);
+  });
+});

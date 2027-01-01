@@ -34,19 +34,21 @@ export interface CorridorNode {
   provider?: string;
 }
 
+/** These are places to look at on the map. No camera is connected at any of them. */
+export const NO_CAMERA = 'Map viewpoint, no camera connected';
 export const CORRIDOR_NODES: CorridorNode[] = [
-  { id: 'IND-DEL-01', region: 'india', city: 'New Delhi', country: 'India', name: 'Outer Ring Rd / Greater Kailash-2 Flyover', lat: 28.5417, lon: 77.2387, bearing: 95, auth: 'DELHI-ICCC-2026-101' },
-  { id: 'IND-DEL-02', region: 'india', city: 'New Delhi', country: 'India', name: 'Connaught Place Inner Circle Radial 4', lat: 28.6315, lon: 77.2167, bearing: 180, auth: 'DELHI-ICCC-2026-104' },
-  { id: 'IND-DEL-03', region: 'india', city: 'New Delhi', country: 'India', name: 'India Gate C-Hexagon Arterial', lat: 28.6129, lon: 77.2295, bearing: 45, auth: 'DELHI-ICCC-2026-108' },
-  { id: 'IND-NOI-01', region: 'india', city: 'Noida', country: 'India', name: 'DND Flyway Toll Plaza Gantry 04', lat: 28.5701, lon: 77.3112, bearing: 110, auth: 'UP-ICCC-2026-041' },
-  { id: 'IND-NOI-02', region: 'india', city: 'Noida', country: 'India', name: 'Noida Sector 18 Metro Arterial', lat: 28.5708, lon: 77.3261, bearing: 260, auth: 'UP-ICCC-2026-042' },
-  { id: 'IND-GGN-01', region: 'india', city: 'Gurugram', country: 'India', name: 'DLF Cyber City NH-48 Interchange', lat: 28.4949, lon: 77.0895, bearing: 215, auth: 'HR-GMDA-2026-019' },
-  { id: 'IND-MUM-01', region: 'india', city: 'Mumbai', country: 'India', name: 'Bandra-Worli Sea Link / BKC Approach', lat: 19.0653, lon: 72.8687, bearing: 165, auth: 'MUM-CCTV-2026-312' },
-  { id: 'IND-BLR-01', region: 'india', city: 'Bengaluru', country: 'India', name: 'Silk Board Flyover / ORR Junction', lat: 12.9177, lon: 77.6238, bearing: 85, auth: 'BTP-BLR-2026-205' },
-  { id: 'IND-CHE-01', region: 'india', city: 'Chennai', country: 'India', name: 'Marina Beach Kamarajar Salai Cam 01', lat: 13.0500, lon: 80.2824, bearing: 10, auth: 'CHN-ICCC-2026-077' },
-  { id: 'IND-HYD-01', region: 'india', city: 'Hyderabad', country: 'India', name: 'HITEC City Cyber Towers Arterial', lat: 17.4504, lon: 78.3810, bearing: 140, auth: 'HYD-TGCCC-2026-088' },
-  { id: 'IND-KOL-01', region: 'india', city: 'Kolkata', country: 'India', name: 'Howrah Bridge East Approach', lat: 22.5851, lon: 88.3468, bearing: 270, auth: 'KOL-KP-2026-054' },
-  { id: 'IND-ATT-01', region: 'india', city: 'Attari', country: 'India', name: 'Attari ICP Border Freight Gate North', lat: 31.6048, lon: 74.5732, bearing: 300, auth: 'LPAI-PB-2026-008' },
+  { id: 'IND-DEL-01', region: 'india', city: 'New Delhi', country: 'India', name: 'Outer Ring Rd / Greater Kailash-2 Flyover', lat: 28.5417, lon: 77.2387, bearing: 95, auth: NO_CAMERA },
+  { id: 'IND-DEL-02', region: 'india', city: 'New Delhi', country: 'India', name: 'Connaught Place Inner Circle Radial 4', lat: 28.6315, lon: 77.2167, bearing: 180, auth: NO_CAMERA },
+  { id: 'IND-DEL-03', region: 'india', city: 'New Delhi', country: 'India', name: 'India Gate C-Hexagon Arterial', lat: 28.6129, lon: 77.2295, bearing: 45, auth: NO_CAMERA },
+  { id: 'IND-NOI-01', region: 'india', city: 'Noida', country: 'India', name: 'DND Flyway Toll Plaza Gantry 04', lat: 28.5701, lon: 77.3112, bearing: 110, auth: NO_CAMERA },
+  { id: 'IND-NOI-02', region: 'india', city: 'Noida', country: 'India', name: 'Noida Sector 18 Metro Arterial', lat: 28.5708, lon: 77.3261, bearing: 260, auth: NO_CAMERA },
+  { id: 'IND-GGN-01', region: 'india', city: 'Gurugram', country: 'India', name: 'DLF Cyber City NH-48 Interchange', lat: 28.4949, lon: 77.0895, bearing: 215, auth: NO_CAMERA },
+  { id: 'IND-MUM-01', region: 'india', city: 'Mumbai', country: 'India', name: 'Bandra-Worli Sea Link / BKC Approach', lat: 19.0653, lon: 72.8687, bearing: 165, auth: NO_CAMERA },
+  { id: 'IND-BLR-01', region: 'india', city: 'Bengaluru', country: 'India', name: 'Silk Board Flyover / ORR Junction', lat: 12.9177, lon: 77.6238, bearing: 85, auth: NO_CAMERA },
+  { id: 'IND-CHE-01', region: 'india', city: 'Chennai', country: 'India', name: 'Marina Beach Kamarajar Salai Cam 01', lat: 13.0500, lon: 80.2824, bearing: 10, auth: NO_CAMERA },
+  { id: 'IND-HYD-01', region: 'india', city: 'Hyderabad', country: 'India', name: 'HITEC City Cyber Towers Arterial', lat: 17.4504, lon: 78.3810, bearing: 140, auth: NO_CAMERA },
+  { id: 'IND-KOL-01', region: 'india', city: 'Kolkata', country: 'India', name: 'Howrah Bridge East Approach', lat: 22.5851, lon: 88.3468, bearing: 270, auth: NO_CAMERA },
+  { id: 'IND-ATT-01', region: 'india', city: 'Attari', country: 'India', name: 'Attari ICP Border Freight Gate North', lat: 31.6048, lon: 74.5732, bearing: 300, auth: NO_CAMERA },
 ];
 
 const QUICK_HUBS = [
@@ -70,9 +72,9 @@ const SHORTHAND: [RegExp, string][] = [
 ];
 
 const DEMO_PLATES: Record<string, { plate: string; desc: string; nodeId: string }> = {
-  DL3CAX4821: { plate: 'DL-3C-AX-4821', desc: 'Authorized Corridor ANPR Trace (Outer Ring Rd -> DND Flyway)', nodeId: 'IND-DEL-01' },
-  UP16BZ9042: { plate: 'UP-16-BZ-9042', desc: 'Authorized Corridor ANPR Trace (Noida Sector 18 Arterial)', nodeId: 'IND-NOI-02' },
-  MH02DN7711: { plate: 'MH-02-DN-7711', desc: 'Authorized Corridor ANPR Trace (Bandra-Worli / BKC)', nodeId: 'IND-MUM-01' },
+  DL3CAX4821: { plate: 'DL-3C-AX-4821', desc: 'made-up example, Outer Ring Rd -> DND Flyway', nodeId: 'IND-DEL-01' },
+  UP16BZ9042: { plate: 'UP-16-BZ-9042', desc: 'made-up example, Noida Sector 18 Arterial', nodeId: 'IND-NOI-02' },
+  MH02DN7711: { plate: 'MH-02-DN-7711', desc: 'made-up example, Bandra-Worli / BKC', nodeId: 'IND-MUM-01' },
 };
 
 const CUSTOM_CAMS_KEY = 'mis_custom_live_cams_v1';
@@ -375,7 +377,7 @@ export function GodsEyeConsole({
       const n = CORRIDOR_NODES.find((x) => x.id === demoPlate.nodeId) ?? CORRIDOR_NODES[0]!;
       setHandoffIdx(0);
       setAnchor({ lat: n.lat, lon: n.lon });
-      setStatus(`CORRIDOR TRACE: ${demoPlate.plate}`);
+      setStatus(`EXAMPLE PLATE, MADE UP: ${demoPlate.plate}`);
       onTargetChange({ lat: n.lat, lon: n.lon, zoom: 18, label: `${demoPlate.plate} (${demoPlate.desc})`, heading: n.bearing });
       return;
     }
@@ -565,7 +567,7 @@ export function GodsEyeConsole({
     const item: LiveCctvFeed = {
       id: `IND-CUSTOM-${Math.floor(100 + Math.random() * 899)}`,
       provider: 'custom',
-      city: 'Authorized Feed',
+      city: 'Added on this device',
       country: 'India',
       name: newCamName.trim(),
       lat,
@@ -654,8 +656,8 @@ export function GodsEyeConsole({
       >
         <input
           style={{ flex: '1 1 15rem', width: 'auto' }}
-          aria-label="Acquire any street, landmark, city worldwide, camera ID, coordinates, or demo plate"
-          placeholder="Search any Indian street or city (GK-2, BKC, CP), Camera ID, or Demo Plate (DL-3C-AX-4821)"
+          aria-label="Acquire any street, landmark, city worldwide, camera ID, coordinates, or example plate"
+          placeholder="Search any Indian street or city (GK-2, BKC, CP), Camera ID, or made-up example plate (DL-3C-AX-4821)"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
@@ -902,9 +904,9 @@ export function StreetView360Card({
         className="ge-sv"
         src={viewMode === 'sv360' ? svSrc : satSrc}
         title="Real Street View 360"
+        allow="accelerometer; gyroscope; fullscreen"
         loading="lazy"
         referrerPolicy="no-referrer-when-downgrade"
-        allowFullScreen
       />
     </section>
   );

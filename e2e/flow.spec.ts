@@ -25,6 +25,20 @@ test('nothing is public before an administrator chooses it', async ({ page }) =>
   await inspect(page, 'public-empty'); await page.goto('/report'); await expect(page.getByText('Reports are not being accepted here yet')).toBeVisible(); await page.goto('/guides'); await inspect(page, 'guides'); await page.goto('/privacy'); await inspect(page, 'privacy'); expect(bad).toEqual([]);
 });
 
+test('without a server the control room stays closed and nothing pretends to save', async ({ page }) => {
+  await page.route('**/api/v1/**', async (r) => {
+    const p = new URL(r.request().url()).pathname;
+    if (p.endsWith('/public')) return r.fulfill({ json: { connected: false, welcome: '', show: { advisories: false, map: false, stats: false, reports: false }, advisories: [], stats: null, categories: [], areas: [], needsSetup: false } });
+    if (p.endsWith('/session')) return r.fulfill({ json: { signedIn: false } });
+    return r.fulfill({ status: 503, json: { error: 'The control room is not connected yet, so nothing was saved. In an emergency, call 112.' } });
+  });
+  for (const path of ['/control', '/setup']) {
+    await page.goto(path); await expect(page.getByRole('heading', { name: 'The control room is not connected' })).toBeVisible();
+    await expect(page.getByLabel('Password')).toHaveCount(0); await expect(page.getByRole('button')).toHaveCount(0);
+  }
+  await inspect(page, 'not-connected');
+});
+
 test('gods eye view triangulates corridors, hands off cameras, and loads street view 360 without CSP errors', async ({ page }) => {
   const bad = watch(page);
   await page.goto('/gods-eye');
@@ -34,7 +48,7 @@ test('gods eye view triangulates corridors, hands off cameras, and loads street 
   await expect(page.getByText('JUMPED -> MUMBAI BKC')).toBeVisible();
   await page.getByRole('textbox', { name: /Acquire any street/ }).fill('DL-3C-AX-4821');
   await page.getByRole('button', { name: 'Acquire & Triangulate' }).click();
-  await expect(page.getByText('CORRIDOR TRACE: DL-3C-AX-4821')).toBeVisible();
+  await expect(page.getByText('EXAMPLE PLATE, MADE UP: DL-3C-AX-4821')).toBeVisible();
   await page.getByRole('button', { name: 'Handoff Next Cam ->' }).click();
   await expect(page.getByText(/HANDOFF \(2\/3\)/)).toBeVisible();
   await page.getByRole('button', { name: 'Handoff Next Cam ->' }).click();
@@ -197,13 +211,18 @@ test('dual-cam multi-agent triage and SPOC approval state machine with confirmat
   await dlg2.getByRole('button', { name: 'Confirm Irreversible Action' }).click();
   await expect(page.getByText(/marked approved \(version 2\)/)).toBeVisible();
 
-  // Publish Public Advisory (requires confirmation modal)
-  await page.getByRole('button', { name: 'Publish Public Advisory' }).first().click();
-  const dlg3 = page.getByRole('dialog');
-  await expect(dlg3).toBeVisible();
-  await dlg3.getByRole('button', { name: 'Confirm Irreversible Action' }).click();
-  await expect(page.getByText(/Published SPOC case SPOC-/)).toBeVisible();
-  await expect(page.getByText('PUBLISHED (v3)').first()).toBeVisible();
+  // A made-up example can be practised on, but it can never be published.
+  await expect(page.getByText('Made-up example', { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Publish Public Advisory' })).toHaveCount(0);
+  // The dispatch board starts empty and holds only units that staff add.
+  await page.goto('/dispatch');
+  await expect(page.getByText('No units yet.', { exact: false })).toBeVisible();
+  await page.getByLabel('Call sign').fill('TEST-1'); await page.getByLabel('Type of unit').fill('Ambulance'); await page.getByLabel('Area covered').fill('Test zone');
+  await page.getByRole('button', { name: 'Add unit' }).click();
+  await expect(page.getByText('TEST-1', { exact: true })).toBeVisible();
+  await inspect(page, 'dispatch-board');
+  await page.getByRole('button', { name: 'Remove TEST-1' }).click();
+  await expect(page.getByText('No units yet.', { exact: false })).toBeVisible();
   expect(bad.filter((x) => !/401/.test(x))).toEqual([]);
 });
 
