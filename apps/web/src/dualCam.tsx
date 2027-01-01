@@ -5,6 +5,7 @@ import {
   DUAL_CAM_RIG,
   evaluateFrameAgents,
   nervousSyncPulse,
+  runAutonomousSync,
   newNervousSyncState,
   type MicroSignal,
   type NervousSyncState,
@@ -413,6 +414,7 @@ export function DualCamPage() {
   );
 
   const triage = useMemo(() => triageCoordinator(allOutputs, { threshold }), [allOutputs, threshold]);
+  const autonomous = useMemo(() => runAutonomousSync(allOutputs), [allOutputs]);
   const sop = useMemo(() => spocAdvisor(triage), [triage]);
 
   // Persist UI state so Open Agentic Web site-actions.js stays synced.
@@ -697,6 +699,32 @@ export function DualCamPage() {
 
       {statusMsg && <div className="note ok" role="status" style={{ marginTop: '0.75rem' }}><p>{statusMsg}</p></div>}
       {errorMsg && <div className="note bad" role="alert" style={{ marginTop: '0.75rem' }}><p>{errorMsg}</p></div>}
+
+
+      <section className="card" aria-labelledby="autonomous-sync" style={{ marginTop: '1rem' }}>
+        <h2 id="autonomous-sync">Autonomous Agent Sync - Task Completion</h2>
+        <p>
+          Every agent works autonomously and syncs with the others: Suraksha Samanvayak assigns the task, each
+          specialist publishes findings, silent agents are pinged and honestly declared unsupported, beliefs sync
+          from peer evidence each round, and SPOC Salahkar only declares completion when every required agent has
+          reported and conflict is within limit. Human SPOC approval is still required before any action.
+        </p>
+        <p role="status"><strong>{autonomous.summary}</strong></p>
+        {autonomous.missing.length > 0 && <p>Gaps stated honestly: {autonomous.missing.join('; ')}.</p>}
+        <ul>
+          {autonomous.nodes.map((node) => (
+            <li key={node.id}>{node.display_name}: {node.status}, belief {node.belief.toFixed(2)}, uncertainty {node.uncertainty.toFixed(2)}</li>
+          ))}
+        </ul>
+        <details>
+          <summary>Agent-to-agent message trace ({autonomous.messages.length} messages, {autonomous.roundsUsed} rounds)</summary>
+          <ul>
+            {autonomous.messages.map((message, i) => (
+              <li key={i}>Round {message.round} - {message.from} to {message.to} [{message.kind}]: {message.detail}</li>
+            ))}
+          </ul>
+        </details>
+      </section>
 
       <LiveCameras />
 
