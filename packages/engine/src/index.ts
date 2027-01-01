@@ -8,3 +8,4 @@ export { Tracker, iou, assign } from './tracker.ts';
 export { resize, grow } from './pixels.ts';
 export * from './dualcam.ts';
 
+export * from './nervousSync.ts';
