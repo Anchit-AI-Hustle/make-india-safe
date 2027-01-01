@@ -1,9 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { proxyCctvFrame } from '../src/cctv.ts';
+import { fetchLiveCctvFeeds, proxyCctvFrame } from '../src/cctv.ts';
 
 afterEach(() => vi.unstubAllGlobals());
 
 describe('CCTV frame proxy', () => {
+  it('is India-only: no foreign feeds are ever returned', async () => {
+    const result = await fetchLiveCctvFeeds();
+    expect(result.feeds.every((f) => f.country === 'India')).toBe(true);
+    expect(Object.keys(result.counts)).toEqual(['india-authorised']);
+  });
+
   it('rejects non-India camera hosts', async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);

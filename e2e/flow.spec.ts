@@ -103,8 +103,8 @@ test('all national command centre tabs and Agent Mode work interactively with ze
   await page.goto('/cameras');
   await page.getByRole('button', { name: 'India Corridors (12)' }).click();
   await expect(page.locator('.ge-cam')).toHaveCount(12);
-  await page.getByRole('button', { name: 'Global Hubs (7)' }).click();
-  await expect(page.locator('.ge-cam')).toHaveCount(7);
+  await expect(page.getByRole('button', { name: /Global Hubs/ })).toHaveCount(0);
+  await expect(page.locator('body')).not.toContainText('Singapore');
   await inspect(page, 'command-cameras');
 
   await page.goto('/crash-studio');
