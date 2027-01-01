@@ -121,6 +121,18 @@ const SLIDES: Slide[] = [
     note: 'Each deployment should be reviewed against the Digital Personal Data Protection Act 2023 and the surveillance and evidence law that applies to the organisation using it.',
   },
   {
+    kicker: 'The superpower lens',
+    title: 'Give every authorised lens more to see, honestly.',
+    lead: 'The ambition is a lens that misses nothing: concealed weapons, device components, smuggled dense material, distress and crime cues. Physics sets the boundary, and the platform is built right up to it.',
+    cards: [
+      { title: 'X-Ray Scan Lens', text: 'Analyse dual-energy scanner images in the browser: high-Z metal, organic masses and shielded dense blocks are segmented and zoned, so a screener knows exactly where to inspect for weapons, bomb components or concealed gold.' },
+      { title: 'Camera enhancement', text: 'On-device detection, thermal-style and low-light enhancement, crowd and behaviour cues, and lip-movement plus vocal distress signals, all flagged for a human. A normal camera cannot see through closed bags or vehicles, and we never claim it can.' },
+      { title: 'Crime detection catalogue', text: 'Fire, smoke, altercations, falls, wrong-way driving, congestion, restricted areas, unattended bags, crowd surges and distress sounds, each with published accuracy and a human gate before any action.' },
+      { title: 'Rule-followable by design', text: 'Authorised cameras and scanners only, named owners, legal basis recorded, no face recognition, nothing public by default, and a tamper-evident audit record. Completely safe means safe from misuse too.' },
+    ],
+    note: 'Try it in the prototype: X-Ray and Sensors for the Scan Lens, Behavior AI for lip and vocal cues, Crash Studio for on-device video analysis.',
+  },
+  {
     kicker: 'Honest evidence',
     title: 'Measured where it counts, candid where it is not yet.',
     lead: 'Trust is earned by publishing the numbers, including the weak ones. Every alert remains an observation for a person to check.',
