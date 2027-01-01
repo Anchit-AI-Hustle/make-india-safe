@@ -70,3 +70,5 @@ Public artifact: `GET /api/v1/public/agent-network` with
 
 See `eval/dual-cam-eval.md`. No accuracy claim is made for the new agents
 until dataset and domain-shift runs are recorded.
+
+Deploy trigger: nervous-sync live cameras release.
