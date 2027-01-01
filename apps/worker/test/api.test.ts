@@ -261,4 +261,46 @@ describe('crime ops, dispatch, cctv proxy hardening and assessment agent', () =>
     expect(detail.timeline.some((t: any) => t.kind === 'note' && String(t.note).includes('Agent talk assessment'))).toBe(true);
     expect((await people['s_operator']!.get(`/agent/sessions/${staffChat.data.sessionId}`)).status).toBe(403);
   });
+
+  it('enforces dual-cam SPOC state machine with state_version 409 conflict checks and published-only public feed', async () => {
+    const op = people['n_operator']!;
+    expect((await anon.post('/spoc/cases', { triggerKey: 'perimeter_zone_breach', severity: 'CRITICAL', place: 'Gate 2, New Delhi', summary: 'Unauthorised zone entry' })).status).toBe(401);
+    const queued = await op.post('/spoc/cases', {
+      triggerKey: 'perimeter_zone_breach',
+      severity: 'CRITICAL',
+      place: 'Metro Gate 2, New Delhi',
+      summary: 'Suraksha Samanvayak corroborated perimeter zone breach.',
+      consensusScore: 0.84,
+      conflictScore: 0.12,
+      region: 'IN',
+    });
+    expect(queued.status).toBe(201);
+    expect(queued.data.state).toBe('pending_spoc');
+    expect(queued.data.stateVersion).toBe(1);
+    // Pending case must NOT appear in public feed
+    const pubBefore = await anon.get('/public/spoc-feed');
+    expect(pubBefore.status).toBe(200);
+    expect(pubBefore.data.cases.some((c: any) => c.id === queued.data.id)).toBe(false);
+    // Cannot publish before approval
+    expect((await op.post(`/spoc/cases/${queued.data.id}/publish`, { stateVersion: 1 })).status).toBe(409);
+    // Stale stateVersion must fail with 409
+    expect((await op.post(`/spoc/cases/${queued.data.id}/decide`, { decision: 'approved', stateVersion: 99 })).status).toBe(409);
+    // Approve with matching stateVersion
+    const approved = await op.post(`/spoc/cases/${queued.data.id}/decide`, { decision: 'approved', stateVersion: 1, note: 'Verified by human SPOC.' });
+    expect(approved.status).toBe(200);
+    expect(approved.data.state).toBe('approved');
+    expect(approved.data.stateVersion).toBe(2);
+    // Re-deciding an already approved case fails with 409
+    expect((await op.post(`/spoc/cases/${queued.data.id}/decide`, { decision: 'rejected', stateVersion: 2 })).status).toBe(409);
+    // Publish with stale version fails with 409
+    expect((await op.post(`/spoc/cases/${queued.data.id}/publish`, { stateVersion: 1 })).status).toBe(409);
+    // Publish with current version succeeds and appears in public feed
+    const pub = await op.post(`/spoc/cases/${queued.data.id}/publish`, { stateVersion: 2, advisoryNote: 'Calm public detour near Gate 2.' });
+    expect(pub.status).toBe(200);
+    expect(pub.data.state).toBe('published');
+    expect(pub.data.stateVersion).toBe(3);
+    const pubAfter = await anon.get('/public/spoc-feed');
+    expect(pubAfter.data.cases.some((c: any) => c.id === queued.data.id && c.state === 'published')).toBe(true);
+  });
 });
+

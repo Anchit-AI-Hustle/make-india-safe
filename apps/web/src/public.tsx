@@ -18,8 +18,9 @@ const GUIDES = [
 export const UNIFIED_NAV = [
   { to: '/', label: 'Home', code: 'CMD' },
   { to: '/gods-eye', label: "God's Eye", code: 'EYE' },
+  { to: '/dual-cam', label: 'Dual-Cam SPOC', code: 'DUA' },
   { to: '/agentic-web', label: 'Open Agentic Web', code: 'OAW' },
-  { to: '/agent', label: 'Agent Mode', code: 'AGT' },
+  { to: '/agent', label: 'Suraksha Sahayak', code: 'AGT' },
   { to: '/behavior-ai', label: 'Behavior AI', code: 'BEH' },
   { to: '/dual-cam', label: 'Dual-Camera Agents', code: 'DUAL' },
   { to: '/playbooks', label: 'Right-Use Playbooks', code: 'PLY' },
@@ -230,6 +231,11 @@ export function Notices() {
         <div className="row between"><h2>Staff Admin Control Room</h2><span className="tag st-resolved">9 Admin Modules</span></div>
         <p className="hint">Sign in for Incident Triage, AI Video Analysis, Cameras, Public Advisories, People &amp; Orgs, Tamper-Evident Audit Records, and Settings.</p>
         <Link className="btn primary" to="/control">Open Staff Control Room</Link>
+      </section>
+      <section className="card">
+        <div className="row between"><h2>Dual-Cam SPOC Triage</h2><span className="tag st-resolved">India Only</span></div>
+        <p className="hint">Two directional cameras (Mudra Mitra, Haath Nazar, Sadak Sathi, Seema Prahari, Swasthya Sanket, Vaani Sanket) fused by Suraksha Samanvayak with blind-spot disclosure and SPOC approval.</p>
+        <Link className="btn primary" to="/dual-cam">Open Dual-Cam SPOC</Link>
       </section>
       <section className="card">
         <div className="row between"><h2>Crime Ops Pipeline</h2><span className="tag st-new">{pendingCases} open</span></div>

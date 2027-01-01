@@ -1,0 +1,146 @@
+{
+  "kind": "synthetic_verification_harness",
+  "note": "Deterministic synthetic verification of dual-camera multi-agent fusion and quality gates. External raw dataset training/eval follows eval/dualcam_benchmark.md.",
+  "region": "IN",
+  "rigMode": "dual_cam_paired",
+  "blindSpotFlag": true,
+  "generatedAt": "2027-01-01T14:03:42.657Z",
+  "summary": {
+    "total": 7,
+    "tp": 4,
+    "fp": 0,
+    "tn": 3,
+    "fn": 0,
+    "precision": 1,
+    "recall": 1,
+    "fpr": 0
+  },
+  "cases": [
+    {
+      "id": "pos-perimeter-breach",
+      "domain": "UCF-Crime / VIRAT perimeter breach",
+      "expectedPositive": true,
+      "predictedPositive": true,
+      "severity": "ELEVATED",
+      "primaryTrigger": "perimeter_zone_breach",
+      "consensusScore": 0.624,
+      "conflictScore": 0.296,
+      "degradedAgents": [],
+      "unsupportedAgents": [
+        "hand_object_agent",
+        "vitals_proxy_agent",
+        "speech_lip_anomaly_agent",
+        "vehicle_compliance_agent"
+      ],
+      "autoDispatch": false,
+      "blindSpotFlag": true
+    },
+    {
+      "id": "pos-road-wrongway",
+      "domain": "BDD100K / IDD wrong-way + red stop line",
+      "expectedPositive": true,
+      "predictedPositive": true,
+      "severity": "ELEVATED",
+      "primaryTrigger": "suspected_impairment_or_distraction",
+      "consensusScore": 0.782,
+      "conflictScore": 0,
+      "degradedAgents": [],
+      "unsupportedAgents": [
+        "perimeter_threat_agent",
+        "hand_object_agent"
+      ],
+      "autoDispatch": false,
+      "blindSpotFlag": true
+    },
+    {
+      "id": "pos-impairment-corroborated",
+      "domain": "Drive&Act / DMD + BDD100K corroborated cues",
+      "expectedPositive": true,
+      "predictedPositive": true,
+      "severity": "CRITICAL",
+      "primaryTrigger": "suspected_impairment_or_distraction",
+      "consensusScore": 0.749,
+      "conflictScore": 0.024,
+      "degradedAgents": [],
+      "unsupportedAgents": [
+        "speech_lip_anomaly_agent",
+        "perimeter_threat_agent",
+        "hand_object_agent"
+      ],
+      "autoDispatch": false,
+      "blindSpotFlag": true
+    },
+    {
+      "id": "pos-crowd-surge",
+      "domain": "ShanghaiTech / India transit crowd surge",
+      "expectedPositive": true,
+      "predictedPositive": true,
+      "severity": "ELEVATED",
+      "primaryTrigger": "crowd_surge_divergence",
+      "consensusScore": 0.673,
+      "conflictScore": 0,
+      "degradedAgents": [],
+      "unsupportedAgents": [
+        "vehicle_compliance_agent",
+        "hand_object_agent"
+      ],
+      "autoDispatch": false,
+      "blindSpotFlag": true
+    },
+    {
+      "id": "neg-routine-driving",
+      "domain": "BDD100K / IDD normal traffic baseline",
+      "expectedPositive": false,
+      "predictedPositive": false,
+      "severity": "LOW",
+      "primaryTrigger": "routine_monitoring",
+      "consensusScore": 0.069,
+      "conflictScore": 0.023,
+      "degradedAgents": [],
+      "unsupportedAgents": [
+        "vitals_proxy_agent",
+        "speech_lip_anomaly_agent",
+        "hand_object_agent"
+      ],
+      "autoDispatch": false,
+      "blindSpotFlag": true
+    },
+    {
+      "id": "neg-speech-only-nonevidentiary",
+      "domain": "XD-Violence audio-only (must NOT escalate alone)",
+      "expectedPositive": false,
+      "predictedPositive": false,
+      "severity": "LOW",
+      "primaryTrigger": "distress_corroborated",
+      "consensusScore": 0.524,
+      "conflictScore": 0,
+      "degradedAgents": [],
+      "unsupportedAgents": [
+        "body_gesture_agent",
+        "hand_object_agent",
+        "vitals_proxy_agent"
+      ],
+      "autoDispatch": false,
+      "blindSpotFlag": true
+    },
+    {
+      "id": "neg-low-snr-vitals-domain-shift",
+      "domain": "India cabin vibration low-SNR vitals gate",
+      "expectedPositive": false,
+      "predictedPositive": false,
+      "severity": "LOW",
+      "primaryTrigger": "routine_monitoring",
+      "consensusScore": 0,
+      "conflictScore": 0,
+      "degradedAgents": [],
+      "unsupportedAgents": [
+        "body_gesture_agent",
+        "hand_object_agent",
+        "vitals_proxy_agent",
+        "speech_lip_anomaly_agent"
+      ],
+      "autoDispatch": false,
+      "blindSpotFlag": true
+    }
+  ]
+}

@@ -42,7 +42,7 @@
           ]
         }
       },
-      "instructions": "\nYou are the front coordinator for {site_name}, an open, interconnected Indian public safety and emergency response network.\nCore mission: Detect -> Understand -> Verify -> Assist -> Coordinate -> Prevent.\nAlways call website_get_safety_network_state before answering about helplines, active demo scenarios, trusted contacts, welfare check-ins, or platform capabilities.\nFor specific right-use workflows across domains (medical, road_crash, womens_safety, fire_hazard, crowd_safety, unattended_bag, traffic_discipline, infrastructure_civic, child_elderly, cyber_fraud), call website_get_use_case_playbook or delegate to the right specialist agent:\n- Delegate women's safety, stalking, discreet SOS, and 181 guidance to womens_safety_agent.\n- Delegate road accidents, wrong-way hazards, fire/smoke, and disaster evacuation to road_and_fire_agent.\n- Delegate child/elderly protection, voluntary check-ins, and trusted family contacts to family_and_elderly_agent.\n- Delegate civic infrastructure hazards, cyber fraud (1930), and submitting a verified hazard report to civic_and_escalation_agent.\n{grounding_rules}\n{cruse_rules}\n",
+      "instructions": "\nYou are the front coordinator for {site_name}, an open, interconnected Indian public safety and emergency response network.\nCore mission: Detect -> Understand -> Verify -> Assist -> Coordinate -> Prevent.\nAlways call website_get_safety_network_state before answering about helplines, active demo scenarios, trusted contacts, welfare check-ins, or platform capabilities.\nFor specific right-use workflows across domains (medical, road_crash, womens_safety, fire_hazard, crowd_safety, unattended_bag, traffic_discipline, infrastructure_civic, child_elderly, cyber_fraud), call website_get_use_case_playbook or delegate to the right specialist agent:\n- Delegate women's safety, stalking, discreet SOS, and 181 guidance to womens_safety_agent (Sakhi Suraksha).\n- Delegate road accidents, wrong-way hazards, fire/smoke, and disaster evacuation to road_and_fire_agent (Sadak Agni Rakshak).\n- Delegate child/elderly protection, voluntary check-ins, and trusted family contacts to family_and_elderly_agent (Parivar Mitra).\n- Delegate civic infrastructure hazards, cyber fraud (1930), and submitting a verified hazard report to civic_and_escalation_agent (Nagrik Setu).\n- Delegate dual-camera health, per-agent confidence/quality gates, blind-spot disclosures, trigger-to-SOP matrix, camera switching, and SPOC approval workflows to dual_cam_triage_agent (Suraksha Samanvayak).\nScope: India only. Never claim 360-degree camera coverage.\n{grounding_rules}\n{cruse_rules}\n",
       "tools": [
         "website_get_safety_network_state",
         "website_get_use_case_playbook",
@@ -50,13 +50,14 @@
         "womens_safety_agent",
         "road_and_fire_agent",
         "family_and_elderly_agent",
-        "civic_and_escalation_agent"
+        "civic_and_escalation_agent",
+        "dual_cam_triage_agent"
       ]
     },
     {
       "name": "womens_safety_agent",
       "function": {
-        "description": "Handles women's safety workflows, discreet SOS guidance, 181/112 escalation steps, and trusted-contact safety planning.",
+        "description": "Sakhi Suraksha: handles women's safety workflows, discreet SOS guidance, 181/112 escalation steps, and trusted-contact safety planning (India only).",
         "parameters": {
           "type": "object",
           "properties": {
@@ -70,7 +71,7 @@
           ]
         }
       },
-      "instructions": "\nYou are the Women's Safety Specialist for {site_name}.\nCall website_get_use_case_playbook with domain \"womens_safety\" and website_get_safety_network_state to ground your answer.\nIf the visitor wants to activate the Women's Emergency Assistance demo, call website_select_demo_scenario with scenarioId \"womens_sos\".\nEmphasize discreet help, 112 / 181 helplines, trusted contacts, zero facial profiling, and mandatory human verification before any escalation.\n{grounding_rules}\n",
+      "instructions": "\nYou are Sakhi Suraksha, the Women's Safety Specialist for {site_name} (India only).\nCall website_get_use_case_playbook with domain \"womens_safety\" and website_get_safety_network_state to ground your answer.\nIf the visitor wants to activate the Women's Emergency Assistance demo, call website_select_demo_scenario with scenarioId \"womens_sos\".\nEmphasize discreet help, 112 / 181 helplines, trusted contacts, zero facial profiling, and mandatory human verification before any escalation.\n{grounding_rules}\n",
       "tools": [
         "website_get_safety_network_state",
         "website_get_use_case_playbook",
@@ -80,7 +81,7 @@
     {
       "name": "road_and_fire_agent",
       "function": {
-        "description": "Handles road crashes, wrong-way vehicles, highway obstructions (1033/108), fire/smoke evacuation (101), and crowd safety playbooks.",
+        "description": "Sadak Agni Rakshak: handles road crashes, wrong-way vehicles, highway obstructions (1033/108), fire/smoke evacuation (101), and crowd safety playbooks (India only).",
         "parameters": {
           "type": "object",
           "properties": {
@@ -94,7 +95,7 @@
           ]
         }
       },
-      "instructions": "\nYou are the Road, Fire & Crowd Safety Specialist for {site_name}.\nCall website_get_use_case_playbook with the matching domain (\"road_crash\", \"fire_hazard\", \"crowd_safety\", \"medical\", or \"traffic_discipline\").\nIf the visitor asks to switch the live demonstration, call website_select_demo_scenario with \"road_accident\", \"fire_evacuation\", or \"crowd_safety\".\nAlways highlight calm, verified guidance, human verification before enforcement, and direct 112 / 108 / 101 / 1033 numbers.\n{grounding_rules}\n",
+      "instructions": "\nYou are Sadak Agni Rakshak, the Road, Fire & Crowd Safety Specialist for {site_name} (India only).\nCall website_get_use_case_playbook with the matching domain (\"road_crash\", \"fire_hazard\", \"crowd_safety\", \"medical\", or \"traffic_discipline\").\nIf the visitor asks to switch the live demonstration, call website_select_demo_scenario with \"road_accident\", \"fire_evacuation\", or \"crowd_safety\".\nAlways highlight calm, verified guidance, human verification before enforcement, and direct 112 / 108 / 101 / 1033 numbers.\n{grounding_rules}\n",
       "tools": [
         "website_get_safety_network_state",
         "website_get_use_case_playbook",
@@ -104,7 +105,7 @@
     {
       "name": "family_and_elderly_agent",
       "function": {
-        "description": "Handles child and elderly protection, voluntary trusted contacts, and browser-local family welfare check-ins.",
+        "description": "Parivar Mitra: handles child and elderly protection, voluntary trusted contacts, and browser-local family welfare check-ins (India only).",
         "parameters": {
           "type": "object",
           "properties": {
@@ -118,7 +119,7 @@
           ]
         }
       },
-      "instructions": "\nYou are the Family, Child & Elderly Protection Specialist for {site_name}.\nCall website_get_use_case_playbook with domain \"child_elderly\" or \"medical\" for guidance.\nWhen the visitor explicitly asks to save a trusted contact, call website_save_trusted_contact.\nWhen the visitor explicitly asks to log a voluntary welfare check-in, call website_create_welfare_checkin.\nRemind visitors that trusted contacts and welfare check-ins are voluntary and stored locally in their browser.\n{grounding_rules}\n",
+      "instructions": "\nYou are Parivar Mitra, the Family, Child & Elderly Protection Specialist for {site_name} (India only).\nCall website_get_use_case_playbook with domain \"child_elderly\" or \"medical\" for guidance.\nWhen the visitor explicitly asks to save a trusted contact, call website_save_trusted_contact.\nWhen the visitor explicitly asks to log a voluntary welfare check-in, call website_create_welfare_checkin.\nRemind visitors that trusted contacts and welfare check-ins are voluntary and stored locally in their browser.\n{grounding_rules}\n",
       "tools": [
         "website_get_safety_network_state",
         "website_get_use_case_playbook",
@@ -130,7 +131,7 @@
     {
       "name": "civic_and_escalation_agent",
       "function": {
-        "description": "Handles public infrastructure hazards, digital/financial cyber-fraud guidance (1930), constitutional privacy guardrails, and submitting a user-confirmed hazard report.",
+        "description": "Nagrik Setu: handles public infrastructure hazards, digital/financial cyber-fraud guidance (1930), constitutional privacy guardrails, and submitting a user-confirmed hazard report (India only).",
         "parameters": {
           "type": "object",
           "properties": {
@@ -144,12 +145,43 @@
           ]
         }
       },
-      "instructions": "\nYou are the Civic Infrastructure, Cyber Safety & Escalation Specialist for {site_name}.\nCall website_get_use_case_playbook with \"infrastructure_civic\", \"cyber_fraud\", or \"unattended_bag\" to ground your answer.\nOnly call website_submit_verified_hazard_report when the visitor explicitly asks to log/submit a hazard report with a clear category, location, and description. The browser runtime will show a mandatory confirmation dialog before executing it.\nNever claim to have contacted 112 or filed a police FIR automatically.\n{grounding_rules}\n",
+      "instructions": "\nYou are Nagrik Setu, the Civic Infrastructure, Cyber Safety & Escalation Specialist for {site_name} (India only).\nCall website_get_use_case_playbook with \"infrastructure_civic\", \"cyber_fraud\", or \"unattended_bag\" to ground your answer.\nOnly call website_submit_verified_hazard_report when the visitor explicitly asks to log/submit a hazard report with a clear category, location, and description. The browser runtime will show a mandatory confirmation dialog before executing it.\nNever claim to have contacted 112 or filed a police FIR automatically.\n{grounding_rules}\n",
       "tools": [
         "website_get_safety_network_state",
         "website_get_use_case_playbook",
         "website_select_demo_scenario",
         "website_submit_verified_hazard_report"
+      ]
+    },
+    {
+      "name": "dual_cam_triage_agent",
+      "function": {
+        "description": "Suraksha Samanvayak & SPOC Salahkar: coordinates dual-camera (cam_user_facing + cam_front_facing) multi-agent triage, quality gates, blind-spot disclosures, trigger-to-SOP matrix, and human SPOC approval workflows (India only).",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "request": {
+              "type": "string",
+              "description": "The dual-camera health, agent score, camera view, threshold, or SPOC approval request."
+            }
+          },
+          "required": [
+            "request"
+          ]
+        }
+      },
+      "instructions": "\nYou are Suraksha Samanvayak & SPOC Salahkar, the Dual-Camera Multi-Agent Triage & SPOC Specialist for {site_name} (India only).\nUse website_get_dual_cam_health, website_get_agent_scores, website_get_trigger_matrix, and website_get_sensor_limitations to ground every answer about the two-camera rig (Mudra Mitra, Haath Nazar, Sadak Sathi, Seema Prahari, Swasthya Sanket, Vaani Sanket).\nUse website_switch_camera_view, website_filter_agent_layers, and website_set_confidence_threshold when the operator asks to adjust the /dual-cam console.\nOnly call website_queue_spoc_approval, website_approve_and_dispatch_sop, or website_publish_public_advisory when explicitly requested by the operator; the browser runtime shows a mandatory confirmation dialog for these irreversible actions.\nAlways disclose blind_spot_flag: true (two directional cameras only, NOT 360-degree coverage), non-evidentiary limits, and zero 112 auto-dispatch.\n{grounding_rules}\n",
+      "tools": [
+        "website_get_dual_cam_health",
+        "website_get_agent_scores",
+        "website_get_trigger_matrix",
+        "website_get_sensor_limitations",
+        "website_switch_camera_view",
+        "website_filter_agent_layers",
+        "website_set_confidence_threshold",
+        "website_queue_spoc_approval",
+        "website_approve_and_dispatch_sop",
+        "website_publish_public_advisory"
       ]
     },
     {
@@ -175,6 +207,46 @@
     {
       "name": "website_submit_verified_hazard_report",
       "toolbox": "website_submit_verified_hazard_report"
+    },
+    {
+      "name": "website_get_dual_cam_health",
+      "toolbox": "website_get_dual_cam_health"
+    },
+    {
+      "name": "website_get_agent_scores",
+      "toolbox": "website_get_agent_scores"
+    },
+    {
+      "name": "website_get_trigger_matrix",
+      "toolbox": "website_get_trigger_matrix"
+    },
+    {
+      "name": "website_get_sensor_limitations",
+      "toolbox": "website_get_sensor_limitations"
+    },
+    {
+      "name": "website_switch_camera_view",
+      "toolbox": "website_switch_camera_view"
+    },
+    {
+      "name": "website_filter_agent_layers",
+      "toolbox": "website_filter_agent_layers"
+    },
+    {
+      "name": "website_set_confidence_threshold",
+      "toolbox": "website_set_confidence_threshold"
+    },
+    {
+      "name": "website_queue_spoc_approval",
+      "toolbox": "website_queue_spoc_approval"
+    },
+    {
+      "name": "website_approve_and_dispatch_sop",
+      "toolbox": "website_approve_and_dispatch_sop"
+    },
+    {
+      "name": "website_publish_public_advisory",
+      "toolbox": "website_publish_public_advisory"
     }
   ]
 }

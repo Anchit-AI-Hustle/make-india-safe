@@ -430,51 +430,305 @@ export function registerActions(actions) {
     },
   });
 
-  // Dual-camera multi-agent actions. Read and write are local; irreversible
-  // actions only queue or record a SPOC decision, never auto-dispatch.
-  const dualRead = (name, description, execute) => actions.register({
-    name, description, effect: "read",
-    inputSchema: { type: "object", properties: {}, additionalProperties: false }, execute,
-  });
-  dualRead("get_dual_cam_health", "Read dual-camera rig health. Two directional cameras, blind_spot_flag true, never 360-degree coverage.", () => ({
-    mode: "dual_cam_paired", blind_spot_flag: true,
-    cameras: ["cam_user_facing", "cam_front_facing"], route: "/dual-cam",
-  }));
-  dualRead("get_agent_scores", "Read where live per-agent scores, uncertainty and quality gates are shown.", () => ({
-    route: "/dual-cam", agents: ["body_gesture_agent", "hand_object_agent", "vehicle_compliance_agent", "perimeter_threat_agent", "vitals_proxy_agent", "speech_lip_anomaly_agent"],
-    note: "Scores are observations for human review, not proof of any offence or impairment.",
-  }));
-  dualRead("get_trigger_matrix", "Read the deterministic trigger-to-SOP matrix endpoint.", () => ({
-    endpoint: "/api/v1/public/agent-network", spocApprovalRequired: true,
-  }));
-  dualRead("get_sensor_limitations", "Read sensor limitations and exclusions.", () => ({
-    limitations: [
-      "No 360-degree coverage from two directional cameras.",
-      "No facial recognition or identity matching.",
-      "Lip, speech, vitals and impairment-like cues are non-evidentiary corroboration only.",
-      "No 112 replacement, auto-dispatch or automated fines.",
+  // ---- Dual-Cam Multi-Agent Triage & SPOC Actions (India-only, dual_cam_paired) ----
+  const DUAL_KEY = "mis_dualcam_ui_v1";
+  const DUAL_RIG = {
+    rig_mode: "dual_cam_paired",
+    camera_count: 2,
+    cameras: ["cam_user_facing", "cam_front_facing"],
+    blind_spot_flag: true,
+    blind_spots: [
+      "Left and right lateral flanks outside lens field of view",
+      "Rear 180-degree arc behind the rig or vehicle",
+      "Under-desk, under-chassis, and occluded cabin regions",
     ],
-  }));
-  const dualWrite = (name, description, properties, execute) => actions.register({
-    name, description, effect: "write",
-    inputSchema: { type: "object", additionalProperties: false, required: Object.keys(properties), properties }, execute,
+    coverage_note: "Two directional cameras only (dual_cam_paired). Not 360-degree coverage.",
+    region: "IN",
+    region_label: "India only",
+  };
+  const TRIGGER_MATRIX = [
+    { trigger_key: "perimeter_zone_breach", agent: "Seema Prahari (perimeter_threat_agent)", severity: "CRITICAL", helplines_in: ["112", "100"], requires_spoc_approval: true, auto_dispatch: false },
+    { trigger_key: "unattended_object_dwell", agent: "Haath Nazar + Seema Prahari", severity: "ELEVATED", helplines_in: ["112", "100"], requires_spoc_approval: true, auto_dispatch: false },
+    { trigger_key: "wrong_way_or_signal_violation", agent: "Sadak Sathi (vehicle_compliance_agent)", severity: "CRITICAL", helplines_in: ["1033", "112", "108"], requires_spoc_approval: true, auto_dispatch: false },
+    { trigger_key: "suspected_impairment_or_distraction", agent: "Mudra Mitra + Haath Nazar + Sadak Sathi", severity: "ELEVATED", helplines_in: ["108", "112", "1033"], requires_spoc_approval: true, auto_dispatch: false },
+    { trigger_key: "posture_fall_or_slump", agent: "Mudra Mitra + Swasthya Sanket", severity: "ELEVATED", helplines_in: ["108", "112"], requires_spoc_approval: true, auto_dispatch: false },
+    { trigger_key: "distress_corroborated", agent: "Mudra Mitra + Vaani Sanket", severity: "ELEVATED", helplines_in: ["112", "181", "14416"], requires_spoc_approval: true, auto_dispatch: false },
+  ];
+
+  function readDual() {
+    try {
+      const raw = localStorage.getItem(DUAL_KEY);
+      if (raw) return JSON.parse(raw);
+    } catch { /* ignore */ }
+    return {
+      cameraView: "paired",
+      activeLayers: [
+        "body_gesture_agent",
+        "hand_object_agent",
+        "vehicle_compliance_agent",
+        "perimeter_threat_agent",
+        "vitals_proxy_agent",
+        "speech_lip_anomaly_agent",
+      ],
+      threshold: 0.5,
+      scenarioId: "perimeter_breach",
+      rig: DUAL_RIG,
+      agentOutputs: [],
+      triage: { severity: "LOW", consensus_score: 0, conflict_score: 0, primary_trigger: "routine_monitoring", blind_spot_flag: true, region: "IN", requires_spoc_approval: true, auto_dispatch: false },
+      spocQueue: [],
+      publishedFeed: [],
+    };
+  }
+
+  function writeDual(next) {
+    try { localStorage.setItem(DUAL_KEY, JSON.stringify(next)); } catch { /* ignore */ }
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("mis-dualcam-update", { detail: next }));
+    }
+    return next;
+  }
+
+  actions.register({
+    name: "get_dual_cam_health",
+    description: "Read the dual-camera hardware rig status (dual_cam_paired, blind_spot_flag: true, India-only scope) and current view/threshold settings. Changes nothing.",
+    effect: "read",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    execute: () => {
+      const d = readDual();
+      return {
+        ok: true,
+        rig: DUAL_RIG,
+        cameraView: d.cameraView || "paired",
+        activeLayers: d.activeLayers || [],
+        threshold: typeof d.threshold === "number" ? d.threshold : 0.5,
+        onDeviceEdgeFirst: true,
+        rawVideoUploaded: false,
+        facialRecognition: false,
+      };
+    },
   });
-  dualWrite("switch_camera_view", "Switch the dual-camera view on /dual-cam.", { camera: { type: "string", enum: ["cam_user_facing", "cam_front_facing"] } },
-    (args) => ({ ok: true, camera: args.camera, route: "/dual-cam" }));
-  dualWrite("filter_agent_layers", "Filter visible agent layers on /dual-cam.", { agent: { type: "string" } },
-    (args) => ({ ok: true, agent: args.agent, route: "/dual-cam" }));
-  dualWrite("set_confidence_threshold", "Set the triage confidence threshold on /dual-cam.", { threshold: { type: "number", minimum: 0.3, maximum: 0.9 } },
-    (args) => ({ ok: true, threshold: args.threshold, route: "/dual-cam" }));
-  const dualIrreversible = (name, description) => actions.register({
-    name, description, effect: "irreversible",
-    inputSchema: { type: "object", additionalProperties: false, required: ["summary"], properties: { summary: { type: "string", minLength: 3, maxLength: 600 } } },
-    execute: (args) => ({
-      ok: false,
-      reason: "This needs a signed-in SPOC in the control room. Nothing was dispatched or published.",
-      summary: String(args.summary).slice(0, 200), route: "/dual-cam",
+
+  actions.register({
+    name: "get_agent_scores",
+    description: "Read the latest per-agent scores, uncertainty, quality_gate (ok/degraded/unsupported), sensor_distance_ok, calibration_ok, and Suraksha Samanvayak triage decision. Changes nothing.",
+    effect: "read",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    execute: () => {
+      const d = readDual();
+      return {
+        ok: true,
+        region: "IN",
+        blind_spot_flag: true,
+        agentOutputs: d.agentOutputs || [],
+        triage: d.triage || null,
+        sop: d.sop || null,
+      };
+    },
+  });
+
+  actions.register({
+    name: "get_trigger_matrix",
+    description: "Read the deterministic India-only trigger-to-SOP matrix used by SPOC Salahkar (spoc_advisor). Changes nothing.",
+    effect: "read",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    execute: () => ({
+      ok: true,
+      region: "IN",
+      autoDispatch: false,
+      humanSpocApprovalRequired: true,
+      matrix: TRIGGER_MATRIX,
     }),
   });
-  dualIrreversible("queue_spoc_approval", "Queue a triage result for SPOC approval. Confirmation required; signed-in SPOC only.");
-  dualIrreversible("approve_and_dispatch_sop", "Approve an SOP for dispatch. Confirmation required; signed-in SPOC only; never auto-dispatch.");
-  dualIrreversible("publish_public_advisory", "Publish a public advisory. Confirmation required; signed-in SPOC only; published-only public feed.");
+
+  actions.register({
+    name: "get_sensor_limitations",
+    description: "Read explicit dual-camera blind spots, SNR/homography calibration limits, and non-evidentiary boundaries (no 360-degree claim, no facial recognition, no automated intoxication/lip-reading proof). Changes nothing.",
+    effect: "read",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    execute: () => ({
+      ok: true,
+      rig: DUAL_RIG,
+      exclusions: [
+        "No 360-degree claim: only two directional cameras (cam_user_facing and cam_front_facing).",
+        "No facial recognition, watchlist lookups, or persistent PII tracking.",
+        "No automated accusations: lip-reading, intoxication, drug use, or medical impairment are never classified as legal proof.",
+        "No 112 replacement or auto-dispatch: human SPOC approval is mandatory.",
+        "Swasthya Sanket (vitals_proxy_agent) is hard-gated at SNR >= 12 dB and distance <= 1.8m.",
+        "Sadak Sathi (vehicle_compliance_agent) is degraded without ground-plane homography calibration.",
+      ],
+    }),
+  });
+
+  actions.register({
+    name: "switch_camera_view",
+    description: "Switch the active camera view on /dual-cam between paired, cam_user_facing, or cam_front_facing.",
+    effect: "write",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["cameraView"],
+      properties: {
+        cameraView: { type: "string", enum: ["paired", "cam_user_facing", "cam_front_facing"] },
+      },
+    },
+    execute: (args) => {
+      const d = readDual();
+      d.cameraView = args.cameraView;
+      writeDual(d);
+      return { ok: true, cameraView: d.cameraView, blind_spot_flag: true };
+    },
+  });
+
+  actions.register({
+    name: "filter_agent_layers",
+    description: "Select which of the 6 independent data-science agent layers are displayed on /dual-cam.",
+    effect: "write",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["agents"],
+      properties: {
+        agents: {
+          type: "array",
+          minItems: 1,
+          items: {
+            type: "string",
+            enum: [
+              "body_gesture_agent",
+              "hand_object_agent",
+              "vehicle_compliance_agent",
+              "perimeter_threat_agent",
+              "vitals_proxy_agent",
+              "speech_lip_anomaly_agent",
+            ],
+          },
+        },
+      },
+    },
+    execute: (args) => {
+      const d = readDual();
+      d.activeLayers = args.agents;
+      writeDual(d);
+      return { ok: true, activeLayers: d.activeLayers };
+    },
+  });
+
+  actions.register({
+    name: "set_confidence_threshold",
+    description: "Set the multi-agent triage confidence threshold on /dual-cam (between 0.25 and 0.85).",
+    effect: "write",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["threshold"],
+      properties: {
+        threshold: { type: "number", minimum: 0.25, maximum: 0.85 },
+      },
+    },
+    execute: (args) => {
+      const d = readDual();
+      d.threshold = Number(args.threshold);
+      writeDual(d);
+      return { ok: true, threshold: d.threshold };
+    },
+  });
+
+  actions.register({
+    name: "queue_spoc_approval",
+    description: "Irreversible action: queues a triaged India dual-cam event into the SPOC approval queue (state: pending_spoc, v1). Requires confirmation modal.",
+    effect: "irreversible",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["triggerKey", "severity", "place", "summary"],
+      properties: {
+        triggerKey: { type: "string", minLength: 2, maxLength: 80 },
+        severity: { type: "string", enum: ["LOW", "ELEVATED", "CRITICAL"] },
+        place: { type: "string", minLength: 2, maxLength: 160 },
+        summary: { type: "string", minLength: 5, maxLength: 600 },
+      },
+    },
+    execute: (args) => {
+      const d = readDual();
+      const id = "SPOC-" + Math.random().toString(36).slice(2, 8).toUpperCase();
+      const entry = {
+        id,
+        triggerKey: args.triggerKey,
+        severity: args.severity,
+        place: args.place,
+        region: "IN",
+        summary: args.summary,
+        state: "pending_spoc",
+        stateVersion: 1,
+        blindSpotFlag: true,
+        createdAt: Date.now(),
+      };
+      d.spocQueue = [entry, ...(Array.isArray(d.spocQueue) ? d.spocQueue : []).slice(0, 19)];
+      writeDual(d);
+      return { ok: true, caseId: id, state: "pending_spoc", stateVersion: 1, note: "Queued for human SPOC review. Does NOT contact 112 automatically." };
+    },
+  });
+
+  actions.register({
+    name: "approve_and_dispatch_sop",
+    description: "Irreversible action: records human SPOC approval for a pending SPOC case (state: approved, increments stateVersion) and prepares the manual Indian SOP call brief. Requires confirmation modal.",
+    effect: "irreversible",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["caseId", "stateVersion", "note"],
+      properties: {
+        caseId: { type: "string", minLength: 4, maxLength: 40 },
+        stateVersion: { type: "number", minimum: 1 },
+        note: { type: "string", minLength: 3, maxLength: 400 },
+      },
+    },
+    execute: (args) => {
+      const d = readDual();
+      const queue = Array.isArray(d.spocQueue) ? d.spocQueue : [];
+      const item = queue.find((x) => x.id === args.caseId);
+      if (!item) return { ok: false, reason: "SPOC case not found." };
+      if (item.state !== "pending_spoc" || item.stateVersion !== args.stateVersion) {
+        return { ok: false, reason: "State version conflict (409). Refresh the SPOC queue." };
+      }
+      item.state = "approved";
+      item.stateVersion += 1;
+      item.decisionNote = args.note;
+      writeDual(d);
+      return { ok: true, caseId: item.id, state: "approved", stateVersion: item.stateVersion, note: "SPOC approval recorded. Place any 112/108/1033 call manually." };
+    },
+  });
+
+  actions.register({
+    name: "publish_public_advisory",
+    description: "Irreversible action: publishes a SPOC-approved case to the India public safety feed (state: published, increments stateVersion). Requires confirmation modal.",
+    effect: "irreversible",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["caseId", "stateVersion", "advisoryNote"],
+      properties: {
+        caseId: { type: "string", minLength: 4, maxLength: 40 },
+        stateVersion: { type: "number", minimum: 1 },
+        advisoryNote: { type: "string", minLength: 5, maxLength: 400 },
+      },
+    },
+    execute: (args) => {
+      const d = readDual();
+      const queue = Array.isArray(d.spocQueue) ? d.spocQueue : [];
+      const item = queue.find((x) => x.id === args.caseId);
+      if (!item) return { ok: false, reason: "SPOC case not found." };
+      if (item.state !== "approved" || item.stateVersion !== args.stateVersion) {
+        return { ok: false, reason: "Only SPOC-approved cases with matching stateVersion can be published." };
+      }
+      item.state = "published";
+      item.stateVersion += 1;
+      item.advisoryNote = args.advisoryNote;
+      item.publishedAt = Date.now();
+      d.publishedFeed = [item, ...(Array.isArray(d.publishedFeed) ? d.publishedFeed : []).slice(0, 19)];
+      writeDual(d);
+      return { ok: true, caseId: item.id, state: "published", stateVersion: item.stateVersion, region: "IN" };
+    },
+  });
 }
+

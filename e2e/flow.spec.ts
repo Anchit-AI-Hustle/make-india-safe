@@ -52,7 +52,7 @@ test('all national command centre tabs and Agent Mode work interactively with ze
   await expect(page.getByRole('heading', { name: /God's Eye Quick Acquire/ })).toBeVisible();
 
   await page.goto('/agent');
-  await expect(page.getByRole('heading', { name: 'Assessment Agent (Chat, Talk & Call)' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Suraksha Sahayak (Chat, Talk & Call)' })).toBeVisible();
   await page.getByRole('button', { name: 'How accurate are the AI detectors?' }).click();
   await expect(page.getByText(/AP 38\.6%/)).toBeVisible();
   await page.getByRole('button', { name: 'Talk', exact: true }).click();
@@ -170,22 +170,40 @@ test('an incident is verified, assigned, handled, resolved and published', async
   await page.getByRole('link', { name: 'Settings' }).first().click(); await page.getByRole('button', { name: 'Sign out' }).click(); await expect(page.getByRole('heading', { name: 'Staff sign-in' })).toBeVisible(); await inspect(page, 'sign-in'); expect(bad.filter((x) => !/401/.test(x))).toEqual([]);
 });
 
-test('dual-camera agents show blind spots, quality gates and SPOC confirmation', async ({ page }) => {
+test('dual-cam multi-agent triage and SPOC approval state machine with confirmation modals', async ({ page }) => {
   const bad = watch(page);
+  await signIn(page, 'admin@example.test');
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/dual-cam');
-  await expect(page.getByRole('heading', { name: 'Dual-Camera Multi-Agent Triage' })).toBeVisible();
-  await expect(page.getByText(/Blind spots:/)).toBeVisible();
-  await expect(page.getByText(/never 360-degree coverage/)).toBeVisible();
-  await expect(page.getByRole('heading', { name: /Sharir Sanket/ })).toBeVisible();
-  await expect(page.getByText(/quality gate/).first()).toBeVisible();
-  await page.getByRole('button', { name: 'Front-facing camera' }).click();
-  await expect(page.getByRole('heading', { name: 'cam_front_facing' })).toBeVisible();
-  await page.getByRole('button', { name: 'Queue for SPOC approval' }).click();
-  await expect(page.getByText(/pending_spoc/)).toBeVisible();
-  await page.getByRole('button', { name: 'Approve SOP' }).click();
-  await expect(page.getByRole('dialog', { name: 'Confirm SPOC decision' })).toBeVisible();
-  await page.getByRole('button', { name: 'Confirm approved' }).click();
-  await expect(page.getByText(/approved \(version 2\)/)).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Dual-Cam Multi-Agent Triage/ })).toBeVisible();
+  await expect(page.getByText(/dual_cam_paired \(blind_spot_flag: true\)/)).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Mudra Mitra/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Seema Prahari/ })).toBeVisible();
+  await page.getByRole('button', { name: 'cam_front_facing (Forward Scene / Road)' }).click();
+  await page.getByRole('button', { name: 'Paired Dual-Cam (2 Cameras)' }).click();
   await inspect(page, 'dual-cam');
-  expect(bad).toEqual([]);
+
+  // Queue for SPOC Approval (requires confirmation modal)
+  await page.getByRole('button', { name: 'Queue for SPOC Approval' }).click();
+  const dlg1 = page.getByRole('dialog');
+  await expect(dlg1).toBeVisible();
+  await dlg1.getByRole('button', { name: 'Confirm Irreversible Action' }).click();
+  await expect(page.getByText(/Queued SPOC case SPOC-/)).toBeVisible();
+
+  // Approve SOP (requires confirmation modal)
+  await page.getByRole('button', { name: 'Approve SOP' }).first().click();
+  const dlg2 = page.getByRole('dialog');
+  await expect(dlg2).toBeVisible();
+  await dlg2.getByRole('button', { name: 'Confirm Irreversible Action' }).click();
+  await expect(page.getByText(/marked approved \(version 2\)/)).toBeVisible();
+
+  // Publish Public Advisory (requires confirmation modal)
+  await page.getByRole('button', { name: 'Publish Public Advisory' }).first().click();
+  const dlg3 = page.getByRole('dialog');
+  await expect(dlg3).toBeVisible();
+  await dlg3.getByRole('button', { name: 'Confirm Irreversible Action' }).click();
+  await expect(page.getByText(/Published SPOC case SPOC-/)).toBeVisible();
+  await expect(page.getByText('PUBLISHED (v3)').first()).toBeVisible();
+  expect(bad.filter((x) => !/401/.test(x))).toEqual([]);
 });
+

@@ -40,6 +40,7 @@ function App() {
     <Route element={<PublicLayout />}>
       <Route index element={<Notices />} />
       <Route path="gods-eye" element={<GodsEyePublic />} />
+      <Route path="dual-cam" element={<Load><DualCamPage /></Load>} />
       <Route path="agent" element={<AgentPage />} />
       <Route path="agentic-web" element={<Load><AgenticWebPage /></Load>} />
       <Route path="behavior-ai" element={<Load><BehaviorAiPage /></Load>} />
@@ -68,7 +69,7 @@ function App() {
     <Route path="get" element={<Load><GetAppPage /></Load>} />
     <Route path="join" element={<Join onDone={refresh} />} /><Route path="setup" element={<Setup onDone={refresh} />} />
     <Route path="control" element={<Gate me={me} down={down} refresh={refresh} />}><Route index element={<OverviewPage />} /><Route path="incidents" element={<IncidentsPage />} /><Route path="incidents/:id" element={<IncidentPage />} />
-      <Route path="analyse" element={<Only roles={DESK}><AnalysePage /></Only>} /><Route path="behavior-ai" element={<Only roles={DESK}><BehaviorAiPage /></Only>} /><Route path="accuracy" element={<Only roles={SEE}><AccuracyPage /></Only>} /><Route path="map" element={<Only roles={SEE}><MapPage /></Only>} /><Route path="cameras" element={<Only roles={SEE}><CamerasPage /></Only>} /><Route path="publish" element={<Only roles={SEE}><PublishPage /></Only>} /><Route path="people" element={<Only roles={SEE}><PeoplePage /></Only>} />
+      <Route path="spoc" element={<Only roles={DESK}><DualCamPage /></Only>} /><Route path="analyse" element={<Only roles={DESK}><AnalysePage /></Only>} /><Route path="behavior-ai" element={<Only roles={DESK}><BehaviorAiPage /></Only>} /><Route path="accuracy" element={<Only roles={SEE}><AccuracyPage /></Only>} /><Route path="map" element={<Only roles={SEE}><MapPage /></Only>} /><Route path="cameras" element={<Only roles={SEE}><CamerasPage /></Only>} /><Route path="publish" element={<Only roles={SEE}><PublishPage /></Only>} /><Route path="people" element={<Only roles={SEE}><PeoplePage /></Only>} />
       <Route path="records" element={<Only roles={['admin', 'supervisor', 'auditor']}><RecordsPage /></Only>} /><Route path="settings" element={<SettingsPage onSignOut={signOut} />} /><Route path="*" element={<Lost />} /></Route>
   </Routes></BrowserRouter>;
 }

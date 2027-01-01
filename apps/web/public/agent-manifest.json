@@ -80,7 +80,17 @@
       "select_demo_scenario",
       "save_trusted_contact",
       "create_welfare_checkin",
-      "submit_verified_hazard_report"
+      "submit_verified_hazard_report",
+      "get_dual_cam_health",
+      "get_agent_scores",
+      "get_trigger_matrix",
+      "get_sensor_limitations",
+      "switch_camera_view",
+      "filter_agent_layers",
+      "set_confidence_threshold",
+      "queue_spoc_approval",
+      "approve_and_dispatch_sop",
+      "publish_public_advisory"
     ]
   }
 }

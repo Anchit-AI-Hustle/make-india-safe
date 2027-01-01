@@ -40,6 +40,9 @@ export const onRequest = async (context: { request: Request }) => {
       { status: 200, headers },
     );
   }
+  if (url.pathname === '/api/v1/public/spoc-feed') {
+    return new Response(JSON.stringify({ region: 'IN', cases: [] }), { status: 200, headers });
+  }
   return new Response(
     JSON.stringify({
       error: 'Control room storage is not attached yet. Falling back to local control room mode.',

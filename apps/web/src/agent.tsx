@@ -634,10 +634,10 @@ export function AgentDrawerButton(props: {
   return (
     <>
       <button type="button" className="btn small primary" onClick={() => setOpen(true)}>
-        {props.label ?? 'Ask Agent (Chat / Talk / Call)'}
+        {props.label ?? 'Ask Sahayak (Chat / Talk / Call)'}
       </button>
       {open && (
-        <Dialog title="Assessment Agent (Chat, Talk & Call)" onClose={() => setOpen(false)}>
+        <Dialog title="Sahayak (Chat, Talk & Call)" onClose={() => setOpen(false)}>
           <AssessmentAgent {...props} />
         </Dialog>
       )}
@@ -648,8 +648,8 @@ export function AgentDrawerButton(props: {
 export function AgentPage() {
   return (
     <Page
-      title="Assessment Agent (Chat, Talk & Call)"
-      lead="Real-time text, push-to-talk, and voice call assistant grounded in Make India Safe detection benchmarks, BSA Sec 63 digital evidence rules, and Indian safety law."
+      title="Suraksha Sahayak (Chat, Talk & Call)"
+      lead="India-only real-time text, push-to-talk, and voice assistant grounded in Make India Safe detection benchmarks, BSA Sec 63 digital evidence rules, and Indian safety law."
     >
       <AssessmentAgent contextType="public" />
     </Page>
@@ -666,17 +666,17 @@ export function FloatingAgentWidget() {
       <button
         type="button"
         className="agent-fab"
-        aria-label="AI Agent chat"
+        aria-label="Suraksha Sahayak chat"
         onClick={() => setOpen(true)}
       >
         <span className="agent-fab-dot" aria-hidden="true" />
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
         </svg>
-        <span>AI Agent</span>
+        <span>Suraksha Sahayak</span>
       </button>
       {open && (
-        <Dialog title="Assessment Agent (Chat, Talk & Call)" onClose={() => setOpen(false)}>
+        <Dialog title="Suraksha Sahayak (Chat, Talk & Call)" onClose={() => setOpen(false)}>
           <AssessmentAgent contextType="public" />
         </Dialog>
       )}

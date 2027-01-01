@@ -225,10 +225,11 @@ export function AgenticWebPage() {
 
   return (
     <Page
-      title="Open Agentic Safety Network"
-      lead="Make India Safe as an Open Agentic Web site (Cognizant AI Labs MVP spec): browser-executable multi-agent runtime, visitor-controlled BYOK LLM keys, explicit read/write/irreversible consent gates, and Citizen & Family Companion tools."
+      title="Suraksha Sahayak: Open Agentic Safety Network (India Only)"
+      lead="Make India Safe as an India-only Open Agentic Web site (Cognizant Neuro SAN / AAOSA MVP spec): browser-executable multi-agent runtime, visitor-controlled BYOK LLM keys, explicit read/write/irreversible consent gates, Dual-Cam SPOC triage, and Citizen & Family Companion tools."
       actions={
         <div className="row">
+          <Link className="btn small primary" to="/dual-cam">Dual-Cam SPOC Console</Link>
           <Link className="btn small" to="/playbooks">Right-Use Playbooks</Link>
           <Link className="btn small" to="/pitch-deck">Pitch Deck</Link>
           <a className="btn small call" href="tel:112">Call 112</a>
@@ -238,19 +239,20 @@ export function AgenticWebPage() {
       <section className="card">
         <div className="row between">
           <div>
-            <h2>1. Browser-Executable Multi-Agent Runtime (BYOK)</h2>
+            <h2>1. Suraksha Sahayak Multi-Agent Runtime (Neuro SAN / BYOK)</h2>
             <p className="hint" role="status">{runtimeStatus}</p>
+            <p className="hint">Specialists: <strong>Sakhi Suraksha</strong> (Women), <strong>Sadak Agni Rakshak</strong> (Road &amp; Fire), <strong>Parivar Mitra</strong> (Family), <strong>Nagrik Setu</strong> (Civic), and <strong>Suraksha Samanvayak</strong> (Dual-Cam SPOC Triage).</p>
           </div>
-          <span className="tag st-resolved">5 Agents | 6 Site Actions</span>
+          <span className="tag st-resolved">6 Agents | 16 Site Actions | India Only</span>
         </div>
-        <div id="agent-app" className="oaw-mount" aria-label="Make India Safe Open Agentic Web Assistant" />
+        <div id="agent-app" className="oaw-mount" aria-label="Suraksha Sahayak Open Agentic Web Assistant" />
       </section>
 
       <section className="card">
         <div className="row between">
           <div>
-            <h2>2. Six Priority End-to-End Safety Demonstrations</h2>
-            <p className="hint">Core mission: Detect -&gt; Understand -&gt; Verify -&gt; Assist -&gt; Coordinate -&gt; Prevent. Select a scenario or ask the browser agent to switch it via <code>website_select_demo_scenario</code>.</p>
+            <h2>2. Six Priority End-to-End Safety Demonstrations (India)</h2>
+            <p className="hint">Core mission: Detect -&gt; Understand -&gt; Verify -&gt; Assist -&gt; Coordinate -&gt; Prevent. Select a scenario or ask Suraksha Sahayak to switch it via <code>website_select_demo_scenario</code>.</p>
           </div>
           <span className="tag">Safety Action Orchestrator</span>
         </div>
@@ -271,10 +273,11 @@ export function AgenticWebPage() {
           ))}
         </div>
         <div className="note warn">
-          <p><strong>Active Demo: {activeDemo.title}</strong> | Specialist Agent: <code>{activeDemo.agent}</code></p>
+          <p><strong>Active Demo: {activeDemo.title}</strong> | Specialist: <code>{activeDemo.agent}</code></p>
           <p style={{ marginTop: '.3rem' }}><strong>Action Permission Boundary:</strong> {activeDemo.permission}</p>
           <div className="row" style={{ marginTop: '.55rem' }}>
             <Link className="btn small primary" to={activeDemo.route}>{activeDemo.routeLabel}</Link>
+            <Link className="btn small" to="/dual-cam">Open Dual-Cam SPOC Triage</Link>
             <Link className="btn small" to="/playbooks">Walk Through 5-Stage Verification</Link>
           </div>
         </div>

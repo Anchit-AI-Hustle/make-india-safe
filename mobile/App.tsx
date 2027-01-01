@@ -4,33 +4,37 @@ import { ActivityIndicator, AppState, Linking, RefreshControl, SafeAreaView, Scr
 
 // The same public API as the website. Configurable via EXPO_PUBLIC_API_URL for staging/local testing.
 const API = process.env.EXPO_PUBLIC_API_URL || "https://make-india-safe.anchit-tandon.com/api/v1";
-const TABS = ["Notices", "Report", "Agent", "Call"] as const;
+const TABS = ["Notices", "Report", "Sahayak", "Call"] as const;
 type TabName = (typeof TABS)[number];
 type Notice = { id: string; title: string; message: string; level: "danger" | "caution" | "info"; area: string; publishedAt: number };
+type SpocPublicItem = { id: string; triggerKey: string; severity: string; place: string; summary: string; stateVersion: number };
 type PublicData = { show: { advisories: boolean; reports: boolean }; advisories: Notice[]; categories: { id: string; label: string }[]; areas: { id: string; name: string; area: string }[]; needsSetup: boolean };
 const LEVEL = { danger: "Danger", caution: "Take care", info: "For information" };
 const HELPLINES = [["112", "All emergencies"], ["100", "Police"], ["101", "Fire"], ["108", "Ambulance"], ["1098", "Child helpline"], ["1930", "Cyber crime"]] as const;
 const call = (n: string) => { Linking.openURL(`tel:${n}`).catch(() => {}); };
 
 export default function App() {
-  const [tab, setTab] = useState<TabName>("Notices"), [data, setData] = useState<PublicData | null>(null), [error, setError] = useState(""), [loading, setLoading] = useState(false);
+  const [tab, setTab] = useState<TabName>("Notices"), [data, setData] = useState<PublicData | null>(null), [spocFeed, setSpocFeed] = useState<SpocPublicItem[]>([]), [error, setError] = useState(""), [loading, setLoading] = useState(false);
   const load = useCallback(async () => {
     setLoading(true);
-    try { const r = await fetch(`${API}/public`); if (!r.ok) throw new Error(); setData(await r.json()); setError(""); }
+    try {
+      const r = await fetch(`${API}/public`); if (!r.ok) throw new Error(); setData(await r.json()); setError("");
+      fetch(`${API}/public/spoc-feed`).then((x) => x.ok ? x.json() : { cases: [] }).then((j) => setSpocFeed(Array.isArray(j.cases) ? j.cases : [])).catch(() => {});
+    }
     catch { setError("Notices could not be loaded. The numbers under Call still work."); } finally { setLoading(false); }
   }, []);
   const [code, setCode] = useState("");
   useEffect(() => { load(); const s = AppState.addEventListener("change", (a) => { if (a === "active") load(); }); return () => s.remove(); }, [load]);
   return (
     <SafeAreaView style={styles.root}>
-      <View style={styles.header}><Text style={styles.title} accessibilityRole="header">Make India Safe</Text><Text style={styles.sub}>This app does not replace 112. In an emergency, call.</Text></View>
+      <View style={styles.header}><Text style={styles.title} accessibilityRole="header">Make India Safe (India Only)</Text><Text style={styles.sub}>This app does not replace 112. In an emergency, call.</Text></View>
       <ScrollView style={styles.body} keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={loading} onRefresh={load} />}>
         <TouchableOpacity style={styles.callBtn} accessibilityRole="button" onPress={() => call("112")}><Text style={styles.callText}>Call 112</Text></TouchableOpacity>
         {!!error && <Text style={styles.statusBox} accessibilityLiveRegion="polite">{error}</Text>}
         {loading && !data && <ActivityIndicator size="small" color="#0f4c81" />}
-        {tab === "Notices" && data && <Notices data={data} />}
+        {tab === "Notices" && data && <Notices data={data} spocFeed={spocFeed} />}
         {tab === "Report" && data && <Report data={data} code={code} onSent={setCode} />}
-        {tab === "Agent" && <AgentTab />}
+        {tab === "Sahayak" && <AgentTab />}
         {tab === "Call" && <View style={styles.card}><Text style={styles.cardTitle}>Emergency numbers</Text>{HELPLINES.map(([n, l]) => <TouchableOpacity key={n} style={styles.helplineRow} accessibilityRole="button" accessibilityLabel={`Call ${n}, ${l}`} onPress={() => call(n)}><Text style={styles.text}>{l}</Text><Text style={styles.itemTitle}>{n}</Text></TouchableOpacity>)}</View>}
       </ScrollView>
       <View style={styles.tabBar} accessibilityRole="tablist">{TABS.map((t) => <TouchableOpacity key={t} style={styles.tabBtn} accessibilityRole="tab" accessibilityState={{ selected: tab === t }} onPress={() => setTab(t)}><Text style={[styles.tabText, tab === t && styles.tabActive]}>{t}</Text></TouchableOpacity>)}</View>
@@ -38,10 +42,18 @@ export default function App() {
   );
 }
 
-function Notices({ data }: { data: PublicData }) {
-  return <View style={styles.card}><Text style={styles.cardTitle}>Safety notices</Text>
-    {data.needsSetup ? <Text style={styles.text}>This service is not set up yet. Please do not rely on it.</Text> : !data.show.advisories ? <Text style={styles.text}>No notices are being published here yet.</Text> : !data.advisories.length ? <Text style={styles.text}>There are no active notices.</Text>
-      : data.advisories.map((a) => <View key={a.id} style={styles.item}><Text style={styles.badge}>{LEVEL[a.level]}{a.area ? `, ${a.area}` : ""}</Text><Text style={styles.itemTitle}>{a.title}</Text><Text style={styles.text}>{a.message}</Text></View>)}
+function Notices({ data, spocFeed }: { data: PublicData; spocFeed: SpocPublicItem[] }) {
+  return <View style={{ gap: 12 }}>
+    <View style={styles.card}>
+      <Text style={styles.cardTitle}>Dual-Cam SPOC Published Feed (India Only)</Text>
+      <Text style={styles.muted}>Rig: dual_cam_paired (blind_spot_flag: true). Two directional cameras only, not 360-degree coverage. Only SPOC-approved advisories appear below.</Text>
+      {!spocFeed.length ? <Text style={styles.text}>No SPOC-approved dual-cam advisories are published right now.</Text>
+        : spocFeed.map((s) => <View key={s.id} style={styles.item}><Text style={styles.badge}>{s.severity} | v{s.stateVersion}</Text><Text style={styles.itemTitle}>{s.place}</Text><Text style={styles.text}>{s.summary}</Text></View>)}
+    </View>
+    <View style={styles.card}><Text style={styles.cardTitle}>Safety notices</Text>
+      {data.needsSetup ? <Text style={styles.text}>This service is not set up yet. Please do not rely on it.</Text> : !data.show.advisories ? <Text style={styles.text}>No notices are being published here yet.</Text> : !data.advisories.length ? <Text style={styles.text}>There are no active notices.</Text>
+        : data.advisories.map((a) => <View key={a.id} style={styles.item}><Text style={styles.badge}>{LEVEL[a.level]}{a.area ? `, ${a.area}` : ""}</Text><Text style={styles.itemTitle}>{a.title}</Text><Text style={styles.text}>{a.message}</Text></View>)}
+    </View>
   </View>;
 }
 

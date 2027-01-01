@@ -42,8 +42,8 @@ export const MIGRATIONS: string[][] = [
     `CREATE INDEX IF NOT EXISTS agent_messages_session ON agent_messages(session_id, created_at ASC)`,
   ],
   [
-    `CREATE TABLE IF NOT EXISTS spoc_queue (id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES organisations(id), incident_id TEXT REFERENCES incidents(id) ON DELETE SET NULL, dedupe_key TEXT NOT NULL, severity TEXT NOT NULL CHECK (severity IN ('LOW','ELEVATED','CRITICAL')), state TEXT NOT NULL CHECK (state IN ('pending_spoc','approved','rejected','published')), state_version INTEGER NOT NULL DEFAULT 1, triggers TEXT NOT NULL DEFAULT '[]', sops TEXT NOT NULL DEFAULT '[]', consensus REAL NOT NULL DEFAULT 0, conflict REAL NOT NULL DEFAULT 0, uncertainty REAL NOT NULL DEFAULT 1, summary TEXT NOT NULL DEFAULT '', created_by TEXT REFERENCES users(id), decided_by TEXT REFERENCES users(id), decided_at INTEGER, expires_at INTEGER NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`,
-    `CREATE INDEX IF NOT EXISTS spoc_queue_list ON spoc_queue(org_id, state, created_at DESC)`,
-    `CREATE INDEX IF NOT EXISTS spoc_queue_dedupe ON spoc_queue(org_id, dedupe_key, state)`,
+    `CREATE TABLE IF NOT EXISTS spoc_cases (id TEXT PRIMARY KEY, org_id TEXT REFERENCES organisations(id), trigger_key TEXT NOT NULL, severity TEXT NOT NULL CHECK (severity IN ('LOW','ELEVATED','CRITICAL')), place TEXT NOT NULL DEFAULT '', region TEXT NOT NULL DEFAULT 'IN' CHECK (region = 'IN'), summary TEXT NOT NULL, agents_json TEXT NOT NULL DEFAULT '[]', sop_json TEXT NOT NULL DEFAULT '{}', consensus_score REAL NOT NULL DEFAULT 0, conflict_score REAL NOT NULL DEFAULT 0, blind_spot_flag INTEGER NOT NULL DEFAULT 1, state TEXT NOT NULL CHECK (state IN ('pending_spoc','approved','rejected','published')), state_version INTEGER NOT NULL DEFAULT 1, created_by TEXT REFERENCES users(id), decided_by TEXT REFERENCES users(id), decision_note TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, published_at INTEGER)`,
+    `CREATE INDEX IF NOT EXISTS spoc_cases_state ON spoc_cases(state, updated_at DESC)`,
   ],
 ];
+

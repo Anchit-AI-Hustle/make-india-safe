@@ -102,6 +102,26 @@ interface LocalStore {
     published: number;
     publishedBy: string | null;
   }[];
+  spocCases?: {
+    id: string;
+    orgId: string | null;
+    triggerKey: string;
+    severity: 'LOW' | 'ELEVATED' | 'CRITICAL';
+    place: string;
+    region: 'IN';
+    summary: string;
+    agents: Record<string, unknown>[];
+    sop: Record<string, unknown>;
+    consensusScore: number;
+    conflictScore: number;
+    blindSpotFlag: boolean;
+    state: 'pending_spoc' | 'approved' | 'rejected' | 'published';
+    stateVersion: number;
+    decisionNote: string;
+    createdAt: number;
+    updatedAt: number;
+    publishedAt: number | null;
+  }[];
   alerts: { id: number; incidentId: string | null; at: number; text: string; readAt: number | null }[];
   audit: { seq: number; at: number; actor: string | null; org_id: string | null; action: string; target: string; detail: string; prev: string; hash: string }[];
   enforcement: {
@@ -707,6 +727,75 @@ export async function handleLocalControlRequest(method: string, path: string, bo
     await addAudit(s, 'settings.update', 'settings', Object.keys(b));
     save(s);
     return ok(s.settings);
+  }
+
+  if (p === '/public/spoc-feed' && method === 'GET') {
+    const cases = (s.spocCases ?? []).filter((x) => x.state === 'published');
+    return ok({ region: 'IN', cases });
+  }
+  if (p === '/spoc/cases' && method === 'GET') {
+    if (!s.signedIn) return ok({ error: 'Sign in required' }, 401);
+    return ok({ region: 'IN', cases: s.spocCases ?? [] });
+  }
+  if (p === '/spoc/cases' && method === 'POST') {
+    if (!s.signedIn) return ok({ error: 'Sign in required' }, 401);
+    const now = Date.now();
+    const cid = 'SPOC-' + Math.random().toString(36).slice(2, 10).toUpperCase();
+    const item = {
+      id: cid,
+      orgId: s.user.orgId,
+      triggerKey: String(b['triggerKey'] ?? 'perimeter_zone_breach'),
+      severity: (b['severity'] as 'LOW' | 'ELEVATED' | 'CRITICAL') ?? 'ELEVATED',
+      place: String(b['place'] ?? 'India Corridor'),
+      region: 'IN' as const,
+      summary: String(b['summary'] ?? ''),
+      agents: Array.isArray(b['agents']) ? (b['agents'] as Record<string, unknown>[]) : [],
+      sop: (b['sop'] as Record<string, unknown>) ?? {},
+      consensusScore: Number(b['consensusScore'] ?? 0),
+      conflictScore: Number(b['conflictScore'] ?? 0),
+      blindSpotFlag: true,
+      state: 'pending_spoc' as const,
+      stateVersion: 1,
+      decisionNote: '',
+      createdAt: now,
+      updatedAt: now,
+      publishedAt: null,
+    };
+    s.spocCases = [item, ...(s.spocCases ?? [])];
+    await addAudit(s, 'spoc.queued', cid, { triggerKey: item.triggerKey, severity: item.severity, stateVersion: 1 });
+    save(s);
+    return ok({ id: cid, state: 'pending_spoc', stateVersion: 1, region: 'IN', blindSpotFlag: true, createdAt: now }, 201);
+  }
+  const spocDecide = p.match(/^\/spoc\/cases\/([^/]+)\/decide$/);
+  if (spocDecide && method === 'POST') {
+    if (!s.signedIn) return ok({ error: 'Sign in required' }, 401);
+    const item = (s.spocCases ?? []).find((x) => x.id === spocDecide[1]);
+    if (!item) return ok({ error: 'SPOC case not found.' }, 404);
+    if (item.state !== 'pending_spoc') return ok({ error: `Case is already ${item.state}.` }, 409);
+    if (item.stateVersion !== Number(b['stateVersion'])) return ok({ error: 'State version conflict. Refresh the SPOC queue before deciding.' }, 409);
+    item.state = b['decision'] === 'rejected' ? 'rejected' : 'approved';
+    item.stateVersion += 1;
+    item.decisionNote = String(b['note'] ?? '');
+    item.updatedAt = Date.now();
+    await addAudit(s, `spoc.${item.state}`, item.id, { toVersion: item.stateVersion, note: item.decisionNote });
+    save(s);
+    return ok({ ok: true, id: item.id, state: item.state, stateVersion: item.stateVersion, updatedAt: item.updatedAt });
+  }
+  const spocPublish = p.match(/^\/spoc\/cases\/([^/]+)\/publish$/);
+  if (spocPublish && method === 'POST') {
+    if (!s.signedIn) return ok({ error: 'Sign in required' }, 401);
+    const item = (s.spocCases ?? []).find((x) => x.id === spocPublish[1]);
+    if (!item) return ok({ error: 'SPOC case not found.' }, 404);
+    if (item.state !== 'approved') return ok({ error: 'Only SPOC-approved cases can be published to the public feed.' }, 409);
+    if (item.stateVersion !== Number(b['stateVersion'])) return ok({ error: 'State version conflict. Refresh the SPOC queue before publishing.' }, 409);
+    item.state = 'published';
+    item.stateVersion += 1;
+    if (b['advisoryNote']) item.decisionNote = String(b['advisoryNote']);
+    item.updatedAt = Date.now();
+    item.publishedAt = item.updatedAt;
+    await addAudit(s, 'spoc.published', item.id, { toVersion: item.stateVersion });
+    save(s);
+    return ok({ ok: true, id: item.id, state: 'published', stateVersion: item.stateVersion, publishedAt: item.publishedAt });
   }
 
   if (p === '/audit' && method === 'GET') {
