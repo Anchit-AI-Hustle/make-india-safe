@@ -8,7 +8,7 @@ import { Sev } from './ui.tsx';
 
 export interface LiveCctvFeed {
   id: string;
-  provider: 'tfl-london' | 'nyc-dot' | 'caltrans-la' | 'lta-singapore' | 'custom';
+  provider: 'india-authorised' | 'custom';
   city: string;
   country: string;
   name: string;
@@ -47,13 +47,6 @@ export const CORRIDOR_NODES: CorridorNode[] = [
   { id: 'IND-HYD-01', region: 'india', city: 'Hyderabad', country: 'India', name: 'HITEC City Cyber Towers Arterial', lat: 17.4504, lon: 78.3810, bearing: 140, auth: 'HYD-TGCCC-2026-088' },
   { id: 'IND-KOL-01', region: 'india', city: 'Kolkata', country: 'India', name: 'Howrah Bridge East Approach', lat: 22.5851, lon: 88.3468, bearing: 270, auth: 'KOL-KP-2026-054' },
   { id: 'IND-ATT-01', region: 'india', city: 'Attari', country: 'India', name: 'Attari ICP Border Freight Gate North', lat: 31.6048, lon: 74.5732, bearing: 300, auth: 'LPAI-PB-2026-008' },
-  { id: 'GLB-LON-01', region: 'global', city: 'London', country: 'UK', name: 'Westminster / Parliament Sq Corridor', lat: 51.5007, lon: -0.1246, bearing: 90, auth: 'TFL-LIVE-NETWORK' },
-  { id: 'GLB-NYC-01', region: 'global', city: 'New York', country: 'USA', name: 'Midtown Broadway / Times Sq Arterial', lat: 40.7580, lon: -73.9855, bearing: 200, auth: 'NYCDOT-LIVE-NETWORK' },
-  { id: 'GLB-LA-01', region: 'global', city: 'Los Angeles', country: 'USA', name: 'I-110 Downtown LA Corridor', lat: 34.0522, lon: -118.2437, bearing: 135, auth: 'CALTRANS-LIVE-NETWORK' },
-  { id: 'GLB-SIN-01', region: 'global', city: 'Singapore', country: 'Singapore', name: 'Marina Bay / Esplanade Expressway', lat: 1.2834, lon: 103.8607, bearing: 120, auth: 'LTA-LIVE-NETWORK' },
-  { id: 'GLB-TYO-01', region: 'global', city: 'Tokyo', country: 'Japan', name: 'Shibuya Scramble Crossing Hub', lat: 35.6595, lon: 139.7004, bearing: 40, auth: 'TMPD-CORRIDOR' },
-  { id: 'GLB-DXB-01', region: 'global', city: 'Dubai', country: 'UAE', name: 'Sheikh Zayed Rd / Downtown Interchange', lat: 25.1972, lon: 55.2744, bearing: 230, auth: 'RTA-CORRIDOR' },
-  { id: 'GLB-SYD-01', region: 'global', city: 'Sydney', country: 'Australia', name: 'Sydney Harbour Bridge South Pylon', lat: -33.8523, lon: 151.2108, bearing: 15, auth: 'TFNSW-CORRIDOR' },
 ];
 
 const QUICK_HUBS = [
@@ -62,10 +55,6 @@ const QUICK_HUBS = [
   { key: 'delhi', label: 'Delhi-NCR (GK2)', lat: 28.5417, lon: 77.2387, zoom: 18, bearing: 95 },
   { key: 'mumbai', label: 'Mumbai BKC', lat: 19.0653, lon: 72.8687, zoom: 18, bearing: 165 },
   { key: 'bengaluru', label: 'Bengaluru ORR', lat: 12.9177, lon: 77.6238, zoom: 18, bearing: 85 },
-  { key: 'london', label: 'London (Live TfL)', lat: 51.5074, lon: -0.1278, zoom: 14, bearing: 90 },
-  { key: 'nyc', label: 'New York (Live DOT)', lat: 40.7580, lon: -73.9855, zoom: 14, bearing: 200 },
-  { key: 'la', label: 'Los Angeles (Live Caltrans)', lat: 34.0522, lon: -118.2437, zoom: 13, bearing: 135 },
-  { key: 'singapore', label: 'Singapore (Live LTA)', lat: 1.3521, lon: 103.8198, zoom: 12, bearing: 120 },
   { key: 'dubai', label: 'Dubai', lat: 25.1972, lon: 55.2744, zoom: 18, bearing: 230 },
 ];
 
@@ -610,7 +599,7 @@ export function GodsEyeConsole({
         <div>
           <h2>God's Eye Real-Time CCTV Network &amp; Global Triangulation</h2>
           <p className="hint">
-            {liveNet.feeds.length} live public CCTV feeds (TfL London, NYC DOT, Caltrans LA, Singapore LTA) + 12 India map corridors{customFeeds.length ? ` + ${customFeeds.length} custom feeds` : ''}.
+            {liveNet.feeds.length} authorised India CCTV feeds + 12 India map corridors{customFeeds.length ? ` + ${customFeeds.length} custom feeds` : ''}.
           </p>
         </div>
         <span className="tag st-resolved" role="status">{status}</span>
@@ -666,7 +655,7 @@ export function GodsEyeConsole({
         <input
           style={{ flex: '1 1 15rem', width: 'auto' }}
           aria-label="Acquire any street, landmark, city worldwide, camera ID, coordinates, or demo plate"
-          placeholder="Search any street, city (London, NYC, LA, Singapore, GK-2), Camera ID, or Demo Plate (DL-3C-AX-4821)"
+          placeholder="Search any Indian street or city (GK-2, BKC, CP), Camera ID, or Demo Plate (DL-3C-AX-4821)"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />

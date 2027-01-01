@@ -4,10 +4,10 @@ import { proxyCctvFrame } from '../src/cctv.ts';
 afterEach(() => vi.unstubAllGlobals());
 
 describe('CCTV frame proxy', () => {
-  it('limits the TfL S3 host to its camera object path', async () => {
+  it('rejects non-India camera hosts', async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
-    const response = await proxyCctvFrame('https://s3-eu-west-1.amazonaws.com/another-bucket/frame.jpg');
+    const response = await proxyCctvFrame('https://images.data.gov.sg/frame.jpg');
     expect(response.status).toBe(403);
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -18,14 +18,14 @@ describe('CCTV frame proxy', () => {
       .mockResolvedValueOnce(new Response('not an image', { headers: { 'content-type': 'text/html' } }));
     vi.stubGlobal('fetch', fetchMock);
 
-    expect((await proxyCctvFrame('https://images.data.gov.sg/frame.jpg')).status).toBe(403);
-    expect((await proxyCctvFrame('https://images.data.gov.sg/frame.jpg')).status).toBe(415);
+    expect((await proxyCctvFrame('https://cctv.gov.in/frame.jpg')).status).toBe(403);
+    expect((await proxyCctvFrame('https://cctv.gov.in/frame.jpg')).status).toBe(415);
     expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({ redirect: 'manual' });
   });
 
   it('enforces the frame response size limit while streaming', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(new Uint8Array(5 * 1024 * 1024 + 1), { headers: { 'content-type': 'image/jpeg' } })));
-    const response = await proxyCctvFrame('https://images.data.gov.sg/frame.jpg');
+    const response = await proxyCctvFrame('https://cctv.gov.in/frame.jpg');
     expect(response.status).toBe(413);
   });
 
@@ -36,7 +36,7 @@ describe('CCTV frame proxy', () => {
       return new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'image/png; charset=binary' } });
     }));
 
-    const response = await proxyCctvFrame('https://images.data.gov.sg/frame.png');
+    const response = await proxyCctvFrame('https://cctv.gov.in/frame.png');
     expect(response.status).toBe(200);
     expect(response.headers.get('content-type')).toBe('image/png');
     expect(init?.redirect).toBe('manual');

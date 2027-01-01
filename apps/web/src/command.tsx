@@ -222,7 +222,7 @@ export function CrimeOpsPage() {
 }
 
 export function CctvWallPage() {
-  const [filter, setFilter] = useState<'all' | 'live' | 'india' | 'global' | 'tfl-london' | 'nyc-dot' | 'caltrans-la' | 'lta-singapore'>('all');
+  const [filter, setFilter] = useState<'all' | 'live' | 'india'>('all');
   const [tick, setTick] = useState(0);
   const [videoId, setVideoId] = useState<string | null>(null);
   const liveNet = useLiveCctvNetwork();
@@ -252,18 +252,14 @@ export function CctvWallPage() {
 
   const list = useMemo(() => {
     if (filter === 'india') return corridorItems.filter((n) => n.region === 'india');
-    if (filter === 'global') return corridorItems.filter((n) => n.region === 'global');
     if (filter === 'live') return liveItems;
-    if (['tfl-london', 'nyc-dot', 'caltrans-la', 'lta-singapore'].includes(filter)) {
-      return liveItems.filter((n) => n.provider === filter);
-    }
     return [...liveItems.slice(0, 24), ...corridorItems];
   }, [filter, liveItems, corridorItems]);
 
   return (
     <Page
       title="Live CCTV Network & Corridor Wall"
-      lead={`${liveItems.length} live public government CCTV streams (TfL London, NYC DOT, Caltrans LA, Singapore LTA) plus 12 Indian ICCC map corridors and 7 global map hubs.`}
+      lead={`${liveItems.length} authorised India CCTV streams plus 12 Indian ICCC map corridors. India only.`}
       actions={
         <div className="row">
           <button type="button" className="btn small" onClick={() => { setTick((t) => t + 1); void liveNet.refresh(); }}>Refresh Live Feeds</button>
@@ -271,17 +267,11 @@ export function CctvWallPage() {
             <button aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>All</button>
             <button aria-pressed={filter === 'live'} onClick={() => setFilter('live')}>Live CCTV ({liveItems.length})</button>
             <button aria-pressed={filter === 'india'} onClick={() => setFilter('india')}>India Corridors (12)</button>
-            <button aria-pressed={filter === 'global'} onClick={() => setFilter('global')}>Global Hubs (7)</button>
           </div>
         </div>
       }
     >
       <div className="row" style={{ marginBottom: '1rem' }}>
-        {(['tfl-london', 'nyc-dot', 'caltrans-la', 'lta-singapore'] as const).map((p) => (
-          <button key={p} type="button" className={`btn small ${filter === p ? 'primary' : ''}`} onClick={() => setFilter(p)}>
-            {p === 'tfl-london' ? `London TfL (${liveNet.counts['tfl-london'] ?? 0})` : p === 'nyc-dot' ? `NYC DOT (${liveNet.counts['nyc-dot'] ?? 0})` : p === 'caltrans-la' ? `Caltrans LA (${liveNet.counts['caltrans-la'] ?? 0})` : `Singapore LTA (${liveNet.counts['lta-singapore'] ?? 0})`}
-          </button>
-        ))}
       </div>
 
       <div className="ge-grid">
