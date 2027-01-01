@@ -78,6 +78,17 @@ test('all national command centre tabs and Agent Mode work interactively with ze
   await expect(page.getByText(/BSA Sec 63 SHA-256 Receipt:/)).toBeVisible();
   await inspect(page, 'command-playbooks');
 
+  await page.goto('/agentic-web');
+  await expect(page.getByRole('heading', { name: 'Open Agentic Safety Network' })).toBeVisible();
+  await page.getByLabel('Trusted contact name').fill('Priya Sharma');
+  await page.getByLabel('Trusted contact phone').fill('+91-9876500001');
+  await page.getByRole('button', { name: 'Save Contact' }).click();
+  await expect(page.getByText('Priya Sharma')).toBeVisible();
+  await page.getByLabel('Family member name').fill('Dad');
+  await page.getByLabel('Check-in location').fill('GK-2, New Delhi');
+  await page.getByRole('button', { name: 'Log Check-In' }).click();
+  await expect(page.getByText('GK-2, New Delhi')).toBeVisible();
+
   await page.goto('/crime-ops');
   await expect(page.getByRole('heading', { name: 'Crime Watch & Action Pipeline' })).toBeVisible();
   await expect(page.getByText(/Staff Sign-In Required/)).toBeVisible();

@@ -17,6 +17,7 @@ import './styles.css';
 const AnalysePage = lazy(() => import('./analyse.tsx')), AccuracyPage = lazy(() => import('./accuracy.tsx'));
 const BehaviorAiPage = lazy(() => import('./behaviorAi.tsx').then((m) => ({ default: m.BehaviorAiPage })));
 const PlaybooksPage = lazy(() => import('./playbooks.tsx').then((m) => ({ default: m.PlaybooksPage })));
+const AgenticWebPage = lazy(() => import('./agenticWeb.tsx').then((m) => ({ default: m.AgenticWebPage })));
 const CrashStudioPage = lazy(() => import('./commandModules.tsx').then((m) => ({ default: m.CrashStudioPage })));
 const SensorsXrayPage = lazy(() => import('./commandModules.tsx').then((m) => ({ default: m.SensorsXrayPage })));
 const RoadSafetyPage = lazy(() => import('./commandModules.tsx').then((m) => ({ default: m.RoadSafetyPage })));
@@ -39,6 +40,7 @@ function App() {
       <Route index element={<Notices />} />
       <Route path="gods-eye" element={<GodsEyePublic />} />
       <Route path="agent" element={<AgentPage />} />
+      <Route path="agentic-web" element={<Load><AgenticWebPage /></Load>} />
       <Route path="behavior-ai" element={<Load><BehaviorAiPage /></Load>} />
       <Route path="playbooks" element={<Load><PlaybooksPage /></Load>} />
       <Route path="crime-ops" element={<CrimeOpsPage />} />

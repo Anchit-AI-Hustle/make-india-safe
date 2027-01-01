@@ -1,0 +1,11 @@
+{
+  "networks": [
+    {
+      "name": "make_india_safe"
+    }
+  ],
+  "actions": {
+    "version": 1,
+    "module": "./bridge-actions.js"
+  }
+}

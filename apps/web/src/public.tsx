@@ -18,6 +18,7 @@ const GUIDES = [
 export const UNIFIED_NAV = [
   { to: '/', label: 'Home', code: 'CMD' },
   { to: '/gods-eye', label: "God's Eye", code: 'EYE' },
+  { to: '/agentic-web', label: 'Open Agentic Web', code: 'OAW' },
   { to: '/agent', label: 'Agent Mode', code: 'AGT' },
   { to: '/behavior-ai', label: 'Behavior AI', code: 'BEH' },
   { to: '/playbooks', label: 'Right-Use Playbooks', code: 'PLY' },
@@ -204,6 +205,11 @@ export function Notices() {
     </section>
 
     <div className="cards">
+      <section className="card">
+        <div className="row between"><h2>Open Agentic Network</h2><span className="tag st-resolved">BYOK Runtime</span></div>
+        <p className="hint">Browser-executable 5-agent network (Cognizant AI Labs spec), Citizen Companion SOS, Family Protection check-ins, and 6 end-to-end safety demos.</p>
+        <Link className="btn primary" to="/agentic-web">Open Agentic Web Hub</Link>
+      </section>
       <section className="card">
         <div className="row between"><h2>Assessment Agent</h2><span className="tag st-resolved">Chat / Talk / Call</span></div>
         <p className="hint">Ask questions about AI assessment findings, verified accuracy metrics, BSA Sec 63 admissibility, and Indian safety law via text or voice.</p>

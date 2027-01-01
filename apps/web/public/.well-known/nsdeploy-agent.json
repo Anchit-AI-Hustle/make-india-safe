@@ -1,0 +1,7 @@
+{
+  "protocol": "nsdeploy-agent-mcp/v1",
+  "network": "make_india_safe",
+  "front_man": "make_india_safe_coordinator",
+  "available": false,
+  "reason": "This is a static Open Agentic Web bundle hosted on Cloudflare Pages; browser-local tools and cross-site bridge reads run directly in the visitor's browser."
+}

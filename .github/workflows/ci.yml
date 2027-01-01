@@ -19,7 +19,7 @@ jobs:
       - name: No em or en dashes in our text
         env: { LC_ALL: C.UTF-8 }
         run: |
-          ! git grep -nI -e $'\u2013' -e $'\u2014' -- ':!*package-lock.json'
+          ! git grep -nI -e $'\u2013' -e $'\u2014' -- ':!*package-lock.json' ':!apps/web/public/runtime/**'
   browser:
     runs-on: ubuntu-latest
     timeout-minutes: 20

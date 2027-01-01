@@ -40,7 +40,7 @@ const PLAYBOOKS: PlaybookCase[] = [
       'Confirm exact nearest landmark/gate so the ambulance does not lose minutes.',
     ],
     rightActions: [
-      { id: 'amb108', label: 'Dispatch 108 Trauma Ambulance + 112 PCR', detail: 'Send exact gate/landmark and nearest clear vehicle entry point.', primary: true },
+      { id: 'amb108', label: 'Prepare 108 / 112 Call & Handoff Brief (Manual Call)', detail: 'Prepares exact gate/landmark brief for the operator to call 108 or 112 directly. This platform never contacts 108/112 automatically.', primary: true },
       { id: 'firstaid', label: 'Alert Nearest Station / Campus First-Aider', detail: 'Provide immediate CPR/first-aid support during the golden minutes before 108 arrives.' },
       { id: 'clearlane', label: 'Clear Access Lane & Crowd Space', detail: 'Ask marshals to keep onlookers back so air and stretcher access stay clear.' },
       { id: 'dignity', label: 'Protect Dignity (Zero Public Video)', detail: 'Keep frames strictly internal; auto-expire once medical handover is confirmed.' },
@@ -75,7 +75,7 @@ const PLAYBOOKS: PlaybookCase[] = [
       'Confirm exact kilometre stone or flyover direction (carriageway side).',
     ],
     rightActions: [
-      { id: 'patrol1033', label: 'Dispatch 1033 Highway Patrol & 108 Ambulance', detail: 'Route recovery crane, traffic cones, and trauma care to exact carriageway.', primary: true },
+      { id: 'patrol1033', label: 'Prepare 1033 Highway Patrol & 108 Call Brief (Manual Call)', detail: 'Prepares exact carriageway km-stone brief for operator call to 1033 / 108. No automated dispatch.', primary: true },
       { id: 'advisory', label: 'Publish Calm Geo-Rounded Driver Warning', detail: 'Warn approaching drivers to slow down and keep left (prevents secondary crashes).' },
       { id: 'challan', label: 'Human-Verified MV Act Sec 184 Record', detail: 'Only after operator verification, log BSA Sec 63 SHA-256 still for dangerous driving.' },
       { id: 'greyspot', label: 'Log Root-Cause Greyspot for NHAI / PWD', detail: 'Tag missing reflectors, broken median, or stray-cattle gap for permanent fix.' },
@@ -110,7 +110,7 @@ const PLAYBOOKS: PlaybookCase[] = [
       'Identify nearest well-lit safe point and closest PCR / Pink Patrol unit.',
     ],
     rightActions: [
-      { id: 'pcr112', label: 'Dispatch Nearest 112 PCR / Women\'s Helpline (181) Patrol', detail: 'Send live corridor location and camera handoff to patrolling officers.', primary: true },
+      { id: 'pcr112', label: 'Prepare 112 PCR / 181 Helpline Call Brief (Manual Call)', detail: 'Prepares live corridor landmark and camera handoff brief for human call to 112 / 181.', primary: true },
       { id: 'lightpa', label: 'Activate Visible Deterrence (Patrol / Security Presence)', detail: 'Immediate human arrival de-escalates harm before physical injury occurs.' },
       { id: 'bsa63', label: 'Preserve BSA Sec 63 SHA-256 Still Only If Verified', detail: 'Keep tamper-evident evidence strictly under access-logged legal hold if offence occurs.' },
       { id: 'privacy', label: 'Zero Facial Profiling & Encrypted Survivor Contact', detail: 'Protect survivor identity; encrypt any contact details with AES-256-GCM.' },
@@ -145,7 +145,7 @@ const PLAYBOOKS: PlaybookCase[] = [
       'Identify nearest fire hydrant, evacuation exits, and upwind assembly area.',
     ],
     rightActions: [
-      { id: 'fire101', label: 'Dispatch 101 Fire Tender & 112 ERSS', detail: 'Provide exact bay/building entry and hazardous material notes.', primary: true },
+      { id: 'fire101', label: 'Prepare 101 Fire & 112 ERSS Call Brief (Manual Call)', detail: 'Prepares bay entry and hazardous-material notes for the operator to call 101 / 112 directly.', primary: true },
       { id: 'evac', label: 'Publish Clear Evacuation & Smoke-Avoidance Notice', detail: 'Direct nearby citizens to stay low, use stairs, and keep fire lanes open.' },
       { id: 'manualbay', label: 'Lawful Human Secondary Cargo Inspection', detail: 'Follow Attari lesson: scanner flags anomalies, trained human officer conducts lawful check.' },
     ],
@@ -539,8 +539,11 @@ export function PlaybooksPage() {
           {receipt ? (
             <div className="note good" role="status">
               <p><strong>{receipt.summary}</strong></p>
+              <p className="hint" style={{ marginTop: '.35rem' }}>
+                Action Lifecycle: <strong>1. Recommended</strong> -&gt; <strong>2. User-Requested</strong> -&gt; <strong>3. Authorised</strong> -&gt; <strong>4. {receipt.incidentRef ? 'Transmitted to Control Room Drill' : 'Ready to Transmit'}</strong> -&gt; <strong>5. External 112/108/101 Confirmation: Manual Call Required</strong>
+              </p>
               <p className="hint" style={{ marginTop: '.35rem' }}>Timestamp: {receipt.at}</p>
-              <p className="hint">BSA Sec 63 SHA-256 Receipt: <code>{receipt.hash.slice(0, 24)}...</code></p>
+              <p className="hint">BSA Sec 63 SHA-256 Receipt: <code>{receipt.hash.slice(0, 24)}...</code> (proves integrity of the recorded decision log, not the truthfulness of the underlying detection).</p>
               {receipt.incidentRef && (
                 <p style={{ marginTop: '.4rem' }}><Link className="btn small" to="/control/incidents">View {receipt.incidentRef} in Control Room</Link></p>
               )}

@@ -1,0 +1,18 @@
+{
+  "protocol": "nsdeploy-link/v1",
+  "exports": [
+    {
+      "network": "make_india_safe",
+      "front_man": "make_india_safe_coordinator",
+      "aliases": [
+        "make_india_safe",
+        "make_india_safe_coordinator"
+      ],
+      "url": "make_india_safe"
+    }
+  ],
+  "imports": [],
+  "link_updates": {
+    "mode": "browser-local"
+  }
+}

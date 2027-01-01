@@ -141,4 +141,5 @@ progress{width:100%;height:.7rem;accent-color:var(--primary)}.live{width:min(40r
 .pb-action-row{display:grid;grid-template-columns:auto 1fr;gap:.65rem;align-items:start;padding:.65rem .75rem;border:1px solid var(--border);border-radius:var(--r);background:var(--bg);cursor:pointer}
 .pb-guardrails{display:grid;gap:.45rem;padding-left:1.15rem;list-style:disc;color:var(--muted);font-size:.92rem}
 .pb-guardrails li::marker{color:var(--danger)}
+.oaw-mount{min-height:24rem;border:1px solid var(--border);border-radius:var(--r);background:#fff;color:#0f172a;overflow:hidden}
 @media print{.top,.rail,.tabs,.actions{display:none}}

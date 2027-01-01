@@ -1,0 +1,86 @@
+{
+  "brand": "Make India Safe - Open Agentic Safety Network",
+  "networks": [
+    {
+      "name": "make_india_safe",
+      "front_man": "make_india_safe_coordinator",
+      "hocon": "./make_india_safe.network.json",
+      "description": "An open, interconnected Indian public safety and emergency response agent network that transforms detected signals into verified, contextual, and lawful citizen help across 12 safety domains.",
+      "tags": [
+        "agentified-website",
+        "public-safety",
+        "india",
+        "emergency-response",
+        "civic-intelligence"
+      ],
+      "sample_queries": [
+        "What emergency helplines and live safety playbooks does Make India Safe provide?",
+        "Someone collapsed on a metro footbridge. What are the verified right-use steps to help them?",
+        "Switch the live demo to Women's Emergency Assistance and explain the discreet SOS workflow.",
+        "Save my trusted contact Priya Sharma (+91-9876500001, Sister) for Family Protection check-ins.",
+        "Log a voluntary elderly welfare check-in for Dad at GK-2, New Delhi as Safe.",
+        "Can Make India Safe run facial recognition on a CCTV clip or issue an automatic fine without a human?"
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "https://api.otari.ai/api/v1",
+    "mock": false,
+    "byok_router": "https://api.otari.ai/api/v1"
+  },
+  "allowed_peers": [],
+  "peer_policy": {
+    "mode": "closed",
+    "deny_origins": [],
+    "note": "Enforces explicit user consent before any cross-origin peer interaction and executes page-local actions under strict read/write/irreversible rules."
+  },
+  "agent_mcp": {
+    "protocol": "nsdeploy-agent-mcp/v1",
+    "network": "make_india_safe",
+    "front_man": "make_india_safe_coordinator",
+    "available": false,
+    "reason": "This is a static Open Agentic Web bundle hosted on Cloudflare Pages; browser-local tools and cross-site bridge reads run directly in the visitor's browser."
+  },
+  "theme": {
+    "primary": "#0369a1"
+  },
+  "linking": {
+    "protocol": "nsdeploy-link/v1",
+    "exports": [
+      {
+        "network": "make_india_safe",
+        "front_man": "make_india_safe_coordinator",
+        "aliases": [
+          "make_india_safe",
+          "make_india_safe_coordinator"
+        ],
+        "url": "make_india_safe"
+      }
+    ],
+    "imports": [],
+    "link_updates": {
+      "mode": "browser-local"
+    }
+  },
+  "deployment": {
+    "mode": "static",
+    "self_contained_runtime": true,
+    "browser_mock": false,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": true,
+    "public_mcp_facade": false
+  },
+  "actions": {
+    "version": 1,
+    "module": "./site-actions.js",
+    "bridge": "./bridge/action-bridge.html",
+    "agentTools": [
+      "get_safety_network_state",
+      "get_use_case_playbook",
+      "select_demo_scenario",
+      "save_trusted_contact",
+      "create_welfare_checkin",
+      "submit_verified_hazard_report"
+    ]
+  }
+}
