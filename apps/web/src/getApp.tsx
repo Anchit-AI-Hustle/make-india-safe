@@ -44,22 +44,10 @@ export function GetAppPage() {
   const androidCard = (
     <section className="get-card">
       <h2>Android</h2>
-      {apkPublished ? (
-        <>
-          <a href={APK_URL} className="get-btn">Download for Android</a>
-          <p>Open the downloaded file and allow installs from your browser when asked.</p>
-        </>
-      ) : (
-        <>
-          <p>
-            {apkPublished === null ? 'Checking for the Android build...' : 'The Android APK build is not published yet.'}{' '}
-            Install the web app meanwhile: it has the same notices, reporting, agent and emergency numbers.
-          </p>
-          {install
-            ? <button type="button" className="get-btn" onClick={() => void install.prompt()}>Install web app</button>
-            : <a href={PROTOTYPE_URL} className="get-btn">Open the live prototype</a>}
-          <p>In Chrome, tap the menu, then Install app or Add to Home screen.</p>
-        </>
+      <a href={APK_URL} className="get-btn">Download for Android (APK)</a>
+      <p>Open the downloaded file and allow installs from your browser when asked.</p>
+      {apkPublished === false && (
+        <p className="get-warn">The first APK build is still publishing. If the download does not start yet, install the web app below; it works today.</p>
       )}
     </section>
   );
@@ -81,28 +69,32 @@ export function GetAppPage() {
     <main className="get">
       <div className="get-col">
         <div className="get-head">
-          <img src="/icon.svg" alt="" width={72} height={72} />
+          <img src="/icon.svg" alt="Make India Safe app logo" width={96} height={96} className="get-logo" />
           <h1>Download Make India Safe</h1>
           <p>Pick your phone. Safety notices, hazard reporting, the assessment agent and emergency numbers, in your pocket.</p>
         </div>
 
         {platform === 'installed' && <p className="get-card get-done">You are already using the installed app.</p>}
-        {platform === 'android' && androidCard}
-        {(platform === 'ios-safari' || platform === 'ios-other') && iosCard}
         {platform === 'desktop' && (
-          <>
-            <section className="get-card get-qr">
-              <img src="/get-qr.svg" alt="Scan to install Make India Safe on your phone" width={176} height={176} />
-              <div>
-                <h2>Point your phone camera here</h2>
-                <p>Android downloads the app. iPhone puts it on your home screen.</p>
-                <p>Or open <span>{GET_URL.replace(/^https?:\/\//, '')}</span> on your phone.</p>
-              </div>
-            </section>
-            {androidCard}
-            {iosCard}
-          </>
+          <section className="get-card get-qr">
+            <img src="/get-qr.svg" alt="Scan to install Make India Safe on your phone" width={176} height={176} />
+            <div>
+              <h2>Point your phone camera here</h2>
+              <p>Android downloads the app. iPhone puts it on your home screen.</p>
+              <p>Or open <span>{GET_URL.replace(/^https?:\/\//, '')}</span> on your phone.</p>
+            </div>
+          </section>
         )}
+        {androidCard}
+        {iosCard}
+        <section className="get-card">
+          <h2>Web app (any phone or computer)</h2>
+          {install
+            ? <button type="button" className="get-btn" onClick={() => void install.prompt()}>Install web app</button>
+            : <a href={PROTOTYPE_URL} className="get-btn">Open the live prototype</a>}
+          <p>Android Chrome: menu, then Install app. iPhone Safari: Share, then Add to Home Screen. Computer Chrome or Edge: install icon in the address bar.</p>
+          <p>Same notices, hazard reporting, assessment agent and emergency numbers, full screen with its own icon.</p>
+        </section>
 
         <p className="get-foot">
           <Link to="/pitch-deck">Pitch deck</Link>

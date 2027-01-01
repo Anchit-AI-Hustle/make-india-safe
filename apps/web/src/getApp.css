@@ -1,7 +1,7 @@
 .get{min-height:100dvh;background:radial-gradient(50rem 30rem at 85% -10%,#123a6b 0,transparent 60%),#030712;color:#f1f5f9;padding:3rem 1rem}
 .get-col{max-width:28rem;margin:auto;display:grid;gap:1.25rem}
 .get-head{text-align:center;display:grid;justify-items:center;gap:.6rem}
-.get-head img{border-radius:18px}
+.get-logo{border-radius:22px;box-shadow:0 18px 50px rgba(56,189,248,.35)}
 .get-head h1{font-size:1.7rem}
 .get-head p{color:#a3b1c6;line-height:1.55}
 .get-card{background:rgba(11,20,38,.92);border:1px solid #2a4268;border-radius:14px;padding:1.4rem;display:grid;gap:.8rem}

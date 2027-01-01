@@ -19,6 +19,10 @@ function analyseCanvas(cv: HTMLCanvasElement, source: string): Report {
   if (!ctx) throw new Error('Canvas is not available in this browser.');
   const { width: w, height: h } = cv;
   const data = ctx.getImageData(0, 0, w, h).data;
+  // Scanner backgrounds are dark, so exclude pixels close to the corner colour
+  // instead of counting the whole background as dense material.
+  const corners = [0, (w - 1) * 4, (h - 1) * w * 4, ((h - 1) * w + w - 1) * 4];
+  const bg = [0, 1, 2].map((c) => corners.reduce((sum, i) => sum + (data[i + c] ?? 0), 0) / corners.length);
   const zones = Array.from({ length: COLS * ROWS }, (_, i) => ({
     name: `Zone ${String.fromCharCode(65 + Math.floor(i / COLS))}${(i % COLS) + 1}`,
     metal: 0, organic: 0, dense: 0, total: 0,
@@ -29,6 +33,8 @@ function analyseCanvas(cv: HTMLCanvasElement, source: string): Report {
       const i = (y * w + x) * 4;
       const r = data[i] ?? 0, g = data[i + 1] ?? 0, b = data[i + 2] ?? 0;
       const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      const bgDist = Math.hypot(r - (bg[0] ?? 0), g - (bg[1] ?? 0), b - (bg[2] ?? 0));
+      if (bgDist < 22) continue;
       const isMetal = b > r + 30 && b > g + 8;
       const isOrganic = r > 110 && r > b + 55 && g > 40 && g < 185;
       const isDense = lum < 38;
@@ -122,7 +128,7 @@ export function ScanLens() {
     const blocks: [number, number, number, number, string, string][] = [
       [80, 110, 150, 130, 'rgba(249,115,22,0.85)', 'ORGANIC'],
       [270, 90, 120, 170, 'rgba(37,99,235,0.9)', 'HIGH-Z METAL'],
-      [430, 140, 110, 90, 'rgba(15,23,42,0.98)', 'DENSE BLOCK'],
+      [430, 140, 110, 90, 'rgba(2,6,23,0.98)', 'DENSE BLOCK'],
       [455, 105, 60, 30, 'rgba(249,115,22,0.85)', 'ORGANIC'],
     ];
     for (const [x, y, w, h, fill, label] of blocks) {
