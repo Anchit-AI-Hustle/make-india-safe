@@ -60,7 +60,7 @@ export function GetAppPage() {
     <main className="get">
       <div className="get-col">
         <div className="get-head">
-          <img src="/icon.svg" alt="Make India Safe app logo" width={96} height={96} className="get-logo" />
+          <img src="/icon-192.png" alt="Make India Safe app logo" width={96} height={96} className="get-logo" />
           <h1>Download Make India Safe</h1>
           <p>Pick your phone. Safety notices, hazard reporting, the assessment agent and emergency numbers, in your pocket.</p>
         </div>
