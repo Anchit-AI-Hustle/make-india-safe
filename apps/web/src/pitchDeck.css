@@ -49,3 +49,20 @@
   .pitch-cards article,.pitch-stats div{background:#fff;border-color:#cbd5e1}
   .pitch-note{color:#475569}
 }
+.pitch-progress{height:4px;background:#1e3252}
+.pitch-progress span{display:block;height:100%;background:linear-gradient(90deg,#f59e0b,#f8fafc,#22c55e);transition:width .35s ease}
+.pitch-slide-head{display:flex;justify-content:space-between;align-items:baseline;gap:1rem}
+.pitch-slide-no{font:700 .85rem var(--mono);color:#64748b;letter-spacing:.12em}
+.pitch-card-no{display:inline-block;font:700 .78rem var(--mono);color:#7dd3fc;border:1px solid #2a4268;border-radius:999px;padding:.18rem .55rem;margin-bottom:.7rem}
+.pitch-overview{flex:1;width:100%;max-width:78rem;margin:auto;padding:clamp(1.25rem,4vw,3rem) clamp(1rem,5vw,4rem)}
+.pitch-overview h1{margin-bottom:1.5rem}
+.pitch-overview-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(17rem,100%),1fr));gap:1rem}
+.pitch-overview-grid button{text-align:left;background:rgba(11,20,38,.9);border:1px solid #2a4268;border-radius:10px;padding:1.1rem;color:#f1f5f9;cursor:pointer;display:grid;gap:.55rem;font:inherit}
+.pitch-overview-grid button:hover,.pitch-overview-grid button.on{border-color:#38bdf8;box-shadow:0 0 0 1px #38bdf8}
+.pitch-overview-grid span{font:700 .78rem var(--mono);letter-spacing:.12em;text-transform:uppercase;color:#fbbf24}
+.pitch-overview-grid strong{font-size:1.08rem;line-height:1.35}
+@media(min-width:1100px) and (min-height:700px){
+  .pitch-stage{width:min(96vw,calc((100dvh - 11rem)*16/9))}
+  .pitch-slide.active{background:rgba(3,7,18,.45);border:1px solid rgba(42,66,104,.65);border-radius:18px;padding:clamp(1.8rem,3.5vw,3.2rem);box-shadow:0 30px 80px rgba(0,0,0,.45)}
+}
+@media print{.pitch-progress,.pitch-overview{display:none}.pitch-slide{border:0;box-shadow:none}}
