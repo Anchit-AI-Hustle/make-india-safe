@@ -102,7 +102,7 @@ export function CrimeOpsPage() {
   return (
     <Page
       title="Crime Watch & Action Pipeline"
-      lead="Database-backed, human-gated verification, MV Act e-Challans, BSA Sec 63 SHA-256 e-FIR certificates, and audit-logged dispatch."
+      lead="Check incidents and prepare draft challans and FIR notes. Drafts are kept here only. Nothing is sent to the police, the courts or any government system."
       actions={
         <div className="row">
           <button type="button" className="btn small" onClick={() => void load()}>Refresh</button>
@@ -119,14 +119,14 @@ export function CrimeOpsPage() {
         <section className="card">
           <h2>Staff Sign-In Required for Enforcement &amp; Verification</h2>
           <p className="hint">
-            To protect privacy and prevent unauthorized actions, Crime Ops verification, MV Act e-Challans, BSA Sec 63 e-FIR certificates, and unit dispatches require an authenticated control-room account.
+            To protect privacy and prevent unauthorized actions, Crime Ops verification, draft challans, FIR drafts and unit dispatches require an authenticated control-room account.
           </p>
           {pubStats && (
             <dl className="figures">
               <div><dt>Verified active incidents</dt><dd>{pubStats.openVerified}</dd></div>
               <div><dt>Awaiting human review</dt><dd>{pubStats.pendingReview}</dd></div>
-              <div><dt>e-Challans recorded</dt><dd>{pubStats.challans}</dd></div>
-              <div><dt>BSA Sec 63 e-FIRs filed</dt><dd>{pubStats.efirs}</dd></div>
+              <div><dt>Draft challans</dt><dd>{pubStats.challans}</dd></div>
+              <div><dt>FIR drafts</dt><dd>{pubStats.efirs}</dd></div>
             </dl>
           )}
           <div className="row">
@@ -162,8 +162,8 @@ export function CrimeOpsPage() {
                 <p className="hint">{c.place || c.organisation} | {when(c.occurredAt)}</p>
                 <p>{c.summary}</p>
                 <dl className="facts">
-                  <dt>e-Challan</dt><dd>{challan ? `${challan.referenceCode} (Rs ${challan.fineInr})` : 'Not issued'}</dd>
-                  <dt>BSA Sec 63 e-FIR</dt><dd>{efir ? `${efir.referenceCode} (${efir.sha256Certificate.slice(0, 16)}...)` : 'Not filed'}</dd>
+                  <dt>Draft challan</dt><dd>{challan ? `${challan.referenceCode} (Rs ${challan.fineInr})` : 'None'}</dd>
+                  <dt>FIR draft</dt><dd>{efir ? `${efir.referenceCode} (${efir.sha256Certificate.slice(0, 16)}...)` : 'None'}</dd>
                   <dt>Dispatched unit</dt><dd>{dispatch ? `${dispatch.unitAssigned} (${dispatch.referenceCode})` : 'None'}</dd>
                   <dt>Citizen notice</dt><dd>{citizen ? `Recorded (${citizen.referenceCode})` : 'Pending'}</dd>
                 </dl>
@@ -179,7 +179,7 @@ export function CrimeOpsPage() {
                     disabled={busy}
                     onClick={() => void runEnforcement(c, 'challan', { legalSection: 'MV Act Sec 184 / 177', fineInr: c.severity === 'critical' ? 5000 : 1500 })}
                   >
-                    Issue e-Challan
+                    Prepare draft challan
                   </button>
                   <button
                     type="button"
@@ -187,7 +187,7 @@ export function CrimeOpsPage() {
                     disabled={busy}
                     onClick={() => void runEnforcement(c, 'efir', { legalSection: 'BNS Sec 281 / BSA Sec 63 Digital Evidence', fineInr: 0 })}
                   >
-                    File BSA Sec 63 e-FIR
+                    Prepare FIR draft
                   </button>
                   <button
                     type="button"

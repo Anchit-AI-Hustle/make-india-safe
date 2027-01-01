@@ -79,7 +79,7 @@ export function buildApp(db: Core) {
   const verifier = (p: string, uid: string) => hmac(db.key, `${uid}:${p}`);
 
   // ---- Public portal: only what an administrator has switched on ----
-  app.get('/health', async (c) => { await db.one('SELECT 1'); return c.json({ ok: true, at: Date.now(), storage: 'd1' }); });
+  app.get('/health', async (c) => { await db.one('SELECT 1'); return c.json({ ok: true, at: Date.now(), storage: 'sqlite' }); });
   app.get('/public', async (c) => {
     const s = await db.settings(), now = Date.now();
     const ads = s['public.advisories'] ? (await db.all('SELECT id, title, message, level, area, lat, lon, published_at AS publishedAt, expires_at AS expiresAt FROM advisories WHERE published = 1 AND (expires_at IS NULL OR expires_at > ?) ORDER BY published_at DESC LIMIT 100', now)).map((a) => (s['public.map'] ? a : { ...a, lat: null, lon: null })) : [];
@@ -559,41 +559,45 @@ export function buildApp(db: Core) {
     return c.json({ id: eid, referenceCode, sha256Certificate, createdAt: now }, 201);
   });
 
-  const DEFAULT_UNITS: [string, string, string][] = [
-    ['PCR-DEL-112', 'Police PCR (112)', 'South Delhi / GK-2'],
-    ['AMB-NOI-108', 'Trauma Ambulance (108)', 'DND / Noida Sec 18'],
-    ['FIRE-MUM-101', 'Fire Tender (101)', 'BKC / Bandra-Worli'],
-    ['NHAI-PATROL-09', 'Highway Patrol (1033)', 'NH-48 Gurugram'],
-    ['NDRF-UNIT-04', 'Civil Defense / NDRF', 'NCR Reserve'],
-  ];
   const DEFAULT_CHECKS = [
     '112 ERSS failover lines tested',
     'District hospital trauma beds synced',
     'Public siren & shelter map verified',
     'BSA Sec 63 hash audit trail intact',
   ];
-  async function ensureDispatchSeed(orgId: string, actorId: string) {
+  /** Gives an organisation the questions to answer. Nothing starts ticked, and units are only ever added by staff. */
+  async function ensureChecklist(orgId: string, actorId: string) {
     const now = Date.now();
-    const existingUnits = await db.one<{ n: number }>('SELECT count(*) n FROM response_units WHERE org_id = ?', orgId);
-    if (!Number(existingUnits?.n ?? 0)) {
-      for (const [code, kind, zone] of DEFAULT_UNITS) {
-        await db.run('INSERT OR IGNORE INTO response_units (id, org_id, code, kind, zone, status, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', token(12), orgId, code, kind, zone, 'standby', actorId, now);
-      }
-    }
     const existingChecks = await db.one<{ n: number }>('SELECT count(*) n FROM readiness_checks WHERE org_id = ?', orgId);
     if (!Number(existingChecks?.n ?? 0)) {
       for (const label of DEFAULT_CHECKS) {
-        await db.run('INSERT OR IGNORE INTO readiness_checks (id, org_id, label, checked, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?)', token(12), orgId, label, label.includes('BSA') ? 1 : 0, actorId, now);
+        await db.run('INSERT OR IGNORE INTO readiness_checks (id, org_id, label, checked, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?)', token(12), orgId, label, 0, actorId, now);
       }
     }
   }
   app.get('/dispatch/units', need([...DESK, 'auditor']), async (c) => {
     const u = c.get('user');
-    const targetOrg = u.org_id ?? (await db.one<{ id: string }>('SELECT id FROM organisations WHERE active = 1 ORDER BY created_at LIMIT 1'))?.id ?? null;
-    if (targetOrg) await ensureDispatchSeed(targetOrg, u.id);
     const [w, a] = scope(u, 'r');
     const rows = await db.all<Row>(`SELECT r.id, r.org_id AS orgId, r.code, r.code AS callsign, r.kind, r.zone, r.status, r.incident_id AS incidentId, r.updated_at AS updatedAt, u.name AS updatedBy FROM response_units r LEFT JOIN users u ON u.id = r.updated_by WHERE ${w} ORDER BY r.code`, ...a);
     return c.json({ units: rows });
+  });
+  app.post('/dispatch/units', need(LEAD), async (c) => {
+    const u = c.get('user'), b = await body(c, z.object({ code: text(40, 2), kind: text(60, 2), zone: text(80, 2), orgId: id.optional() }));
+    const org = u.org_id ?? b.orgId ?? (await db.one<{ id: string }>('SELECT id FROM organisations WHERE active = 1 ORDER BY created_at LIMIT 1'))?.id ?? no(409, 'Add an organisation first.');
+    if (!(await db.one('SELECT 1 FROM organisations WHERE id = ? AND active = 1', org))) no(404, 'That organisation does not exist.');
+    if (await db.one('SELECT 1 FROM response_units WHERE org_id = ? AND code = ?', org, b.code)) no(409, 'A unit with that call sign is already listed.');
+    const uid = token(12);
+    await db.tx(async () => {
+      await db.run("INSERT INTO response_units (id, org_id, code, kind, zone, status, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, 'standby', ?, ?)", uid, org, b.code, b.kind, b.zone, u.id, Date.now());
+      await db.audit(u.id, org, 'dispatch.unit_add', uid, { code: b.code });
+    });
+    return c.json({ id: uid }, 201);
+  });
+  app.delete('/dispatch/units/:id', need(LEAD), async (c) => {
+    const u = c.get('user'), [w, a] = scope(u, 'r');
+    const row = (await db.one<{ id: string; org_id: string; code: string }>(`SELECT r.id, r.org_id, r.code FROM response_units r WHERE r.id = ? AND ${w}`, c.req.param('id')!, ...a)) ?? no(404, 'That response unit does not exist.');
+    await db.tx(async () => { await db.run('DELETE FROM response_units WHERE id = ?', row.id); await db.audit(u.id, row.org_id, 'dispatch.unit_remove', row.id, { code: row.code }); });
+    return c.json({ ok: true });
   });
   app.post('/dispatch/units/:id/status', need(DESK), async (c) => {
     const u = c.get('user'), [w, a] = scope(u, 'r');
@@ -609,7 +613,7 @@ export function buildApp(db: Core) {
   app.get('/dispatch/checks', need([...DESK, 'auditor']), async (c) => {
     const u = c.get('user');
     const targetOrg = u.org_id ?? (await db.one<{ id: string }>('SELECT id FROM organisations WHERE active = 1 ORDER BY created_at LIMIT 1'))?.id ?? null;
-    if (targetOrg) await ensureDispatchSeed(targetOrg, u.id);
+    if (targetOrg) await ensureChecklist(targetOrg, u.id);
     const [w, a] = scope(u, 'r');
     const rows = await db.all<Row>(`SELECT r.id, r.org_id AS orgId, r.label, r.checked, r.updated_at AS updatedAt FROM readiness_checks r WHERE ${w} ORDER BY r.label`, ...a);
     return c.json({ checks: rows.map((r) => ({ ...r, checked: Boolean(r['checked']) })) });
@@ -728,7 +732,7 @@ export function buildApp(db: Core) {
   app.get('/public/spoc-feed', async (c) => {
     const rows = await db.all<Row>(
       `SELECT id, trigger_key AS triggerKey, severity, place, region, summary, sop_json AS sopJson, consensus_score AS consensusScore, blind_spot_flag AS blindSpotFlag, state, state_version AS stateVersion, published_at AS publishedAt
-       FROM spoc_cases WHERE state = 'published' ORDER BY published_at DESC LIMIT 50`,
+       FROM spoc_cases WHERE state = 'published' AND synthetic = 0 ORDER BY published_at DESC LIMIT 50`,
     );
     return c.json({
       region: 'IN',
@@ -758,6 +762,7 @@ export function buildApp(db: Core) {
       cases: rows.map((r) => ({
         id: r['id'],
         orgId: r['org_id'],
+        synthetic: Boolean(r['synthetic']),
         triggerKey: r['trigger_key'],
         severity: r['severity'],
         place: r['place'],
@@ -790,15 +795,16 @@ export function buildApp(db: Core) {
       consensusScore: z.number().min(0).max(1).default(0),
       conflictScore: z.number().min(0).max(1).default(0),
       region: z.literal('IN').default('IN'),
+      synthetic: z.boolean().default(false),
     }));
     const cid = 'SPOC-' + token(8).toUpperCase().replace(/[-_]/g, 'X');
     const now = Date.now();
     await db.tx(async () => {
       await db.run(
-        `INSERT INTO spoc_cases (id, org_id, trigger_key, severity, place, region, summary, agents_json, sop_json, consensus_score, conflict_score, blind_spot_flag, state, state_version, created_by, decided_by, decision_note, created_at, updated_at, published_at)
-         VALUES (?, ?, ?, ?, ?, 'IN', ?, ?, ?, ?, ?, 1, 'pending_spoc', 1, ?, NULL, '', ?, ?, NULL)`,
+        `INSERT INTO spoc_cases (id, org_id, trigger_key, severity, place, region, summary, agents_json, sop_json, consensus_score, conflict_score, blind_spot_flag, state, state_version, created_by, decided_by, decision_note, created_at, updated_at, published_at, synthetic)
+         VALUES (?, ?, ?, ?, ?, 'IN', ?, ?, ?, ?, ?, 1, 'pending_spoc', 1, ?, NULL, '', ?, ?, NULL, ?)`,
         cid, u.org_id ?? null, b.triggerKey, b.severity, b.place, b.summary,
-        JSON.stringify(b.agents), JSON.stringify(b.sop), b.consensusScore, b.conflictScore, u.id, now, now,
+        JSON.stringify(b.agents), JSON.stringify(b.sop), b.consensusScore, b.conflictScore, u.id, now, now, b.synthetic,
       );
       await db.audit(u.id, u.org_id ?? null, 'spoc.queued', cid, { triggerKey: b.triggerKey, severity: b.severity, place: b.place, region: 'IN', stateVersion: 1 });
     });
@@ -837,6 +843,7 @@ export function buildApp(db: Core) {
       advisoryNote: text(600).default(''),
     }));
     const row = (await db.one<Row>('SELECT * FROM spoc_cases WHERE id = ?', cid)) ?? no(404, 'SPOC case not found.');
+    if (row['synthetic']) no(409, 'This case came from a made-up example, so it cannot be published.');
     if (u.role !== 'admin' && row['org_id'] && String(row['org_id']) !== u.org_id) no(403, 'You can only publish SPOC cases inside your organisation.');
     if (String(row['state']) !== 'approved') no(409, 'Only SPOC-approved cases can be published to the public feed.');
     if (Number(row['state_version']) !== b.stateVersion) no(409, 'State version conflict. Refresh the SPOC queue before publishing.');

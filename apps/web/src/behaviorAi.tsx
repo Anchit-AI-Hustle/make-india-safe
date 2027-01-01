@@ -35,28 +35,28 @@ interface ZoneMetrics {
 
 const BEHAVIOR_PILLARS = [
   {
-    name: 'Body Movements & Posture Kinetics',
-    status: 'Active On-Device',
-    tone: 'st-resolved',
-    detail: 'Tracks kinetic energy spikes, sudden posture collapse (fallen person), rapid approach/chase velocity, and zone dwell-time loitering.',
+    name: 'Falls and movement',
+    status: 'Recorded clips only',
+    tone: 'test',
+    detail: 'Recorded clips are checked for people who appear to have fallen. The live camera below measures movement only.',
   },
   {
     name: 'Physical Actions & Crowd Interactions',
-    status: 'Active On-Device',
-    tone: 'st-resolved',
-    detail: 'Uses D-FINE object detection and temporal tracking to flag altercations, sudden crowd surges, perimeter intrusion, and road hazards.',
+    status: 'Recorded clips only',
+    tone: 'test',
+    detail: 'Recorded clips are checked for fights, crowding, restricted areas and road hazards. Fights are often missed: about 1 in 3 were found in CCTV tests.',
   },
   {
     name: 'Expression & Distress Cues',
     status: 'Human-Gated Assist',
     tone: 'test',
-    detail: 'Flags upper-body/facial agitation and panic gestures for human operator inspection. Zero facial recognition and zero biometric identity storage.',
+    detail: 'Shouting and screaming can be found in the sound of a recorded clip. Faces and expressions are not analysed.',
   },
   {
     name: 'Lip-Activity & All-Languages Verbal Screener',
     status: 'Human-Gated Assist',
     tone: 'test',
-    detail: 'Fuses visual mouth/head agitation kinetics with consented multilingual speech screening (30+ languages + optional BYOK universal-language LLM). Silent CCTV lip-reading is never claimed as word-accurate transcription.',
+    detail: 'Checks consented speech or typed text for worrying words in 30+ languages. It does not read lips.',
   },
 ] as const;
 
@@ -67,7 +67,7 @@ export function BehaviorAiPage() {
   const [sensitivity, setSensitivity] = useState(60);
   const [metrics, setMetrics] = useState<ZoneMetrics>({ upper: 0, torso: 0, lower: 0, risk: 0, signal: 'Standby' });
   const [history, setHistory] = useState<number[]>(Array(32).fill(0));
-  const [log, setLog] = useState<string[]>(['Behavioral Kinetics & Threat Anticipation Engine ready (on-device, zero biometric profiling).']);
+  const [log, setLog] = useState<string[]>(['Ready. Everything here runs on this device.']);
   const [escalateMsg, setEscalateMsg] = useState('');
 
   // File AI analysis state
@@ -208,11 +208,11 @@ export function BehaviorAiPage() {
       const lower = norm(lowSum);
       const risk = Math.min(100, Math.round(torso * 0.5 + upper * 0.25 + lower * 0.25));
 
-      let signal = 'Normal ambient movement';
-      if (torso >= 65 && upper >= 45) signal = 'HIGH: Rapid upper-body & action surge (possible altercation/distress)';
-      else if (torso >= 55) signal = 'ELEVATED: Sudden physical action / arm-motion spike';
-      else if (upper >= 55) signal = 'NOTICE: High facial/head & speech-activity agitation (human review)';
-      else if (lower >= 60) signal = 'ELEVATED: Rapid approach / crowd movement surge';
+      let signal = 'Little movement';
+      if (torso >= 65 && upper >= 45) signal = 'A lot of movement in the top and middle of the picture';
+      else if (torso >= 55) signal = 'A lot of movement in the middle of the picture';
+      else if (upper >= 55) signal = 'A lot of movement in the top of the picture';
+      else if (lower >= 60) signal = 'A lot of movement in the bottom of the picture';
 
       setMetrics({ upper, torso, lower, risk, signal });
       setHistory((prevH) => [...prevH.slice(1), risk]);
@@ -220,7 +220,7 @@ export function BehaviorAiPage() {
       if (risk >= 60 && now - lastAlertAt > 4000) {
         lastAlertAt = now;
         const ts = new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour12: false });
-        setLog((prevL) => [`${ts} IST | RISK ${risk}/100 | ${signal}`, ...prevL.slice(0, 9)]);
+        setLog((prevL) => [`${ts} IST | MOVEMENT ${risk}/100 | ${signal}`, ...prevL.slice(0, 9)]);
       }
     };
 
@@ -237,7 +237,7 @@ export function BehaviorAiPage() {
       setTimeout(() => {
         if (videoRef.current) videoRef.current.srcObject = stream;
       }, 40);
-      setLog((l) => [`${new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour12: false })} IST | Live behavioral kinetics scanner started.`, ...l]);
+      setLog((l) => [`${new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour12: false })} IST | Camera started.`, ...l]);
     } catch {
       setCamErr('Could not access camera. Check browser camera permission or upload a video clip below.');
     }
@@ -247,13 +247,10 @@ export function BehaviorAiPage() {
     setEscalateMsg('Creating operator-review incident in Control Room...');
     try {
       const r = await api.post<{ id: string; ref?: string }>('/incidents', {
-        category: 'assault',
-        severity: metrics.risk >= 70 ? 'critical' : 'high',
-        origin: 'analysis',
-        place: 'Live Behavioral Kinetics Feed (India Command)',
-        summary: `Anticipatory behavioral alert (Risk ${metrics.risk}/100): ${metrics.signal}. Upper=${metrics.upper}%, Action=${metrics.torso}%, Movement=${metrics.lower}%. Requires human verification.`,
-        lat: 28.5417,
-        lon: 77.2387,
+        category: 'other',
+        severity: 'medium',
+        place: 'Device camera, place not recorded',
+        summary: `Sent by staff from the live movement meter. Movement ${metrics.risk}/100: ${metrics.signal}. This measures movement only and does not recognise what happened.`,
       });
       setEscalateMsg(`Escalated to Control Room (${r.ref || r.id}). Opening incident for human verification...`);
       setTimeout(() => go(`/control/incidents/${r.id}`), 700);
@@ -292,10 +289,10 @@ export function BehaviorAiPage() {
   return (
     <Page
       title="Behavioral & Threat-Anticipation AI"
-      lead="On-device body-movement kinetics, physical action detection, vocal/distress cues, and human-gated crime anticipation without facial recognition."
+      lead="Check a recorded clip for falls, fights and shouting, or watch how much a live picture is moving. No face recognition, and no prediction of crime."
     >
       <p className="note warn">
-        <strong>Lawful &amp; Scientific Safeguard (Article 21):</strong> This console analyses observable physical actions, body-movement kinetics, and optional vocal-distress audio cues on-device to alert human operators early. It performs <strong>no facial recognition</strong>, stores <strong>no biometric identity</strong>, and never triggers automated enforcement without human verification.
+        <strong>Lawful &amp; Scientific Safeguard (Article 21):</strong> This page checks clips you choose, on this device, and a person must judge every result. It performs <strong>no facial recognition</strong>, stores <strong>no biometric identity</strong>, and never triggers automated enforcement without human verification.
       </p>
 
       <div className="cards">
@@ -313,15 +310,16 @@ export function BehaviorAiPage() {
       <div className="two">
         <section className="card">
           <div className="row between">
-            <h2>Live Camera Behavioral Kinetics Scanner</h2>
-            <span className={`tag ${metrics.risk >= 60 ? 'st-new' : 'st-resolved'}`}>RISK {metrics.risk}/100</span>
+            <h2>Live camera movement meter</h2>
+            <span className={`tag ${metrics.risk >= 60 ? 'st-new' : 'st-resolved'}`}>MOVEMENT {metrics.risk}/100</span>
           </div>
           <div className="row">
             {!liveOn
-              ? <button type="button" className="btn primary" onClick={() => void startLive()}>Start Live Kinetics Camera</button>
+              ? <button type="button" className="btn primary" onClick={() => void startLive()}>Start camera</button>
               : <button type="button" className="btn danger" onClick={stopLive}>Stop Camera</button>}
-            <button type="button" className="btn" onClick={() => void escalateToControl()}>Escalate to Control Room</button>
+            <button type="button" className="btn" disabled={!liveOn} onClick={() => void escalateToControl()}>Escalate to Control Room</button>
           </div>
+          <p className="hint">This measures how much the picture changes. It cannot tell a fight from a passing car, so judge what you see yourself.</p>
           {camErr && <p className="note bad" role="alert">{camErr}</p>}
           {escalateMsg && <p className="note good" role="status">{escalateMsg}</p>}
           {liveOn && <video ref={videoRef} autoPlay playsInline muted className="live" />}
@@ -333,14 +331,14 @@ export function BehaviorAiPage() {
           </div>
 
           <dl className="facts">
-            <dt>Upper / Expression &amp; Lip-Activity Cue</dt><dd>{metrics.upper}%</dd>
-            <dt>Torso &amp; Arms / Physical Action</dt><dd>{metrics.torso}%</dd>
-            <dt>Lower / Stance &amp; Crowd Movement</dt><dd>{metrics.lower}%</dd>
+            <dt>Top third of the picture</dt><dd>{metrics.upper}%</dd>
+            <dt>Middle third</dt><dd>{metrics.torso}%</dd>
+            <dt>Bottom third</dt><dd>{metrics.lower}%</dd>
             <dt>Current Assessment</dt><dd><strong>{metrics.signal}</strong></dd>
           </dl>
 
           <figure className="bars">
-            <svg viewBox="0 0 320 74" role="img" aria-label="Live behavioral motion risk timeline">
+            <svg viewBox="0 0 320 74" role="img" aria-label="Movement over time">
               {history.map((v, i) => {
                 const h = Math.max(2, (v / 100) * 64);
                 return <rect key={i} x={i * 10 + 1} y={68 - h} width={8} height={h} rx="1" />;
@@ -393,14 +391,14 @@ export function BehaviorAiPage() {
           <div>
             <h2>All-Languages Verbal-Cue, Distress &amp; Threat-Escalation Screener</h2>
             <p className="hint">
-              Pairs visual lip-activity kinetics with consented on-device speech recognition across 30+ Indian &amp; global languages (plus any BCP-47 locale or optional BYOK LLM for any language/dialect on Earth).
+              Typed text is checked on this device in 30+ languages. If you use the microphone, your browser may send the sound to its maker, such as Google, to turn it into text. Use it only with the speaker's consent.
             </p>
           </div>
-          <span className="tag st-resolved">Zero Raw Audio Upload</span>
+          <span className="tag test">Microphone uses your browser's speech service</span>
         </div>
 
         <p className="note warn">
-          <strong>Honest Scientific &amp; Ethical Boundary:</strong> Silent visual-only lip-reading cannot reliably transcribe arbitrary speech across all Earth languages from CCTV angles. Visual mouth/head kinetics measure <em>agitation cadence</em>, while word-level screening below uses consented audio or transcripts. Depressive or self-harm language is <strong>never</strong> treated as a crime - it routes strictly to compassionate crisis care (Tele-MANAS 14416 / 108).
+          <strong>Honest Scientific &amp; Ethical Boundary:</strong> Silent visual-only lip-reading cannot reliably transcribe arbitrary speech across all Earth languages from CCTV angles. This page does not read lips; it uses only consented speech or typed text. Depressive or self-harm language is <strong>never</strong> treated as a crime - it routes strictly to compassionate crisis care (Tele-MANAS 14416 / 108).
         </p>
 
         <div className="two">
@@ -431,7 +429,7 @@ export function BehaviorAiPage() {
 
         <div className="row">
           {!micOn
-            ? <button type="button" className="btn" onClick={startMic}>Start Consented Mic ({customLang.trim() || lang})</button>
+            ? <button type="button" className="btn" disabled={!liveOn} onClick={startMic}>Start Consented Mic ({customLang.trim() || lang})</button>
             : <button type="button" className="btn danger" onClick={stopMic}>Stop Mic</button>}
           <button type="button" className="btn primary" onClick={runOfflineScreen}>Screen Offline (30+ Scripts)</button>
           <button type="button" className="btn" disabled={byokBusy} onClick={() => void runByokUniversal()}>

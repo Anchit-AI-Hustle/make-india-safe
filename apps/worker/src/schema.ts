@@ -45,5 +45,6 @@ export const MIGRATIONS: string[][] = [
     `CREATE TABLE IF NOT EXISTS spoc_cases (id TEXT PRIMARY KEY, org_id TEXT REFERENCES organisations(id), trigger_key TEXT NOT NULL, severity TEXT NOT NULL CHECK (severity IN ('LOW','ELEVATED','CRITICAL')), place TEXT NOT NULL DEFAULT '', region TEXT NOT NULL DEFAULT 'IN' CHECK (region = 'IN'), summary TEXT NOT NULL, agents_json TEXT NOT NULL DEFAULT '[]', sop_json TEXT NOT NULL DEFAULT '{}', consensus_score REAL NOT NULL DEFAULT 0, conflict_score REAL NOT NULL DEFAULT 0, blind_spot_flag INTEGER NOT NULL DEFAULT 1, state TEXT NOT NULL CHECK (state IN ('pending_spoc','approved','rejected','published')), state_version INTEGER NOT NULL DEFAULT 1, created_by TEXT REFERENCES users(id), decided_by TEXT REFERENCES users(id), decision_note TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, published_at INTEGER)`,
     `CREATE INDEX IF NOT EXISTS spoc_cases_state ON spoc_cases(state, updated_at DESC)`,
   ],
+  [`ALTER TABLE spoc_cases ADD COLUMN synthetic INTEGER NOT NULL DEFAULT 0`],
 ];
 

@@ -1,14 +1,14 @@
 # Deploying
 
-The product is one Cloudflare Worker backed by Cloudflare D1 (zero Durable Objects, 100% compatible with Cloudflare Workers Free tier).
+The product is one Cloudflare Worker with one SQLite Durable Object as its database. Both are available on the Cloudflare Workers Free plan. Deploying creates the database, so there is nothing to set up first and no D1 slot is used.
+
+Where the site is served by Cloudflare Pages alone, there is no database: the public pages work, and the control room says it is not connected.
 
 ## With Wrangler
 
 ```bash
 npm ci && npm run typecheck && npm run build
 npx wrangler login
-npx wrangler d1 create make-india-safe-db
-# Put the returned database_id into wrangler.jsonc under d1_databases[0].database_id
 npx wrangler deploy
 APP_SECRET=$(openssl rand -base64 32); echo "$APP_SECRET"      # save this in a password manager now
 printf %s "$APP_SECRET" | npx wrangler secret put APP_SECRET
@@ -18,7 +18,7 @@ Set `APP_SECRET` before anyone signs in, and never change it afterwards. Cloudfl
 
 ### Optional Assessment Agent LLM Key
 
-Assessment Agent (Chat, Talk, and Call) works out of the box with a deterministic `grounded-local` engine backed by D1 incident/evidence records and `eval/results/*.json` metrics. To enable natural-language LLM responses grounded in those same records, configure any one of the optional secrets:
+Assessment Agent (Chat, Talk, and Call) works out of the box with a deterministic `grounded-local` engine backed by stored incident/evidence records and `eval/results/*.json` metrics. To enable natural-language LLM responses grounded in those same records, configure any one of the optional secrets:
 
 ```bash
 npx wrangler secret put GEMINI_API_KEY
@@ -36,7 +36,7 @@ Open `/setup` and enter the one-time code. Only its hash is in `wrangler.jsonc`.
 
 ## Check it
 
-1. `/api/v1/health` answers `{"ok":true,"storage":"d1",...}`.
+1. `/api/v1/health` answers `{"ok":true,"storage":"sqlite",...}`.
 2. `/gods-eye` loads the God's Eye India-First & Global Triangulation Grid, HD zoom 2-22 map, and embedded Real Street View 360.
 3. `/agent` opens Assessment Agent (Chat, Talk, and Call) with grounded Q&A and 112 emergency detection.
 4. `/api/v1/session` answers `{"signedIn":false}`.

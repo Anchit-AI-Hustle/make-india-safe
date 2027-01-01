@@ -45,7 +45,7 @@ or persistent personal profile exists in this path.
 
 ## SPOC state machine
 
-`apps/worker` stores the queue in SQLite (D1) with an immutable audit log:
+`apps/worker` stores the queue in SQLite with an immutable audit log:
 
     pending_spoc -> approved -> published
     pending_spoc -> rejected

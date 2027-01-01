@@ -122,7 +122,7 @@ export function Notices() {
       title: `${f.id}: ${f.name}`, text: `${f.city}, ${f.country} (${f.provider.toUpperCase()})`, size: 5,
     })),
     ...CORRIDOR_NODES.map((n): Pin => ({
-      id: `cor/${n.id}`, lat: n.lat, lon: n.lon, tone: n.region === 'india' ? 'camera' : 'info',
+      id: `cor/${n.id}`, lat: n.lat, lon: n.lon, tone: 'info',
       title: `${n.id}: ${n.name}`, text: `${n.city}, ${n.country} (${n.auth})`, size: 6, bearing: n.bearing,
     })),
   ], [liveNet.feeds]);
@@ -135,19 +135,19 @@ export function Notices() {
     if (n) go(`/gods-eye?lat=${n.lat}&lon=${n.lon}&label=${encodeURIComponent(`${n.id} - ${n.name}`)}`);
   };
 
-  return <Page title="Make India Safe Command" lead={d.data?.welcome || "India-only real-time CCTV network, God's Eye satellite view, Dual-Cam SPOC triage, Suraksha Sahayak (Chat/Talk/Call), Crime Ops, Crash Studio, X-Ray screening, 112 dispatch, and public safety notices."}>
+  return <Page title="Make India Safe Command" lead={d.data?.welcome || "God's Eye satellite view, Dual-Cam SPOC triage, Suraksha Sahayak (Chat/Talk/Call), Crime Ops, Crash Studio, X-Ray screening, 112 dispatch, and public safety notices."}>
     <dl className="figures">
       <div><dt>Live CCTV feeds online</dt><dd><Link to="/cameras">{liveNet.loading ? '...' : liveNet.feeds.length}</Link></dd></div>
-      <div><dt>India primary corridors</dt><dd><Link to="/gods-eye">{indiaCams.length}</Link></dd></div>
+      <div><dt>Map viewpoints</dt><dd><Link to="/gods-eye">{indiaCams.length}</Link></dd></div>
       <div className={pendingCases > 0 ? 'hot' : ''}><dt>Open incidents</dt><dd><Link to="/crime-ops">{pendingCases}</Link></dd></div>
-      <div><dt>e-Challans issued</dt><dd><Link to="/crime-ops">{challans}</Link></dd></div>
+      <div><dt>Draft challans</dt><dd><Link to="/crime-ops">{challans}</Link></dd></div>
     </dl>
 
     <section className="card">
       <div className="row between">
         <div>
           <h2>God's Eye Quick Acquire &amp; Live Full Map</h2>
-          <p className="hint">Search any Indian street, Indian shorthand (GK-2, BKC, CP), Camera ID, or Demo Plate, or zoom straight into the full satellite map below.</p>
+          <p className="hint">Search any Indian street, Indian shorthand (GK-2, BKC, CP), Camera ID, or zoom straight into the full satellite map below.</p>
         </div>
         <Link className="btn primary" to="/gods-eye">Open Full God's Eye</Link>
       </div>
@@ -155,7 +155,7 @@ export function Notices() {
         <input
           style={{ flex: '1 1 16rem', width: 'auto' }}
           aria-label="Quick search God's Eye target"
-          placeholder="Try GK-2, BKC, CP, IND-DEL-01, DL-3C-AX-4821..."
+          placeholder="Try GK-2, BKC, CP, IND-DEL-01..."
           value={quickQ}
           onChange={(e) => setQuickQ(e.target.value)}
         />
@@ -239,7 +239,7 @@ export function Notices() {
       </section>
       <section className="card">
         <div className="row between"><h2>Crime Ops Pipeline</h2><span className="tag st-new">{pendingCases} open</span></div>
-        <p className="hint">Human-gated verification, MV Act e-Challans, BSA Sec 63 SHA-256 e-FIR digests, 112 help dispatch, and audit logging.</p>
+        <p className="hint">Check incidents and prepare draft challans and FIR notes, with an audit log. Nothing is sent to the police.</p>
         <Link className="btn primary" to="/crime-ops">Open Crime Ops</Link>
       </section>
       <section className="card">
@@ -342,7 +342,7 @@ export function GodsEyePublic() {
 
   const allMapNodes = useMemo(() => [...liveNodes, ...CORRIDOR_NODES], [liveNodes]);
   const pins = useMemo<Pin[]>(() => allMapNodes.map((n): Pin => ({
-    id: n.id, lat: n.lat, lon: n.lon, tone: n.region === 'cctv-live' || n.region === 'india' ? 'camera' : 'info',
+    id: n.id, lat: n.lat, lon: n.lon, tone: n.region === 'cctv-live' ? 'camera' : 'info',
     title: `${n.id}: ${n.name}`, text: `${n.city}, ${n.country} (${n.auth})`, size: n.region === 'cctv-live' ? 5 : 6, bearing: n.bearing || undefined,
   })), [allMapNodes]);
 
@@ -355,7 +355,7 @@ export function GodsEyePublic() {
 
   return <Page
     title="God's Eye View"
-    lead="Authorised India CCTV networks, India ICCC corridors, Satellite HD, FoV cones, frame capture, and Street View 360. India only."
+    lead="Satellite map and Street View for places in India. Live pictures appear only for cameras whose owners connect them."
     actions={
       <div className="seg" role="group" aria-label="God's Eye layout mode">
         <button aria-pressed={layout === 'split'} onClick={() => setLayout('split')}>Split View</button>
