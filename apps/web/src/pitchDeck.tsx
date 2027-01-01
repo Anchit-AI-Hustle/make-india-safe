@@ -1,0 +1,240 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router';
+import './pitchDeck.css';
+
+type Card = { title: string; text: string };
+type Slide = {
+  kicker: string;
+  title: string;
+  lead: string;
+  cards?: Card[];
+  stats?: { value: string; label: string }[];
+  points?: string[];
+  note?: string;
+  hero?: boolean;
+};
+
+const SLIDES: Slide[] = [
+  {
+    hero: true,
+    kicker: 'Make India Safe',
+    title: 'Order without fear. Peace through preparedness.',
+    lead: 'A human-verified public safety platform for India. Authorised cameras and citizen reports surface possible danger early, a trained person checks every alert, and the right team is sent with a clear record of what happened and why.',
+    cards: [
+      { title: 'The vision', text: 'Streets, highways, campuses and public places where rules are visible, help arrives sooner, and everyday management runs on facts instead of panic, rumour and phone calls.' },
+      { title: 'The promise', text: 'Technology watches for patterns. People make the decisions. Nothing is treated as an offence, and nobody is sent, until a person has verified it.' },
+      { title: 'The result we want', text: 'More order. More discipline. More peace of mind. And safety management that is simpler for every city, institution and community that adopts it.' },
+    ],
+    note: 'By Anchit Tandon. This platform does not replace 112. In an emergency, always call 112.',
+  },
+  {
+    kicker: 'Why India needs this',
+    title: 'The cost of reacting late is measured in lives.',
+    lead: 'India does not lack cameras, control rooms or brave responders. It lacks one calm, shared picture of danger as it develops, early enough to prevent harm instead of only recording it.',
+    stats: [
+      { value: '4,87,707', label: 'road accidents recorded in India in 2024' },
+      { value: '1,77,175', label: 'people killed on Indian roads in 2024, about 485 every day' },
+      { value: '62.41 lakh', label: 'cognisable crimes registered in India in 2023' },
+      { value: '112', label: 'one national emergency number, already in place through ERSS' },
+    ],
+    note: 'Sources: Ministry of Road Transport and Highways, Road Accidents in India 2024; National Crime Records Bureau, Crime in India 2023; Ministry of Home Affairs, ERSS-112. Registered crime is not all crime, which is part of the problem.',
+  },
+  {
+    kicker: 'The real problem',
+    title: 'Safety today is fragmented, manual and reactive.',
+    lead: 'Each part of the system works hard. The parts rarely work as one. That gap is where minutes, evidence and trust are lost.',
+    cards: [
+      { title: 'Cameras record, nobody sees', text: 'Footage is usually searched after an incident. A fire, a fall, a wrong-way vehicle or a crowd surge can grow unseen while a wall of screens shows everything and highlights nothing.' },
+      { title: 'Reports arrive incomplete', text: 'A caller in distress may not know the exact location, severity or what help is needed. Operators rebuild the picture by phone while the situation moves.' },
+      { title: 'Management runs on noise', text: 'Incidents live in registers, chats and memory. Supervisors cannot easily see what is open, what is late, what keeps repeating, or which junction, gate or corridor needs fixing first.' },
+      { title: 'The public hears rumours first', text: 'When verified information is slow, fear fills the gap. Crowds gather, traffic blocks responders, and a manageable incident becomes a disorderly one.' },
+    ],
+  },
+  {
+    kicker: 'The vision',
+    title: 'A disciplined safety layer for everyday India.',
+    lead: 'Imagine every authorised camera, guard post, control room and citizen report feeding one orderly queue. Possible danger is spotted early, checked by a person, assigned to a named responder, and closed with a record. That is the whole idea.',
+    cards: [
+      { title: 'Order', text: 'One queue, one map, one status for every incident: new, verified, assigned, acknowledged, on scene, resolved. No incident hides in a chat thread.' },
+      { title: 'Discipline', text: 'The same rules apply to everyone, every time. Escalation timers, named owners and an audit record make follow-through a habit, not a favour.' },
+      { title: 'Peace', text: 'Earlier warnings and verified public notices mean fewer surprises, fewer crowds, fewer rumours. Calm is a safety feature.' },
+      { title: 'Easier management', text: 'Leaders see hotspots, response times and repeat causes at a glance, so budgets go to the gate, junction or corridor that actually needs them.' },
+    ],
+  },
+  {
+    kicker: 'How it works',
+    title: 'Detect. Verify. Respond. Learn.',
+    lead: 'Four steps, with a human gate in the middle. The system is built so that speed never removes judgement.',
+    cards: [
+      { title: '1. Detect, on the device', text: 'Authorised cameras and recordings are analysed where the footage already is, in the browser or by an edge runner beside the camera. Footage stays put. Only the event and chosen evidence stills travel.' },
+      { title: '2. Verify, by a person', text: 'Every alert is an observation for an operator to check, never a finding that an offence happened. Nothing can be assigned before a person verifies it.' },
+      { title: '3. Respond, with ownership', text: 'A verified incident is assigned to a named responder, acknowledged, tracked on scene and resolved. Unchecked or unacknowledged incidents escalate automatically by severity.' },
+      { title: '4. Learn, and inform', text: 'Repeat locations and causes become visible. Administrators publish only the notices the public needs, so people can avoid danger without panic.' },
+    ],
+  },
+  {
+    kicker: 'What is already built',
+    title: 'This is a working platform, not a slideware idea.',
+    lead: 'The core system exists today and can be explored on this site. It is a built platform awaiting its first staffed pilot, and the deck is honest about that line.',
+    cards: [
+      { title: 'Vision and sound engine', text: 'On-device detection for people, vehicles, animals, bags, fire and smoke, plus rule-based checks such as wrong-way driving, congestion, restricted areas, crowd movement and possible falls.' },
+      { title: 'Control room', text: 'Incident triage, camera and people management, role-based access for administrators, supervisors, operators, responders and auditors, and a tamper-evident audit record.' },
+      { title: "God's Eye map and CCTV wall", text: 'An India-first satellite and corridor map with live public camera feeds, so an operator can move from an alert to the place itself in seconds.' },
+      { title: 'Public layer', text: 'Citizen hazard reporting, safety guides, emergency numbers, privacy information and an assessment agent that answers questions from the platform records.' },
+    ],
+    note: 'Also built: road-safety, crash-analysis, sensor and dispatch modules, and a public app for Android and iOS. Explore them from the home page.',
+  },
+  {
+    kicker: 'Where it fits',
+    title: 'One system, many places that need order.',
+    lead: 'Anywhere people gather, move or wait, the same pattern applies: see early, verify calmly, respond with ownership, learn from every incident.',
+    cards: [
+      { title: 'Cities and municipalities', text: 'Junctions, markets, bus stands and public corridors. Spot congestion, blocked emergency access, fires and crowd surges before they cascade.' },
+      { title: 'Highways and corridors', text: 'Wrong-way vehicles, stationary vehicles, near misses and crashes on stretches where minutes decide outcomes and patrols cannot be everywhere.' },
+      { title: 'Campuses, hospitals, malls', text: 'Gates, parking, lobbies and restricted areas. A small security team gains a second pair of eyes that never blinks, with a record of every decision.' },
+      { title: 'Events and gatherings', text: 'Crowd size and sudden movement, unattended bags and blocked exits, watched continuously so organisers can act while there is still room to act.' },
+    ],
+  },
+  {
+    kicker: 'What changes when it is used well',
+    title: 'Management becomes easier because reality becomes visible.',
+    lead: 'The deepest benefit is not any single alert. It is that safety stops being guesswork.',
+    points: [
+      'Supervisors start the day with one truth: what is open, what is late, what escalated, and who owns it.',
+      'Repeat hotspots get fixed at the root: lighting, signage, road design, staffing or enforcement, chosen from evidence.',
+      'Responders arrive knowing what was verified, where exactly, and what to expect, instead of discovering it on arrival.',
+      'Citizens get verified notices early, so they reroute, stay clear and stay calm. Order protects the response itself.',
+      'Every decision leaves a record, so good work is recognised, mistakes are corrected, and trust can be audited.',
+      'Discipline compounds: when rules are seen to apply fairly and consistently, everyday behaviour improves on its own.',
+    ],
+  },
+  {
+    kicker: 'Trust by design',
+    title: 'Safety that respects the people it protects.',
+    lead: 'A system India can trust must be restrained by design, not by promise. These limits are built in, and they are a feature of the pitch, not fine print.',
+    cards: [
+      { title: 'No identification', text: 'No face recognition, no number-plate reading, no identity matching. The system watches for danger patterns, not for who people are.' },
+      { title: 'Authorised cameras only', text: 'A camera needs a named owner and a stated legal basis before it can connect. Footage is analysed where it lives, and evidence access is recorded.' },
+      { title: 'Nothing public by default', text: 'Each public section and notice is switched on by an administrator. The public sees only what helps them stay safe.' },
+      { title: 'Humans stay in charge', text: 'No fines, challans or FIRs are produced by the platform, and it does not contact emergency services. It supports the people and systems, including 112, that already hold that authority.' },
+    ],
+    note: 'Each deployment should be reviewed against the Digital Personal Data Protection Act 2023 and the surveillance and evidence law that applies to the organisation using it.',
+  },
+  {
+    kicker: 'Honest evidence',
+    title: 'Measured where it counts, candid where it is not yet.',
+    lead: 'Trust is earned by publishing the numbers, including the weak ones. Every alert remains an observation for a person to check.',
+    stats: [
+      { value: '94.5%', label: 'fire recall on held-out pictures, with 87.7% precision' },
+      { value: '95.4%', label: 'smoke recall on held-out pictures, with 81.5% precision' },
+      { value: '0.561', label: 'AP50 for people, vehicles, animals and bags on 600 COCO photos' },
+      { value: 'Off by default', label: 'collision detection, until it earns its place on real footage' },
+    ],
+    note: 'Fire and smoke were measured on pictures from the collection they were trained on, and night, rain, fog and Indian street cameras still need measurement. That calibration is exactly what a first pilot is for.',
+  },
+  {
+    kicker: 'The pilot',
+    title: 'Start with one corridor. Prove it in 90 days.',
+    lead: 'We do not ask India to change at once. We ask one city, campus or corridor to run a measured pilot, with success defined before the first camera connects.',
+    cards: [
+      { title: 'Days 1 to 30: set the baseline', text: 'Choose one corridor or site, connect authorised cameras, record current response times and incident patterns, and calibrate detection on local footage, including night and rain.' },
+      { title: 'Days 31 to 60: run it live', text: 'Train operators and responders, run the verify and assign workflow daily, publish verified public notices, and tune alert thresholds to keep false alarms low.' },
+      { title: 'Days 61 to 90: judge the evidence', text: 'Compare detection time, verification time, response time, false-alert rate and repeat hotspots against the baseline. Publish the results, good or bad.' },
+      { title: 'Then scale what worked', text: 'Extend corridor by corridor, district by district. The architecture already separates organisations and roles, so growth does not mean losing control.' },
+    ],
+  },
+  {
+    kicker: 'The ask',
+    title: 'Help us make the first place in India measurably safer.',
+    lead: 'The platform is built. What it needs now is a real place, real cameras with permission, and people willing to run it properly for 90 days.',
+    cards: [
+      { title: 'Pilot partners', text: 'A municipality, highway operator, campus, hospital or venue willing to host the first corridor and judge it on evidence.' },
+      { title: 'Camera owners', text: 'Organisations with authorised cameras and a lawful basis to use them for safety, starting small and in the open.' },
+      { title: 'Mentors and reviewers', text: 'Operators, lawyers, engineers and safety professionals to challenge the system before India is asked to trust it.' },
+      { title: 'Citizens', text: 'Report hazards, read the guides, and hold us to the standard on this page: order without fear, peace through preparedness.' },
+    ],
+    note: 'Explore the live platform from the home page, or report a non-emergency hazard. In an emergency, always call 112.',
+  },
+];
+
+export function PitchDeckPage() {
+  const [index, setIndex] = useState(0);
+  const last = SLIDES.length - 1;
+  const go = useCallback((next: number) => setIndex(Math.min(last, Math.max(0, next))), [last]);
+
+  useEffect(() => {
+    document.title = 'Pitch Deck | Make India Safe';
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'ArrowRight' || event.key === 'PageDown' || event.key === ' ') { event.preventDefault(); go(index + 1); }
+      if (event.key === 'ArrowLeft' || event.key === 'PageUp') { event.preventDefault(); go(index - 1); }
+      if (event.key === 'Home') go(0);
+      if (event.key === 'End') go(last);
+    };
+    addEventListener('keydown', onKey);
+    return () => { removeEventListener('keydown', onKey); document.title = 'Make India Safe'; };
+  }, [go, index, last]);
+
+  const slide = SLIDES[index] ?? SLIDES[0]!;
+
+  return (
+    <div className="pitch">
+      <header className="pitch-top">
+        <Link to="/" className="pitch-brand">Make India Safe<small>Pitch deck</small></Link>
+        <div className="pitch-top-actions">
+          <span aria-live="polite">Slide {index + 1} of {SLIDES.length}</span>
+          <button type="button" onClick={() => window.print()}>Print or save PDF</button>
+          <a href="tel:112" className="pitch-call">Call 112</a>
+        </div>
+      </header>
+
+      <main className="pitch-stage">
+        {SLIDES.map((item, i) => (
+          <section key={item.title} className={`pitch-slide${item.hero ? ' hero' : ''}${i === index ? ' active' : ''}`} aria-hidden={i !== index}>
+            <p className="pitch-kicker">{item.kicker}</p>
+            <h1>{item.title}</h1>
+            <p className="pitch-lead">{item.lead}</p>
+            {item.stats && (
+              <dl className="pitch-stats">
+                {item.stats.map((stat) => (
+                  <div key={stat.label}><dt>{stat.label}</dt><dd>{stat.value}</dd></div>
+                ))}
+              </dl>
+            )}
+            {item.cards && (
+              <div className="pitch-cards">
+                {item.cards.map((card) => (
+                  <article key={card.title}><h2>{card.title}</h2><p>{card.text}</p></article>
+                ))}
+              </div>
+            )}
+            {item.points && (
+              <ul className="pitch-points">
+                {item.points.map((point) => <li key={point}>{point}</li>)}
+              </ul>
+            )}
+            {item.note && <p className="pitch-note">{item.note}</p>}
+            {i === last && (
+              <p className="pitch-cta">
+                <Link to="/">Explore the live platform</Link>
+                <Link to="/report">Report a hazard</Link>
+                <Link to="/privacy">Read the privacy protections</Link>
+              </p>
+            )}
+          </section>
+        ))}
+      </main>
+
+      <nav className="pitch-nav" aria-label="Pitch deck slides">
+        <button type="button" onClick={() => go(index - 1)} disabled={index === 0}>Previous</button>
+        <div className="pitch-dots">
+          {SLIDES.map((item, i) => (
+            <button key={item.title} type="button" aria-label={`Go to slide ${i + 1}: ${item.kicker}`} aria-current={i === index || undefined} className={i === index ? 'on' : ''} onClick={() => go(i)} />
+          ))}
+        </div>
+        <span className="pitch-hint">Use arrow keys</span>
+        <button type="button" onClick={() => go(index + 1)} disabled={index === last}>Next</button>
+      </nav>
+      <p className="sr" role="status">Now showing slide {index + 1}: {slide.kicker}. {slide.title}</p>
+    </div>
+  );
+}
