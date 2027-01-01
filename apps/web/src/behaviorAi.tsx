@@ -4,7 +4,26 @@ import { analyse } from '@mis/engine';
 import { loadModels, openFile } from '@mis/engine/browser';
 import { EVENT_TYPES, type EngineEvent } from '@mis/engine/contract';
 import { api } from './api.ts';
+import { screenMultilingualCue, screenWithByokUniversalLlm, SPEECH_LANGUAGES, type CueAssessment } from './multilingualCues.ts';
 import { Page, Sev } from './ui.tsx';
+
+type SpeechRecLike = {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  onresult: ((e: { results: ArrayLike<{ 0: { transcript: string }; isFinal: boolean }> }) => void) | null;
+  onerror: ((e: { error: string }) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+  abort: () => void;
+};
+
+function getSpeechCtor(): (new () => SpeechRecLike) | null {
+  if (typeof window === 'undefined') return null;
+  const w = window as unknown as Record<string, unknown>;
+  return (w['SpeechRecognition'] || w['webkitSpeechRecognition'] || null) as (new () => SpeechRecLike) | null;
+}
 
 interface ZoneMetrics {
   upper: number;   // Head / expression / lip-activity region motion (0-100)
@@ -34,10 +53,10 @@ const BEHAVIOR_PILLARS = [
     detail: 'Flags upper-body/facial agitation and panic gestures for human operator inspection. Zero facial recognition and zero biometric identity storage.',
   },
   {
-    name: 'Lip-Movement & Vocal Altercation Cues',
+    name: 'Lip-Activity & All-Languages Verbal Screener',
     status: 'Human-Gated Assist',
     tone: 'test',
-    detail: 'Combines visual speech/head agitation with optional YAMNet acoustic shouting/screaming detection. Silent lip-reading never triggers automated action.',
+    detail: 'Fuses visual mouth/head agitation kinetics with consented multilingual speech screening (30+ languages + optional BYOK universal-language LLM). Silent CCTV lip-reading is never claimed as word-accurate transcription.',
   },
 ] as const;
 
@@ -60,12 +79,81 @@ export function BehaviorAiPage() {
   const [fileErr, setFileErr] = useState('');
   const [events, setEvents] = useState<EngineEvent[] | null>(null);
 
+  // Multilingual verbal-cue & lip-activity fusion state
+  const [lang, setLang] = useState('hi-IN');
+  const [customLang, setCustomLang] = useState('');
+  const [micOn, setMicOn] = useState(false);
+  const [micErr, setMicErr] = useState('');
+  const [utterance, setUtterance] = useState('');
+  const [cueResult, setCueResult] = useState<CueAssessment | null>(null);
+  const [byokUrl, setByokUrl] = useState('https://api.otari.ai/api/v1');
+  const [byokModel, setByokModel] = useState('alibaba/qwen3.8-flash');
+  const [byokKey, setByokKey] = useState('');
+  const [byokBusy, setByokBusy] = useState(false);
+  const [byokErr, setByokErr] = useState('');
+
   const videoRef = useRef<HTMLVideoElement>(null);
   const workCanvasRef = useRef<HTMLCanvasElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const recRef = useRef<SpeechRecLike | null>(null);
   const prevFrameRef = useRef<Uint8ClampedArray | null>(null);
   const sensRef = useRef(sensitivity);
   sensRef.current = sensitivity;
+
+  const stopMic = () => {
+    try { recRef.current?.abort(); } catch { /* ignore */ }
+    recRef.current = null;
+    setMicOn(false);
+  };
+
+  const startMic = () => {
+    setMicErr('');
+    const Ctor = getSpeechCtor();
+    if (!Ctor) {
+      setMicErr('Browser speech recognition is unavailable here. Paste or type any utterance below to screen it across all languages.');
+      return;
+    }
+    const rec = new Ctor();
+    rec.lang = customLang.trim() || lang;
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.onresult = (e) => {
+      let combined = '';
+      for (let i = 0; i < e.results.length; i++) combined += (e.results[i]?.[0]?.transcript ?? '') + ' ';
+      const text = combined.trim();
+      setUtterance(text);
+      if (text) setCueResult(screenMultilingualCue(text));
+    };
+    rec.onerror = (e) => {
+      setMicErr(`Microphone speech recognition error: ${e.error}`);
+      setMicOn(false);
+    };
+    rec.onend = () => setMicOn(false);
+    recRef.current = rec;
+    setMicOn(true);
+    rec.start();
+  };
+
+  const runOfflineScreen = () => {
+    setByokErr('');
+    setCueResult(screenMultilingualCue(utterance));
+  };
+
+  const runByokUniversal = async () => {
+    if (!utterance.trim()) return;
+    if (!byokKey.trim()) {
+      setByokErr('Enter your own browser-local BYOK API key (Otari, OpenRouter, OpenAI, or Gemini-compatible) to run universal semantic analysis for any language on Earth.');
+      return;
+    }
+    setByokBusy(true); setByokErr('');
+    try {
+      setCueResult(await screenWithByokUniversalLlm(utterance, { baseUrl: byokUrl, apiKey: byokKey.trim(), model: byokModel }));
+    } catch (e) {
+      setByokErr(e instanceof Error ? e.message : 'BYOK universal language analysis failed.');
+    } finally {
+      setByokBusy(false);
+    }
+  };
 
   const stopLive = () => {
     streamRef.current?.getTracks().forEach((t) => t.stop());
@@ -75,7 +163,7 @@ export function BehaviorAiPage() {
     setMetrics({ upper: 0, torso: 0, lower: 0, risk: 0, signal: 'Standby' });
   };
 
-  useEffect(() => () => stopLive(), []);
+  useEffect(() => () => { stopLive(); stopMic(); }, []);
 
   useEffect(() => {
     if (!liveOn) return;
@@ -299,6 +387,90 @@ export function BehaviorAiPage() {
           )}
         </section>
       </div>
+
+      <section className="card">
+        <div className="row between">
+          <div>
+            <h2>All-Languages Verbal-Cue, Distress &amp; Threat-Escalation Screener</h2>
+            <p className="hint">
+              Pairs visual lip-activity kinetics with consented on-device speech recognition across 30+ Indian &amp; global languages (plus any BCP-47 locale or optional BYOK LLM for any language/dialect on Earth).
+            </p>
+          </div>
+          <span className="tag st-resolved">Zero Raw Audio Upload</span>
+        </div>
+
+        <p className="note warn">
+          <strong>Honest Scientific &amp; Ethical Boundary:</strong> Silent visual-only lip-reading cannot reliably transcribe arbitrary speech across all Earth languages from CCTV angles. Visual mouth/head kinetics measure <em>agitation cadence</em>, while word-level screening below uses consented audio or transcripts. Depressive or self-harm language is <strong>never</strong> treated as a crime - it routes strictly to compassionate crisis care (Tele-MANAS 14416 / 108).
+        </p>
+
+        <div className="two">
+          <div className="field">
+            <label htmlFor="bh-lang">Microphone speech language (30+ Indian &amp; World locales)</label>
+            <select id="bh-lang" value={lang} onChange={(e) => setLang(e.target.value)}>
+              {SPEECH_LANGUAGES.map((l) => (
+                <option key={l.code} value={l.code}>{l.label} ({l.code})</option>
+              ))}
+            </select>
+          </div>
+          <div className="field">
+            <label htmlFor="bh-custom-lang">Or any custom BCP-47 language tag (optional)</label>
+            <input id="bh-custom-lang" placeholder="e.g. ur-PK, sw-TZ, el-GR, he-IL, uk-UA..." value={customLang} onChange={(e) => setCustomLang(e.target.value)} />
+          </div>
+        </div>
+
+        <div className="field">
+          <label htmlFor="bh-utterance">Transcript or spoken utterance to screen</label>
+          <textarea
+            id="bh-utterance"
+            rows={3}
+            placeholder="Speak with the microphone or type/paste text in any language (Hindi, Tamil, Bengali, English, Arabic, Spanish, Japanese, etc.)..."
+            value={utterance}
+            onChange={(e) => setUtterance(e.target.value)}
+          />
+        </div>
+
+        <div className="row">
+          {!micOn
+            ? <button type="button" className="btn" onClick={startMic}>Start Consented Mic ({customLang.trim() || lang})</button>
+            : <button type="button" className="btn danger" onClick={stopMic}>Stop Mic</button>}
+          <button type="button" className="btn primary" onClick={runOfflineScreen}>Screen Offline (30+ Scripts)</button>
+          <button type="button" className="btn" disabled={byokBusy} onClick={() => void runByokUniversal()}>
+            {byokBusy ? 'Analysing via BYOK LLM...' : 'Analyse Any Language (BYOK LLM)'}
+          </button>
+        </div>
+        {micErr && <p className="note bad" role="alert">{micErr}</p>}
+        {byokErr && <p className="note bad" role="alert">{byokErr}</p>}
+
+        {cueResult && (
+          <div className={`note ${cueResult.pathway === 'clear' ? 'good' : cueResult.pathway === 'compassionate_care_14416' ? 'warn' : 'bad'}`} role="status">
+            <p><strong>{cueResult.label}</strong> ({cueResult.source === 'byok_universal_llm' ? 'BYOK Universal Language LLM' : 'Offline Multilingual Engine'})</p>
+            {cueResult.matchedCues.length > 0 && (
+              <p className="hint" style={{ marginTop: '.25rem' }}>Matched cue(s): <code>{cueResult.matchedCues.join(', ')}</code></p>
+            )}
+            <p style={{ marginTop: '.35rem' }}><strong>Recommended Right-Use Pathway:</strong> {cueResult.recommendedAction}</p>
+            <p className="hint" style={{ marginTop: '.25rem' }}><strong>Helplines:</strong> {cueResult.helplines.join(' | ')}</p>
+            <p className="hint" style={{ marginTop: '.25rem' }}>{cueResult.note}</p>
+          </div>
+        )}
+
+        <details>
+          <summary style={{ cursor: 'pointer', fontWeight: 600 }}>Optional BYOK Universal-Language Settings (7,000+ Languages / Dialects via Your Own Key)</summary>
+          <div className="two" style={{ marginTop: '.75rem' }}>
+            <div className="field">
+              <label htmlFor="bh-byok-url">OpenAI-compatible router URL</label>
+              <input id="bh-byok-url" value={byokUrl} onChange={(e) => setByokUrl(e.target.value)} />
+            </div>
+            <div className="field">
+              <label htmlFor="bh-byok-model">Model name</label>
+              <input id="bh-byok-model" value={byokModel} onChange={(e) => setByokModel(e.target.value)} />
+            </div>
+          </div>
+          <div className="field" style={{ marginTop: '.5rem' }}>
+            <label htmlFor="bh-byok-key">Your API key (stays in browser memory, never sent to Make India Safe servers)</label>
+            <input id="bh-byok-key" type="password" autoComplete="off" placeholder="sk-..." value={byokKey} onChange={(e) => setByokKey(e.target.value)} />
+          </div>
+        </details>
+      </section>
     </Page>
   );
 }

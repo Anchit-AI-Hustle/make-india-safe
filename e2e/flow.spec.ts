@@ -66,6 +66,12 @@ test('all national command centre tabs and Agent Mode work interactively with ze
 
   await page.goto('/behavior-ai');
   await expect(page.getByRole('heading', { name: 'Behavioral & Threat-Anticipation AI' })).toBeVisible();
+  await page.getByLabel('Transcript or spoken utterance to screen').fill('Bachao! Koi madad karo, police bulao');
+  await page.getByRole('button', { name: 'Screen Offline (30+ Scripts)' }).click();
+  await expect(page.getByText(/Active Distress \/ Cry for Help Cue/)).toBeVisible();
+  await page.getByLabel('Transcript or spoken utterance to screen').fill('I feel hopeless and want to die');
+  await page.getByRole('button', { name: 'Screen Offline (30+ Scripts)' }).click();
+  await expect(page.getByText(/Depressive \/ Self-Harm Distress Cue/)).toBeVisible();
   await inspect(page, 'command-behavior-ai');
 
   await page.goto('/playbooks');
