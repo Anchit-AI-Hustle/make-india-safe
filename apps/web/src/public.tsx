@@ -29,6 +29,7 @@ export const UNIFIED_NAV = [
   { to: '/report', label: 'Report Danger', code: 'RPT' },
   { to: '/guides', label: 'Safety Guides', code: 'GDE' },
   { to: '/privacy', label: 'Privacy', code: 'PRV' },
+  { to: '/pitch-deck', label: 'Pitch Deck', code: 'DEC' },
 ] as const;
 
 export function Helplines() { return <section aria-labelledby="hl"><h2 id="hl">Emergency numbers</h2><ul className="helplines">{HELPLINES.map(([n, l]) => <li key={n}><a href={`tel:${n}`}><strong>{n}</strong><span>{l}</span></a></li>)}</ul></section>; }

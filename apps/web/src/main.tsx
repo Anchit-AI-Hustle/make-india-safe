@@ -20,6 +20,7 @@ const CrashStudioPage = lazy(() => import('./commandModules.tsx').then((m) => ({
 const SensorsXrayPage = lazy(() => import('./commandModules.tsx').then((m) => ({ default: m.SensorsXrayPage })));
 const RoadSafetyPage = lazy(() => import('./commandModules.tsx').then((m) => ({ default: m.RoadSafetyPage })));
 const DispatchDefensePage = lazy(() => import('./commandModules.tsx').then((m) => ({ default: m.DispatchDefensePage })));
+const PitchDeckPage = lazy(() => import('./pitchDeck.tsx').then((m) => ({ default: m.PitchDeckPage })));
 const SEE: Role[] = [...DESK, 'auditor'];
 /** Hides pages a role cannot use. The server checks every request again. */
 function Only({ roles, children }: { roles: Role[]; children: React.ReactNode }) { const { me } = useMe(); return roles.includes(me.user.role) ? <Suspense fallback={<p className="loading" role="status">Loading</p>}>{children}</Suspense> : <Navigate to="/control" replace />; }
@@ -56,6 +57,7 @@ function App() {
       <Route path="command/dispatch" element={<Navigate to="/dispatch" replace />} />
       <Route path="*" element={<Lost />} />
     </Route>
+    <Route path="pitch-deck" element={<Load><PitchDeckPage /></Load>} />
     <Route path="join" element={<Join onDone={refresh} />} /><Route path="setup" element={<Setup onDone={refresh} />} />
     <Route path="control" element={<Gate me={me} down={down} refresh={refresh} />}><Route index element={<OverviewPage />} /><Route path="incidents" element={<IncidentsPage />} /><Route path="incidents/:id" element={<IncidentPage />} />
       <Route path="analyse" element={<Only roles={DESK}><AnalysePage /></Only>} /><Route path="behavior-ai" element={<Only roles={DESK}><BehaviorAiPage /></Only>} /><Route path="accuracy" element={<Only roles={SEE}><AccuracyPage /></Only>} /><Route path="map" element={<Only roles={SEE}><MapPage /></Only>} /><Route path="cameras" element={<Only roles={SEE}><CamerasPage /></Only>} /><Route path="publish" element={<Only roles={SEE}><PublishPage /></Only>} /><Route path="people" element={<Only roles={SEE}><PeoplePage /></Only>} />
