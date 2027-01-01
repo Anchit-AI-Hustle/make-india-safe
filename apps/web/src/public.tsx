@@ -21,6 +21,7 @@ export const UNIFIED_NAV = [
   { to: '/agentic-web', label: 'Open Agentic Web', code: 'OAW' },
   { to: '/agent', label: 'Agent Mode', code: 'AGT' },
   { to: '/behavior-ai', label: 'Behavior AI', code: 'BEH' },
+  { to: '/dual-cam', label: 'Dual-Camera Agents', code: 'DUAL' },
   { to: '/playbooks', label: 'Right-Use Playbooks', code: 'PLY' },
   { to: '/crime-ops', label: 'Crime Ops', code: 'OPS' },
   { to: '/cameras', label: 'CCTV Wall', code: 'CAM' },

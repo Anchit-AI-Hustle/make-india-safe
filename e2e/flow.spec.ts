@@ -169,3 +169,23 @@ test('an incident is verified, assigned, handled, resolved and published', async
   for (const n of ['', '/incidents', '/map', '/settings', '/accuracy']) { await page.goto(`/control${n}`); await expect(page.locator('h1')).toBeVisible(); await page.waitForTimeout(500); await inspect(page, `control${n.replace('/', '-')}`); }
   await page.getByRole('link', { name: 'Settings' }).first().click(); await page.getByRole('button', { name: 'Sign out' }).click(); await expect(page.getByRole('heading', { name: 'Staff sign-in' })).toBeVisible(); await inspect(page, 'sign-in'); expect(bad.filter((x) => !/401/.test(x))).toEqual([]);
 });
+
+test('dual-camera agents show blind spots, quality gates and SPOC confirmation', async ({ page }) => {
+  const bad = watch(page);
+  await page.goto('/dual-cam');
+  await expect(page.getByRole('heading', { name: 'Dual-Camera Multi-Agent Triage' })).toBeVisible();
+  await expect(page.getByText(/Blind spots:/)).toBeVisible();
+  await expect(page.getByText(/never 360-degree coverage/)).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Sharir Sanket/ })).toBeVisible();
+  await expect(page.getByText(/quality gate/).first()).toBeVisible();
+  await page.getByRole('button', { name: 'Front-facing camera' }).click();
+  await expect(page.getByRole('heading', { name: 'cam_front_facing' })).toBeVisible();
+  await page.getByRole('button', { name: 'Queue for SPOC approval' }).click();
+  await expect(page.getByText(/pending_spoc/)).toBeVisible();
+  await page.getByRole('button', { name: 'Approve SOP' }).click();
+  await expect(page.getByRole('dialog', { name: 'Confirm SPOC decision' })).toBeVisible();
+  await page.getByRole('button', { name: 'Confirm approved' }).click();
+  await expect(page.getByText(/approved \(version 2\)/)).toBeVisible();
+  await inspect(page, 'dual-cam');
+  expect(bad).toEqual([]);
+});

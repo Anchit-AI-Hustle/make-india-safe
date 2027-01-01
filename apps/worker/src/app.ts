@@ -3,6 +3,7 @@ import { getCookie, setCookie } from 'hono/cookie';
 import { z } from 'zod';
 import type { Severity } from '@mis/engine/contract';
 import { groundIsUsable } from '@mis/engine/contract';
+import { AGENT_NETWORK, SENSOR_LIMITATIONS, TRIGGER_MATRIX } from '@mis/engine/dual-cam';
 import { buildGroundedContext, generateAgentReply, type AssessmentSnapshot } from './agent.ts';
 import { proxyCustomCameraUrl } from './cctv.ts';
 import { DAY, DEFAULT_SETTINGS, DUE, MIN, type Role, type Row, type User } from './common.ts';
@@ -722,6 +723,72 @@ export function buildApp(db: Core) {
       await db.audit(u.id, i.org_id, 'agent.attach_note', i.id, { sessionId: s['id'], mode: s['mode'], turns: msgs.length });
     });
     return c.json({ ok: true, incidentId: i.id }, 201);
+  });
+
+  // ---- Dual-camera multi-agent network and SPOC approval ----
+  // Public agent artifacts carry no personal data, so they are CORS-open.
+  app.get('/public/agent-network', (c) => {
+    c.header('Access-Control-Allow-Origin', '*');
+    return c.json({
+      contract: 'dual-cam/v1', mode: 'dual_cam_paired', blind_spot_flag: true,
+      blindSpotDisclosure: 'Two directional cameras only. Blind spots exist on both sides and behind. Never 360-degree coverage.',
+      agents: AGENT_NETWORK, triggerMatrix: TRIGGER_MATRIX, limitations: SENSOR_LIMITATIONS,
+      actions: {
+        read: ['get_dual_cam_health', 'get_agent_scores', 'get_trigger_matrix', 'get_sensor_limitations'],
+        write: ['switch_camera_view', 'filter_agent_layers', 'set_confidence_threshold'],
+        irreversible: ['queue_spoc_approval', 'approve_and_dispatch_sop', 'publish_public_advisory'],
+      },
+    });
+  });
+  const spocBody = z.object({
+    orgId: id.optional(), incidentId: id.optional(), dedupeKey: text(200, 1),
+    severity: z.enum(['LOW', 'ELEVATED', 'CRITICAL']),
+    triggers: z.array(text(60, 1)).max(20), sops: z.array(text(400, 1)).max(20),
+    consensus: z.number().min(0).max(1), conflict: z.number().min(0).max(1), uncertainty: z.number().min(0).max(1),
+    summary: text(600), ttlSeconds: z.number().int().min(60).max(86_400).default(900),
+  });
+  app.post('/spoc/queue', need(DESK), async (c) => {
+    const u = c.get('user'), b = await body(c, spocBody), org = await orgFor(u, b.orgId), now = Date.now();
+    if (b.incidentId) await incident(u, b.incidentId);
+    const dupe = await db.one<{ id: string; state_version: number }>(
+      "SELECT id, state_version FROM spoc_queue WHERE org_id = ? AND dedupe_key = ? AND state = 'pending_spoc' AND expires_at > ? ORDER BY created_at DESC LIMIT 1", org, b.dedupeKey, now);
+    if (dupe) return c.json({ id: dupe.id, state: 'pending_spoc', stateVersion: dupe.state_version, duplicate: true });
+    const qid = token(12);
+    await db.tx(async () => {
+      await db.run('INSERT INTO spoc_queue (id, org_id, incident_id, dedupe_key, severity, state, triggers, sops, consensus, conflict, uncertainty, summary, created_by, expires_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        qid, org, b.incidentId ?? null, b.dedupeKey, b.severity, 'pending_spoc', JSON.stringify(b.triggers), JSON.stringify(b.sops), b.consensus, b.conflict, b.uncertainty, b.summary, u.id, now + b.ttlSeconds * 1000, now, now);
+      await db.audit(u.id, org, 'spoc.queue', qid, { severity: b.severity, triggers: b.triggers, dedupeKey: b.dedupeKey });
+    });
+    return c.json({ id: qid, state: 'pending_spoc', stateVersion: 1, duplicate: false }, 201);
+  });
+  app.get('/spoc/queue', need([...DESK, 'auditor']), async (c) => {
+    const u = c.get('user'), [w, a] = u.role === 'admin' ? ['1 = 1', []] : ['org_id = ?', [u.org_id!]];
+    const rows = await db.all(`SELECT id, org_id, incident_id, dedupe_key, severity, state, state_version, triggers, sops, consensus, conflict, uncertainty, summary, expires_at, created_at, updated_at FROM spoc_queue WHERE ${w} ORDER BY created_at DESC LIMIT 100`, ...a);
+    return c.json(rows.map((r) => ({ ...r, triggers: JSON.parse(String(r['triggers'])), sops: JSON.parse(String(r['sops'])) })));
+  });
+  // Irreversible: a SPOC decision needs the exact state_version the approver saw.
+  app.post('/spoc/queue/:id/decision', need(LEAD), async (c) => {
+    const u = c.get('user');
+    const b = await body(c, z.object({ decision: z.enum(['approved', 'rejected', 'published']), stateVersion: z.number().int().min(1), confirm: z.literal(true) }));
+    const q = (await db.one<Row & { org_id: string; state: string; state_version: number }>('SELECT * FROM spoc_queue WHERE id = ?', c.req.param('id')!)) ?? no(404, 'This SPOC item does not exist.');
+    if (u.role !== 'admin' && q.org_id !== u.org_id) no(404, 'This SPOC item does not exist.');
+    const allowed: Record<string, string[]> = { pending_spoc: ['approved', 'rejected'], approved: ['published'], rejected: [], published: [] };
+    if (!allowed[q.state]?.includes(b.decision)) no(409, `A ${q.state} item cannot become ${b.decision}.`);
+    const now = Date.now();
+    const changed = await db.tx(async () => {
+      const n = await db.run('UPDATE spoc_queue SET state = ?, state_version = state_version + 1, decided_by = ?, decided_at = ?, updated_at = ? WHERE id = ? AND state_version = ? AND state = ?',
+        b.decision, u.id, now, now, c.req.param('id')!, b.stateVersion, q.state);
+      if (!n) return 0;
+      await db.audit(u.id, q.org_id, `spoc.${b.decision}`, c.req.param('id')!, { from: q.state, stateVersion: b.stateVersion });
+      return n;
+    });
+    if (!changed) no(409, 'Someone else changed this item first. Reload the queue and decide again.');
+    return c.json({ ok: true, state: b.decision, stateVersion: b.stateVersion + 1 });
+  });
+  // Published-only public feed: nothing pending or rejected is ever public.
+  app.get('/public/spoc-advisories', async (c) => {
+    c.header('Access-Control-Allow-Origin', '*');
+    return c.json(await db.all("SELECT id, severity, summary, updated_at AS publishedAt FROM spoc_queue WHERE state = 'published' AND expires_at > ? ORDER BY updated_at DESC LIMIT 50", Date.now()));
   });
 
   app.get('/audit', need(['admin', 'auditor']), async (c) => { const u = c.get('user'), before = Number(c.req.query('before')) || Number.MAX_SAFE_INTEGER, w = u.role === 'admin' ? '1 = 1' : 'x.org_id = ?', a = u.role === 'admin' ? [] : [u.org_id!]; return c.json(await db.all(`SELECT x.seq, x.at, u.name AS actor, o.name AS organisation, x.action, x.target, x.detail FROM audit x LEFT JOIN users u ON u.id = x.actor LEFT JOIN organisations o ON o.id = x.org_id WHERE x.seq < ? AND ${w} ORDER BY x.seq DESC LIMIT 100`, before, ...a)); });
