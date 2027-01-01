@@ -1,9 +1,13 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import {
   AGENT_REGISTRY,
   DUAL_CAM_RIG,
   evaluateFrameAgents,
+  nervousSyncPulse,
+  newNervousSyncState,
+  type MicroSignal,
+  type NervousSyncState,
   spocAdvisor,
   triageCoordinator,
   type AgentId,
@@ -196,6 +200,179 @@ function loadUiPrefs() {
     }
   } catch { /* ignore */ }
   return { cameraView: 'paired' as const, activeLayers: ALL_AGENTS, threshold: 0.5, scenarioId: INDIA_SCENARIOS[0]!.id };
+}
+
+
+interface LiveStats { motion: number; brightness: number; centroidX: number; centroidY: number; presence: boolean }
+
+function analyseLiveFrame(video: HTMLVideoElement, prev: { data: Uint8ClampedArray | null }): LiveStats {
+  const canvas = document.createElement('canvas');
+  canvas.width = 96; canvas.height = 54;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+  ctx.drawImage(video, 0, 0, 96, 54);
+  const frame = ctx.getImageData(0, 0, 96, 54).data;
+  let changed = 0, sumX = 0, sumY = 0, bright = 0;
+  const total = 96 * 54;
+  for (let i = 0; i < total; i++) {
+    const r = frame[i * 4]!, g = frame[i * 4 + 1]!, b = frame[i * 4 + 2]!;
+    bright += (r + g + b) / 3;
+    if (prev.data) {
+      const diff = Math.abs(r - prev.data[i * 4]!) + Math.abs(g - prev.data[i * 4 + 1]!) + Math.abs(b - prev.data[i * 4 + 2]!);
+      if (diff > 60) { changed++; sumX += i % 96; sumY += Math.floor(i / 96); }
+    }
+  }
+  prev.data = new Uint8ClampedArray(frame);
+  return {
+    motion: changed / total,
+    brightness: bright / total / 255,
+    centroidX: changed ? sumX / changed / 96 : 0.5,
+    centroidY: changed ? sumY / changed / 54 : 0.5,
+    presence: changed / total > 0.004,
+  };
+}
+
+function liveFrames(stats: Partial<Record<CameraId, LiveStats>>): DualCamFrame[] {
+  const now = Date.now();
+  const frames: DualCamFrame[] = [];
+  const user = stats.cam_user_facing, front = stats.cam_front_facing;
+  if (user) frames.push({
+    frame_id: `live-u-${now}`, timestamp_ms: now, camera: 'cam_user_facing',
+    width: 640, height: 480, fps: 12, distance_m: 1.2, illumination_lux: Math.round(user.brightness * 400),
+    pose: {
+      slump_ratio: user.centroidY > 0.62 ? 0.75 : 0.15,
+      fall_velocity: user.centroidY > 0.72 && user.motion > 0.03 ? 0.8 : 0.05,
+      aggression_kinematics: Math.min(1, Math.max(0, user.motion - 0.05) * 10),
+      keypoint_conf: user.presence ? 0.85 : 0.4,
+    },
+    hands: { reach_persistence_s: user.motion * 100, concealment_score: Math.min(1, Math.max(0, user.motion - 0.02) * 8), phone_use_score: 0, unattended_bag_s: 0, track_conf: 0.8 },
+    vitals: { roi_snr_db: user.presence && user.motion < 0.02 ? 13 : 6, motion_artifact: Math.min(1, user.motion * 10) },
+    speech_lip: { vad_active: false, distress_energy: 0, mouth_roi_energy: Math.min(1, user.motion * 6) },
+  });
+  if (front) frames.push({
+    frame_id: `live-f-${now}`, timestamp_ms: now, camera: 'cam_front_facing',
+    width: 1280, height: 720, fps: 12, distance_m: 14, illumination_lux: Math.round(front.brightness * 600),
+    homography_calibrated: true,
+    hands: { reach_persistence_s: 0, concealment_score: 0, phone_use_score: 0, unattended_bag_s: 0, track_conf: 0.8 },
+    vehicle: { lateral_weave_m: Math.min(1.5, front.motion * 20), lane_drift_ratio: Math.min(1, Math.abs(front.centroidX - 0.5) * 1.6), stop_line_crossed_red: false, wrong_way: false },
+    perimeter: { zone_breach: front.presence && front.centroidY > 0.55, dwell_s: front.presence ? 70 : 0, density_per_m2: front.motion * 30, density_divergence: Math.min(1, front.motion * 12), abandoned_object_s: 0 },
+  });
+  return frames;
+}
+
+function LiveCameras() {
+  const [live, setLive] = useState(false);
+  const [error, setError] = useState('');
+  const [stats, setStats] = useState<Partial<Record<CameraId, LiveStats>>>({});
+  const [signals, setSignals] = useState<MicroSignal[]>([]);
+  const [syncQuality, setSyncQuality] = useState(0);
+  const [pulse, setPulse] = useState(0);
+  const videoRefs = useRef<Partial<Record<CameraId, HTMLVideoElement | null>>>({});
+  const streamsRef = useRef<MediaStream[]>([]);
+  const prevRef = useRef<Record<CameraId, { data: Uint8ClampedArray | null }>>({ cam_user_facing: { data: null }, cam_front_facing: { data: null } });
+  const syncRef = useRef<NervousSyncState>(newNervousSyncState());
+
+  const stop = () => {
+    streamsRef.current.forEach((stream) => stream.getTracks().forEach((track) => track.stop()));
+    streamsRef.current = []; setLive(false); setStats({}); setSignals([]);
+  };
+
+  const start = async () => {
+    setError('');
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices().catch(() => []);
+      const cams = devices.filter((d) => d.kind === 'videoinput');
+      const open = (facingMode: string, deviceId?: string) => navigator.mediaDevices.getUserMedia({
+        video: deviceId ? { deviceId: { exact: deviceId } } : { facingMode }, audio: false,
+      });
+      const userStream = await open('user', cams[0]?.deviceId);
+      let frontStream: MediaStream | null = null;
+      try { frontStream = await open('environment', cams[1]?.deviceId); } catch { frontStream = null; }
+      streamsRef.current = frontStream ? [userStream, frontStream] : [userStream];
+      if (videoRefs.current.cam_user_facing) videoRefs.current.cam_user_facing.srcObject = userStream;
+      if (frontStream && videoRefs.current.cam_front_facing) videoRefs.current.cam_front_facing.srcObject = frontStream;
+      if (!frontStream) setError('Only one camera could be opened. Connect a second camera for the front-facing view. Blind spots remain either way.');
+      setLive(true);
+    } catch {
+      setError('Camera permission denied or no camera found. Allow camera access in the browser address bar, then press Start live cameras again.');
+    }
+  };
+
+  useEffect(() => {
+    if (!live) return;
+    const timer = setInterval(() => {
+      const next: Partial<Record<CameraId, LiveStats>> = {};
+      (Object.keys(videoRefs.current) as CameraId[]).forEach((id) => {
+        const video = videoRefs.current[id];
+        if (video && video.readyState >= 2 && video.srcObject) next[id] = analyseLiveFrame(video, prevRef.current[id]);
+      });
+      if (!Object.keys(next).length) return;
+      setStats(next);
+      const frames = liveFrames(next);
+      const result = nervousSyncPulse(syncRef.current, frames, next);
+      syncRef.current = result.state;
+      setSignals(result.signals);
+      setSyncQuality(result.syncQuality);
+      setPulse(result.state.pulse);
+      try {
+        localStorage.setItem('mis_dualcam_live_v1', JSON.stringify({
+          at: new Date().toISOString(), stats: next, pulse: result.state.pulse,
+          syncQuality: result.syncQuality, parentScores: result.parentScores,
+          signals: result.signals.map((s) => ({ id: s.id, score: s.score, uncertainty: s.uncertainty })),
+        }));
+      } catch { /* ignore */ }
+    }, 500);
+    return () => clearInterval(timer);
+  }, [live]);
+
+  useEffect(() => () => { streamsRef.current.forEach((stream) => stream.getTracks().forEach((track) => track.stop())); }, []);
+
+  const top = [...signals].sort((a, b) => b.score - a.score).slice(0, 8);
+  return (
+    <section className="card" aria-labelledby="live-cameras" style={{ marginTop: '1rem' }}>
+      <h2 id="live-cameras">Live Cameras - Nervous-Sync Micro-Agent Network</h2>
+      <p>
+        Real camera streams, analysed on this device every 500 ms. Every parameter is an independent micro-agent
+        (Gati Sanket, Jhukav Sanket, Ulti Disha, Seema Tod and 20+ more) firing on one sync pulse, blending through
+        synaptic weights with temporal memory and cross-inhibition into Mudra Mitra, Haath Nazar, Sadak Sathi,
+        Seema Prahari, Swasthya Sanket and Vaani Sanket, then Suraksha Samanvayak triage and SPOC Salahkar SOPs.
+        Presence is anonymous; there is no face recognition. Raw video never leaves this device.
+      </p>
+      <div className="row">
+        {!live
+          ? <button type="button" className="btn" onClick={() => void start()}>Start live cameras</button>
+          : <button type="button" className="btn" onClick={stop}>Stop live cameras</button>}
+        {live && <span role="status">Sync pulse {pulse}, sync quality {syncQuality.toFixed(2)}, {signals.length} micro-agents firing</span>}
+      </div>
+      {error && <p className="note bad" role="alert">{error}</p>}
+      <div className="row">
+        {(['cam_user_facing', 'cam_front_facing'] as CameraId[]).map((id) => (
+          <figure key={id}>
+            <video
+              ref={(el) => { videoRefs.current[id] = el; }}
+              autoPlay playsInline muted
+              aria-label={id === 'cam_user_facing' ? 'Live user-facing camera' : 'Live front-facing camera'}
+              style={{ width: '100%', maxWidth: 480, aspectRatio: '16 / 9', background: '#000', borderRadius: 12 }}
+            />
+            <figcaption>
+              {id} - {stats[id]
+                ? `motion ${Math.round(stats[id]!.motion * 100)}%, brightness ${Math.round(stats[id]!.brightness * 100)}%, ${stats[id]!.presence ? 'anonymous presence tracked' : 'no presence'}`
+                : live ? 'waiting for frames' : 'offline'}
+            </figcaption>
+          </figure>
+        ))}
+      </div>
+      {top.length > 0 && (
+        <ul>
+          {top.map((signal) => (
+            <li key={`${signal.camera}-${signal.id}`}>
+              {signal.display_name} on {signal.camera}: score {signal.score.toFixed(2)}, uncertainty {signal.uncertainty.toFixed(2)}, gate {signal.quality_gate}
+              {signal.evidentiary ? '' : ' (non-evidentiary)'}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
 }
 
 export function DualCamPage() {
@@ -520,6 +697,8 @@ export function DualCamPage() {
 
       {statusMsg && <div className="note ok" role="status" style={{ marginTop: '0.75rem' }}><p>{statusMsg}</p></div>}
       {errorMsg && <div className="note bad" role="alert" style={{ marginTop: '0.75rem' }}><p>{errorMsg}</p></div>}
+
+      <LiveCameras />
 
       {/* SPOC Approval Queue (Authenticated Staff) */}
       <section className="card" aria-labelledby="spoc-queue" style={{ marginTop: '1rem' }}>
