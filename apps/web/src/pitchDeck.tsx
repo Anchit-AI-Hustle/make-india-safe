@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import './pitchDeck.css';
 
@@ -170,13 +170,26 @@ const SLIDES: Slide[] = [
 ];
 
 export function PitchDeckPage() {
-  const [index, setIndex] = useState(0);
   const last = SLIDES.length - 1;
-  const go = useCallback((next: number) => setIndex(Math.min(last, Math.max(0, next))), [last]);
+  const fromHash = () => {
+    const n = Number(location.hash.replace('#slide-', ''));
+    return Number.isInteger(n) && n >= 1 && n <= SLIDES.length ? n - 1 : 0;
+  };
+  const [index, setIndex] = useState(fromHash);
+  const [overview, setOverview] = useState(false);
+  const touchX = useRef<number | null>(null);
+  const go = useCallback((next: number) => {
+    const clamped = Math.min(last, Math.max(0, next));
+    setIndex(clamped);
+    history.replaceState(null, '', `#slide-${clamped + 1}`);
+  }, [last]);
 
   useEffect(() => {
     document.title = 'Pitch Deck | Make India Safe';
     const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { setOverview(false); return; }
+      if (event.key.toLowerCase() === 'o') { setOverview((v) => !v); return; }
+      if (event.key.toLowerCase() === 'f') { void document.documentElement.requestFullscreen?.().catch(() => {}); return; }
       if (event.key === 'ArrowRight' || event.key === 'PageDown' || event.key === ' ') { event.preventDefault(); go(index + 1); }
       if (event.key === 'ArrowLeft' || event.key === 'PageUp') { event.preventDefault(); go(index - 1); }
       if (event.key === 'Home') go(0);
@@ -187,22 +200,54 @@ export function PitchDeckPage() {
   }, [go, index, last]);
 
   const slide = SLIDES[index] ?? SLIDES[0]!;
+  const progress = Math.round(((index + 1) / SLIDES.length) * 100);
 
   return (
     <div className="pitch">
+      <div className="pitch-progress" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100} aria-label="Deck progress">
+        <span style={{ width: `${progress}%` }} />
+      </div>
       <header className="pitch-top">
         <Link to="/" className="pitch-brand">Make India Safe<small>Pitch deck</small></Link>
         <div className="pitch-top-actions">
           <span aria-live="polite">Slide {index + 1} of {SLIDES.length}</span>
+          <button type="button" onClick={() => setOverview(true)}>Overview</button>
+          <button type="button" onClick={() => void document.documentElement.requestFullscreen?.().catch(() => {})}>Present</button>
           <button type="button" onClick={() => window.print()}>Print or save PDF</button>
           <a href="tel:112" className="pitch-call">Call 112</a>
         </div>
       </header>
 
-      <main className="pitch-stage">
+      {overview ? (
+        <main className="pitch-overview" aria-label="All slides">
+          <h1>All slides</h1>
+          <div className="pitch-overview-grid">
+            {SLIDES.map((item, i) => (
+              <button key={item.title} type="button" className={i === index ? 'on' : ''} onClick={() => { go(i); setOverview(false); }}>
+                <span>{String(i + 1).padStart(2, '0')} · {item.kicker}</span>
+                <strong>{item.title}</strong>
+              </button>
+            ))}
+          </div>
+        </main>
+      ) : (
+      <main
+        className="pitch-stage"
+        onTouchStart={(e) => { touchX.current = e.touches[0]?.clientX ?? null; }}
+        onTouchEnd={(e) => {
+          const start = touchX.current;
+          const end = e.changedTouches[0]?.clientX;
+          touchX.current = null;
+          if (start === null || end === undefined || Math.abs(end - start) < 48) return;
+          go(index + (end < start ? 1 : -1));
+        }}
+      >
         {SLIDES.map((item, i) => (
           <section key={item.title} className={`pitch-slide${item.hero ? ' hero' : ''}${i === index ? ' active' : ''}`} aria-hidden={i !== index}>
-            <p className="pitch-kicker">{item.kicker}</p>
+            <div className="pitch-slide-head">
+              <p className="pitch-kicker">{item.kicker}</p>
+              <span className="pitch-slide-no">{String(i + 1).padStart(2, '0')} / {String(SLIDES.length).padStart(2, '0')}</span>
+            </div>
             <h1>{item.title}</h1>
             <p className="pitch-lead">{item.lead}</p>
             {item.stats && (
@@ -214,8 +259,8 @@ export function PitchDeckPage() {
             )}
             {item.cards && (
               <div className="pitch-cards">
-                {item.cards.map((card) => (
-                  <article key={card.title}><h2>{card.title}</h2><p>{card.text}</p></article>
+                {item.cards.map((card, ci) => (
+                  <article key={card.title}><span className="pitch-card-no">{String(ci + 1).padStart(2, '0')}</span><h2>{card.title}</h2><p>{card.text}</p></article>
                 ))}
               </div>
             )}
@@ -229,6 +274,7 @@ export function PitchDeckPage() {
               <p className="pitch-cta">
                 <a href="https://make-india-safe.anchit-tandon.com/">Open the live prototype</a>
                 <Link to="/get">Get the mobile app</Link>
+                <Link to="/sensors">Try the X-Ray Scan Lens</Link>
               </p>
             )}
             {i === last && (
@@ -242,6 +288,7 @@ export function PitchDeckPage() {
           </section>
         ))}
       </main>
+      )}
 
       <nav className="pitch-nav" aria-label="Pitch deck slides">
         <button type="button" onClick={() => go(index - 1)} disabled={index === 0}>Previous</button>
@@ -250,7 +297,7 @@ export function PitchDeckPage() {
             <button key={item.title} type="button" aria-label={`Go to slide ${i + 1}: ${item.kicker}`} aria-current={i === index || undefined} className={i === index ? 'on' : ''} onClick={() => go(i)} />
           ))}
         </div>
-        <span className="pitch-hint">Use arrow keys</span>
+        <span className="pitch-hint">Arrows, swipe, O for overview, F to present</span>
         <button type="button" onClick={() => go(index + 1)} disabled={index === last}>Next</button>
       </nav>
       <p className="sr" role="status">Now showing slide {index + 1}: {slide.kicker}. {slide.title}</p>
