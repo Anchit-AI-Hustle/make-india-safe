@@ -28,6 +28,18 @@ const SLIDES: Slide[] = [
     note: 'By Anchit Tandon. This platform does not replace 112. In an emergency, always call 112.',
   },
   {
+    kicker: 'Agenda',
+    title: 'Fourteen slides. One argument.',
+    lead: 'Why India needs this, what we built, why it can be trusted, and the 90-day pilot that proves it. Use Overview any time to jump to a section.',
+    cards: [
+      { title: 'The need', text: 'Slides 3 to 4: the human cost of reacting late, and the fragmentation that causes it.' },
+      { title: 'The vision and product', text: 'Slides 5 to 10: order, discipline and peace; detect, verify, respond, learn; what is built and where it fits, including the superpower lens.' },
+      { title: 'Trust and evidence', text: 'Slides 11 to 12: privacy guardrails and honest measured accuracy, including the weak numbers.' },
+      { title: 'Pilot and ask', text: 'Slides 13 to 14: one corridor, 90 days, judged on evidence, and what we need from partners.' },
+    ],
+    note: 'Prototype: make-india-safe.anchit-tandon.com. Mobile apps: /get. X-Ray Scan Lens: /sensors.',
+  },
+  {
     kicker: 'Why India needs this',
     title: 'The cost of reacting late is measured in lives.',
     lead: 'India does not lack cameras, control rooms or brave responders. It lacks one calm, shared picture of danger as it develops, early enough to prevent harm instead of only recording it.',
@@ -291,14 +303,14 @@ export function PitchDeckPage() {
       )}
 
       <nav className="pitch-nav" aria-label="Pitch deck slides">
-        <button type="button" onClick={() => go(index - 1)} disabled={index === 0}>Previous</button>
+        <button type="button" onClick={() => go(index - 1)} disabled={index === 0}>Previous{index > 0 ? `: ${SLIDES[index - 1]!.kicker}` : ''}</button>
         <div className="pitch-dots">
           {SLIDES.map((item, i) => (
             <button key={item.title} type="button" aria-label={`Go to slide ${i + 1}: ${item.kicker}`} aria-current={i === index || undefined} className={i === index ? 'on' : ''} onClick={() => go(i)} />
           ))}
         </div>
         <span className="pitch-hint">Arrows, swipe, O for overview, F to present</span>
-        <button type="button" onClick={() => go(index + 1)} disabled={index === last}>Next</button>
+        <button type="button" onClick={() => go(index + 1)} disabled={index === last}>Next{index < last ? `: ${SLIDES[index + 1]!.kicker}` : ''}</button>
       </nav>
       <p className="sr" role="status">Now showing slide {index + 1}: {slide.kicker}. {slide.title}</p>
     </div>
