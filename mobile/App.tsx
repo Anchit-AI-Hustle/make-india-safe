@@ -148,7 +148,7 @@ function AgentTab() {
 
   return (
     <View style={styles.card}>
-      <Text style={styles.cardTitle}>Assessment Agent</Text>
+      <Text style={styles.cardTitle}>Suraksha Sahayak</Text>
       <Text style={styles.muted}>Ask about AI detection accuracy, BSA Sec 63 evidence rules, MV Act / BNS sections, or safety steps. Does not replace 112.</Text>
       {emergency && (
         <TouchableOpacity style={[styles.callBtn, { backgroundColor: "#b91c1c" }]} accessibilityRole="button" onPress={() => call("112")}>
@@ -164,11 +164,11 @@ function AgentTab() {
       </View>
       {messages.map((m, idx) => (
         <View key={idx} style={[styles.item, { backgroundColor: m.role === "user" ? "#e0f2fe" : "#f8fafc", padding: 10, borderRadius: 8 }]}>
-          <Text style={styles.itemTitle}>{m.role === "user" ? "You" : "Assessment Agent"}</Text>
+          <Text style={styles.itemTitle}>{m.role === "user" ? "You" : "Suraksha Sahayak"}</Text>
           <Text style={styles.text}>{m.text}</Text>
         </View>
       ))}
-      <TextInput style={[styles.input, { marginTop: 10 }]} accessibilityLabel="Ask the Assessment Agent" placeholder="Ask about assessment findings or safety rules..." value={input} onChangeText={setInput} maxLength={1000} />
+      <TextInput style={[styles.input, { marginTop: 10 }]} accessibilityLabel="Ask the Suraksha Sahayak" placeholder="Ask about assessment findings or safety rules..." value={input} onChangeText={setInput} maxLength={1000} />
       <TouchableOpacity style={styles.primaryBtn} accessibilityRole="button" disabled={busy || !input.trim()} onPress={() => ask()}>
         <Text style={styles.primaryBtnText}>{busy ? "Thinking..." : "Ask Agent"}</Text>
       </TouchableOpacity>

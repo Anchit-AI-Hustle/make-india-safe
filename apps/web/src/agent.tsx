@@ -108,8 +108,8 @@ function localGroundedReply(
   } else {
     parts.push(
       isHindi
-        ? 'Make India Safe Assessment Agent taiyaar hai. Aap AI detector accuracy, BSA Sec 63 digital evidence, MV Act Sec 184 / BNS rules, Article 21 privacy limits, ya safety guides ke baare mein pooch sakte hain. Aapatkal me turant 112 dial karein.'
-        : 'Make India Safe Assessment Agent is ready. Ask about D-FINE/DINOv2 AI detector accuracy, BSA Sec 63 digital evidence hashes, MV Act Sec 184 / BNS legal sections, or Article 21 X-ray privacy limits. For active emergencies, always dial 112.',
+        ? 'Suraksha Sahayak taiyaar hai. Aap AI detector accuracy, BSA Sec 63 digital evidence, MV Act Sec 184 / BNS rules, Article 21 privacy limits, ya safety guides ke baare mein pooch sakte hain. Aapatkal me turant 112 dial karein.'
+        : 'Suraksha Sahayak (India Only) is ready. Ask about D-FINE/DINOv2 AI detector accuracy, BSA Sec 63 digital evidence hashes, MV Act Sec 184 / BNS legal sections, or Article 21 X-ray privacy limits. For active emergencies, always dial 112.',
     );
     citations.push({ id: 'policy-112', label: 'Safety Boundary', detail: LOCAL_LEGAL.emergency });
     suggestedActions.push('How accurate are the AI detectors?', 'Explain BSA Sec 63 digital evidence', 'What are MV Act Sec 184 rules?');
@@ -451,11 +451,11 @@ export function AssessmentAgent({
   const hasEmergency = turns.some((t) => t.emergencyFlag);
 
   return (
-    <section className="card agent-shell" aria-label="Assessment Agent">
+    <section className="card agent-shell" aria-label="Suraksha Sahayak">
       <div className="row between">
         <div>
           <h2>
-            Assessment Agent
+            Suraksha Sahayak
             {incidentRef ? ` (${incidentRef})` : snapshot ? ` (${snapshot.sourceName || 'Local Assessment'})` : ''}
           </h2>
           <p className="hint">Grounded in verified D-FINE/DINOv2 metrics, incident evidence hashes, and Indian safety law. Does not replace 112.</p>
@@ -564,7 +564,7 @@ export function AssessmentAgent({
           turns.map((t) => (
             <div key={t.id} className={`agent-msg ${t.role === 'user' ? 'user' : 'bot'}`}>
               <div className="row between">
-                <strong>{t.role === 'user' ? 'You' : 'Assessment Agent'}</strong>
+                <strong>{t.role === 'user' ? 'You' : 'Suraksha Sahayak'}</strong>
                 {t.provider && <small>{t.provider}</small>}
               </div>
               <p style={{ whiteSpace: 'pre-wrap' }}>{t.content}</p>
@@ -602,7 +602,7 @@ export function AssessmentAgent({
       >
         <input
           style={{ flex: '1 1 16rem', width: 'auto' }}
-          aria-label="Ask the Assessment Agent"
+          aria-label="Ask Suraksha Sahayak"
           placeholder={language === 'hi-IN' ? 'Assessment, BSA Sec 63, ya safety ke baare mein poochein...' : 'Ask about assessment findings, accuracy, BSA Sec 63, or legal sections...'}
           value={input}
           onChange={(e) => setInput(e.target.value)}

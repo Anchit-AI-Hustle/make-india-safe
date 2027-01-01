@@ -59,7 +59,7 @@ test('all national command centre tabs and Agent Mode work interactively with ze
   await expect(page.getByRole('button', { name: 'Push to Talk' })).toBeVisible();
   await page.getByRole('button', { name: 'Call', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Start Voice Call' })).toBeVisible();
-  await page.getByRole('textbox', { name: 'Ask the Assessment Agent' }).fill('Active fire right now help!');
+  await page.getByRole('textbox', { name: 'Ask Suraksha Sahayak' }).fill('Active fire right now help!');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.getByText(/Active Emergency Detected:/)).toBeVisible();
   await inspect(page, 'agent-mode');

@@ -135,7 +135,7 @@ export function Notices() {
     if (n) go(`/gods-eye?lat=${n.lat}&lon=${n.lon}&label=${encodeURIComponent(`${n.id} - ${n.name}`)}`);
   };
 
-  return <Page title="Make India Safe Command" lead={d.data?.welcome || "Unified real-time CCTV network, India-first God's Eye satellite view, Assessment Agent (Chat/Talk/Call), Crime Ops, Crash Studio, X-Ray screening, 112 dispatch, and public safety notices."}>
+  return <Page title="Make India Safe Command" lead={d.data?.welcome || "India-only real-time CCTV network, God's Eye satellite view, Dual-Cam SPOC triage, Suraksha Sahayak (Chat/Talk/Call), Crime Ops, Crash Studio, X-Ray screening, 112 dispatch, and public safety notices."}>
     <dl className="figures">
       <div><dt>Live CCTV feeds online</dt><dd><Link to="/cameras">{liveNet.loading ? '...' : liveNet.feeds.length}</Link></dd></div>
       <div><dt>India primary corridors</dt><dd><Link to="/gods-eye">{indiaCams.length}</Link></dd></div>
@@ -213,7 +213,7 @@ export function Notices() {
         <Link className="btn primary" to="/agentic-web">Open Agentic Web Hub</Link>
       </section>
       <section className="card">
-        <div className="row between"><h2>Assessment Agent</h2><span className="tag st-resolved">Chat / Talk / Call</span></div>
+        <div className="row between"><h2>Suraksha Sahayak</h2><span className="tag st-resolved">Chat / Talk / Call</span></div>
         <p className="hint">Ask questions about AI assessment findings, verified accuracy metrics, BSA Sec 63 admissibility, and Indian safety law via text or voice.</p>
         <Link className="btn primary" to="/agent">Open Agent Mode</Link>
       </section>
@@ -319,7 +319,7 @@ export const Guides = () => <Page title="What to do" lead="Short steps for the f
 export const Privacy = () => <Page title="Privacy"><div className="card prose">
   <h2>If you only read notices or browse maps</h2><p>No account is needed and nothing about you is kept on our servers. Interactive map tiles and Street View 360 embeds load from Google Maps, Esri World Imagery, CARTO, and OpenStreetMap, and place searches use OpenStreetMap Nominatim; those providers see your IP address when their tiles or embeds load.</p>
   <h2>If you send a report</h2><p>Your description, the place and any contact detail go to the organisation you choose. Contact details are encrypted at rest with AES-256-GCM. If you search for a place by name, that query goes to OpenStreetMap Nominatim.</p>
-  <h2>Assessment Agent (Chat, Talk &amp; Call)</h2><p>In Talk and Call modes, microphone audio is processed by your browser's speech recognition engine and is not uploaded as raw audio to Make India Safe servers. Text questions and replies are stored in the session transcript so staff can review or attach verified summaries to an incident timeline. Public sessions cannot access private Control Room incidents.</p>
+  <h2>Suraksha Sahayak (Chat, Talk &amp; Call)</h2><p>In Talk and Call modes, microphone audio is processed by your browser's speech recognition engine and is not uploaded as raw audio to Make India Safe servers. Text questions and replies are stored in the session transcript so staff can review or attach verified summaries to an incident timeline. Public sessions cannot access private Control Room incidents.</p>
   <h2>Video &amp; on-device AI</h2><p>Staff must record who authorised each camera, and the legal basis for any other footage they use. Analysis happens on the staff member's own device or beside the camera. Raw video is not uploaded; only still pictures attached to an incident are uploaded, encrypted, and hashed with SHA-256.</p><p>There is no face recognition. The software points out possible events, and a person must check each one before any enforcement or dispatch action happens.</p>
   <h2>How long records are kept</h2><p>Dismissed incidents and pictures are deleted after a set number of days. Records needed for a legal case can be placed on legal hold. Opening an incident, viewing a picture, or running enforcement actions is recorded in a hash-chained audit log.</p>
 </div></Page>;
