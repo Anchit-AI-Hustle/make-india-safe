@@ -154,7 +154,8 @@ async function fetchMediaStrict(parsed: URL): Promise<Response> {
     }
     if (!upstream.ok || !upstream.body) return new Response('Upstream unavailable', { status: 502 });
     const rawCt = (upstream.headers.get('content-type') || '').split(';')[0]!.trim().toLowerCase();
-    if (!ALLOWED_IMAGE_TYPES.has(rawCt)) {
+    const isOctet = rawCt === '' || rawCt === 'application/octet-stream' || rawCt === 'binary/octet-stream';
+    if (!ALLOWED_IMAGE_TYPES.has(rawCt) && !isOctet) {
       return new Response('Unsupported media type', { status: 415 });
     }
     const maxBytes = rawCt === 'video/mp4' ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES;
@@ -162,10 +163,17 @@ async function fetchMediaStrict(parsed: URL): Promise<Response> {
     if (cl > maxBytes) return new Response('Media too large', { status: 413 });
     const buf = new Uint8Array(await upstream.arrayBuffer());
     if (buf.byteLength > maxBytes) return new Response('Media too large', { status: 413 });
+    let finalCt = rawCt;
+    if (isOctet) {
+      if (buf.byteLength >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) finalCt = 'image/jpeg';
+      else if (buf.byteLength >= 4 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) finalCt = 'image/png';
+      else if (buf.byteLength >= 12 && buf[0] === 0x52 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x46 && buf[8] === 0x57 && buf[9] === 0x45 && buf[10] === 0x42 && buf[11] === 0x50) finalCt = 'image/webp';
+      else return new Response('Unsupported media type', { status: 415 });
+    }
     return new Response(buf, {
       status: 200,
       headers: {
-        'content-type': rawCt,
+        'content-type': finalCt,
         'cache-control': 'no-store',
         'cross-origin-resource-policy': 'same-origin',
         'x-content-type-options': 'nosniff',

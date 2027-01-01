@@ -104,6 +104,22 @@ interface LocalStore {
   }[];
   alerts: { id: number; incidentId: string | null; at: number; text: string; readAt: number | null }[];
   audit: { seq: number; at: number; actor: string | null; org_id: string | null; action: string; target: string; detail: string; prev: string; hash: string }[];
+  enforcement: {
+    id: string;
+    incidentId: string;
+    actionType: 'challan' | 'efir' | 'dispatch' | 'citizen_notice';
+    legalSection: string;
+    fineInr: number;
+    plate: string;
+    referenceCode: string;
+    sha256Certificate: string;
+    unitAssigned: string;
+    notes: string;
+    createdAt: number;
+    actor: string | null;
+  }[];
+  units: { id: string; callsign: string; kind: string; zone: string; status: 'standby' | 'dispatched' | 'on_scene'; updatedAt: number }[];
+  checks: { id: string; label: string; checked: boolean; updatedAt: number }[];
   settings: Record<string, unknown>;
 }
 
@@ -221,6 +237,20 @@ function defaultStore(): LocalStore {
     audit: [
       { seq: 1, at: now - 3600_000, actor: 'Command Administrator', org_id: orgId, action: 'system.init', target: 'control-room', detail: 'Local Control Room initialized', prev: '', hash: 'a1b2c3d4e5f60718293a4b5c6d7e8f90' },
     ],
+    enforcement: [],
+    units: [
+      { id: 'UNIT-PCR-112', callsign: 'PCR-DEL-112', kind: 'Police PCR (112)', zone: 'South Delhi / GK-2', status: 'standby', updatedAt: now },
+      { id: 'UNIT-AMB-108', callsign: 'AMB-NOI-108', kind: 'Trauma Ambulance (108)', zone: 'DND / Noida Sec 18', status: 'standby', updatedAt: now },
+      { id: 'UNIT-FIRE-101', callsign: 'FIRE-MUM-101', kind: 'Fire Tender (101)', zone: 'BKC / Bandra-Worli', status: 'standby', updatedAt: now },
+      { id: 'UNIT-NHAI-09', callsign: 'NHAI-PATROL-09', kind: 'Highway Patrol (1033)', zone: 'NH-48 Gurugram', status: 'standby', updatedAt: now },
+      { id: 'UNIT-NDRF-04', callsign: 'NDRF-UNIT-04', kind: 'Civil Defense / NDRF', zone: 'NCR Reserve', status: 'standby', updatedAt: now },
+    ],
+    checks: [
+      { id: 'CHK-112', label: '112 ERSS failover lines tested', checked: false, updatedAt: now },
+      { id: 'CHK-TRAUMA', label: 'District hospital trauma beds synced', checked: false, updatedAt: now },
+      { id: 'CHK-SIREN', label: 'Public siren & shelter map verified', checked: false, updatedAt: now },
+      { id: 'CHK-BSA63', label: 'BSA Sec 63 hash audit trail intact', checked: true, updatedAt: now },
+    ],
     settings: {
       'public.advisories': false,
       'public.map': false,
@@ -237,7 +267,17 @@ function defaultStore(): LocalStore {
 function load(): LocalStore {
   try {
     const raw = localStorage.getItem(STORE_KEY);
-    if (raw) return JSON.parse(raw) as LocalStore;
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<LocalStore>;
+      const def = defaultStore();
+      return {
+        ...def,
+        ...parsed,
+        enforcement: Array.isArray(parsed.enforcement) ? parsed.enforcement : def.enforcement,
+        units: Array.isArray(parsed.units) ? parsed.units : def.units,
+        checks: Array.isArray(parsed.checks) ? parsed.checks : def.checks,
+      };
+    }
   } catch { /* ignore */ }
   const s = defaultStore();
   save(s);
@@ -559,6 +599,106 @@ export async function handleLocalControlRequest(method: string, path: string, bo
     await addAudit(s, 'advisory.draft', adv.id, adv.title);
     save(s);
     return ok(adv, 201);
+  }
+  const advAct = p.match(/^\/advisories\/([^/]+)\/(publish|withdraw)$/);
+  if (advAct && method === 'POST') {
+    const [, aid, act] = advAct;
+    const adv = s.advisories.find((a) => a.id === aid);
+    if (!adv) return ok({ error: 'Advisory not found' }, 404);
+    const now = Date.now();
+    if (act === 'publish') {
+      adv.published = 1;
+      adv.publishedAt = now;
+      adv.publishedBy = s.user.name;
+    } else {
+      adv.published = 0;
+      adv.publishedAt = null;
+      adv.publishedBy = null;
+    }
+    await addAudit(s, `advisory.${act}`, adv.id, adv.title);
+    save(s);
+    return ok({ ok: true });
+  }
+
+  if (p === '/ops/cases' && method === 'GET') {
+    if (!s.signedIn) return ok({ error: 'Sign in required' }, 401);
+    const items = s.incidents
+      .filter((i) => i.state !== 'dismissed')
+      .map((i) => ({ ...i, actions: s.enforcement.filter((e) => e.incidentId === i.id) }));
+    return ok({ items });
+  }
+
+  const enfMatch = p.match(/^\/incidents\/([^/]+)\/enforcement$/);
+  if (enfMatch && method === 'POST') {
+    if (!s.signedIn) return ok({ error: 'Sign in required' }, 401);
+    const inc = s.incidents.find((i) => i.id === enfMatch[1]);
+    if (!inc) return ok({ error: 'Incident not found' }, 404);
+    if (!['verified', 'assigned', 'acknowledged', 'on_scene', 'resolved'].includes(inc.state)) {
+      return ok({ error: 'Verify the incident before issuing e-Challan, BSA Sec 63 e-FIR, or dispatch.' }, 409);
+    }
+    const actionType = (b['actionType'] as 'challan' | 'efir' | 'dispatch' | 'citizen_notice') || 'challan';
+    const legalSection = String(b['legalSection'] || '');
+    const fineInr = Number(b['fineInr'] || 0);
+    const plate = String(b['plate'] || '');
+    const unitAssigned = String(b['unitAssigned'] || '');
+    const notes = String(b['notes'] || '');
+    const now = Date.now();
+    const seq = s.enforcement.filter((e) => e.actionType === actionType).length + 1;
+    const yr = new Date(now + 5.5 * 3_600_000).getUTCFullYear();
+    const prefix = { challan: 'ECH', efir: 'EFIR', dispatch: 'DSP', citizen_notice: 'CTZ' }[actionType];
+    const referenceCode = `${prefix}-${yr}-${String(seq).padStart(6, '0')}`;
+    const canonical = JSON.stringify({ ref: inc.ref, incidentId: inc.id, actionType, legalSection, fineInr, plate, unitAssigned, actor: s.user.name, at: now });
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(canonical));
+    const sha256Certificate = [...new Uint8Array(digest)].map((x) => x.toString(16).padStart(2, '0')).join('');
+    const eid = uid('ENF');
+    s.enforcement.unshift({
+      id: eid, incidentId: inc.id, actionType, legalSection, fineInr, plate,
+      referenceCode, sha256Certificate, unitAssigned, notes, createdAt: now, actor: s.user.name,
+    });
+    inc.timeline.push({
+      at: now,
+      kind: `enforcement_${actionType}`,
+      note: `${referenceCode}: ${legalSection || unitAssigned || actionType} (BSA Sec 63 SHA-256: ${sha256Certificate.slice(0, 16)})`,
+      actor: s.user.name,
+    });
+    inc.updatedAt = now;
+    await addAudit(s, `enforcement.${actionType}`, inc.id, { referenceCode, sha256Certificate, fineInr, unitAssigned });
+    save(s);
+    return ok({ id: eid, referenceCode, sha256Certificate, createdAt: now }, 201);
+  }
+
+  if (p === '/dispatch/units' && method === 'GET') {
+    if (!s.signedIn) return ok({ error: 'Sign in required' }, 401);
+    return ok({ units: s.units });
+  }
+  const unitMatch = p.match(/^\/dispatch\/units\/([^/]+)\/status$/);
+  if (unitMatch && method === 'POST') {
+    if (!s.signedIn) return ok({ error: 'Sign in required' }, 401);
+    const unit = s.units.find((x) => x.id === unitMatch[1]);
+    if (!unit) return ok({ error: 'That response unit does not exist.' }, 404);
+    const status = (b['status'] as 'standby' | 'dispatched' | 'on_scene') || 'standby';
+    const prev = unit.status;
+    unit.status = status;
+    unit.updatedAt = Date.now();
+    await addAudit(s, 'dispatch.unit_status', unit.id, { code: unit.callsign, from: prev, to: status });
+    save(s);
+    return ok({ ok: true, status, updatedAt: unit.updatedAt });
+  }
+
+  if (p === '/dispatch/checks' && method === 'GET') {
+    if (!s.signedIn) return ok({ error: 'Sign in required' }, 401);
+    return ok({ checks: s.checks });
+  }
+  const chkMatch = p.match(/^\/dispatch\/checks\/([^/]+)$/);
+  if (chkMatch && method === 'POST') {
+    if (!s.signedIn) return ok({ error: 'Sign in required' }, 401);
+    const chk = s.checks.find((x) => x.id === chkMatch[1]);
+    if (!chk) return ok({ error: 'That readiness check does not exist.' }, 404);
+    chk.checked = Boolean(b['checked']);
+    chk.updatedAt = Date.now();
+    await addAudit(s, 'dispatch.readiness', chk.id, { label: chk.label, checked: chk.checked });
+    save(s);
+    return ok({ ok: true, checked: chk.checked });
   }
 
   if (p === '/settings' && method === 'GET') return ok(s.settings);

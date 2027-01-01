@@ -36,7 +36,7 @@ export const onRequest = async (context: { request: Request }) => {
   }
   if (url.pathname === '/api/v1/public/ops') {
     return new Response(
-      JSON.stringify({ openIncidents: 0, verifiedCases: 0, challansIssued: 0, firDigests: 0 }),
+      JSON.stringify({ openVerified: 0, pendingReview: 0, challans: 0, efirs: 0, openIncidents: 0, verifiedCases: 0, challansIssued: 0, firDigests: 0 }),
       { status: 200, headers },
     );
   }
