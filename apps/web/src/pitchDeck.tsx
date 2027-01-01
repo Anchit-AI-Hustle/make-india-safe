@@ -285,6 +285,7 @@ export function PitchDeckPage() {
             {i === 0 && (
               <p className="pitch-cta">
                 <a href="https://make-india-safe.anchit-tandon.com/">Open the live prototype</a>
+                <Link to="/playbooks">Explore Right-Use Playbooks</Link>
                 <Link to="/get">Get the mobile app</Link>
                 <Link to="/sensors">Try the X-Ray Scan Lens</Link>
               </p>
@@ -292,6 +293,7 @@ export function PitchDeckPage() {
             {i === last && (
               <p className="pitch-cta">
                 <a href="https://make-india-safe.anchit-tandon.com/">Open the live prototype</a>
+                <Link to="/playbooks">Explore Right-Use Playbooks</Link>
                 <Link to="/get">Get the mobile app</Link>
                 <Link to="/report">Report a hazard</Link>
                 <Link to="/privacy">Read the privacy protections</Link>

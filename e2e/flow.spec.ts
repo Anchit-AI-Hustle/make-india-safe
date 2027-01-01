@@ -68,6 +68,16 @@ test('all national command centre tabs and Agent Mode work interactively with ze
   await expect(page.getByRole('heading', { name: 'Behavioral & Threat-Anticipation AI' })).toBeVisible();
   await inspect(page, 'command-behavior-ai');
 
+  await page.goto('/playbooks');
+  await expect(page.getByRole('heading', { name: 'Right-Use Action & Help Playbooks' })).toBeVisible();
+  const verifyBtn = page.getByRole('button', { name: /Verify Real Danger/ });
+  await expect(verifyBtn).toBeDisabled();
+  for (const cb of await page.locator('.pb-checks input[type="checkbox"]').all()) await cb.check();
+  await expect(verifyBtn).toBeEnabled();
+  await verifyBtn.click();
+  await expect(page.getByText(/BSA Sec 63 SHA-256 Receipt:/)).toBeVisible();
+  await inspect(page, 'command-playbooks');
+
   await page.goto('/crime-ops');
   await expect(page.getByRole('heading', { name: 'Crime Watch & Action Pipeline' })).toBeVisible();
   await expect(page.getByText(/Staff Sign-In Required/)).toBeVisible();

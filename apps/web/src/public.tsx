@@ -20,6 +20,7 @@ export const UNIFIED_NAV = [
   { to: '/gods-eye', label: "God's Eye", code: 'EYE' },
   { to: '/agent', label: 'Agent Mode', code: 'AGT' },
   { to: '/behavior-ai', label: 'Behavior AI', code: 'BEH' },
+  { to: '/playbooks', label: 'Right-Use Playbooks', code: 'PLY' },
   { to: '/crime-ops', label: 'Crime Ops', code: 'OPS' },
   { to: '/cameras', label: 'CCTV Wall', code: 'CAM' },
   { to: '/crash-studio', label: 'Crash Studio', code: 'VID' },
@@ -212,6 +213,11 @@ export function Notices() {
         <div className="row between"><h2>Behavioral &amp; Threat AI</h2><span className="tag st-resolved">On-Device CV</span></div>
         <p className="hint">Real-time body-movement kinetics, physical action surge detection, vocal distress cues, and human-gated crime anticipation.</p>
         <Link className="btn primary" to="/behavior-ai">Open Behavior AI</Link>
+      </section>
+      <section className="card">
+        <div className="row between"><h2>Right-Use Help Playbooks</h2><span className="tag st-resolved">8 Use Cases</span></div>
+        <p className="hint">Interactive 5-stage prototype showing how detected signs are human-verified and turned into proportionate citizen help while blocking misuse.</p>
+        <Link className="btn primary" to="/playbooks">Open Playbooks Prototype</Link>
       </section>
       <section className="card">
         <div className="row between"><h2>Staff Admin Control Room</h2><span className="tag st-resolved">9 Admin Modules</span></div>
