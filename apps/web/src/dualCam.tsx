@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AGENT_NETWORK, runDualCamAgents, SENSOR_LIMITATIONS, triageDualCam, type AgentFeatures, type CameraId, type DualCamRig } from '@mis/engine/dual-cam';
 import { Page } from './ui.tsx';
 
@@ -18,6 +18,37 @@ const SCENARIOS: { id: string; label: string; features: Partial<Record<CameraId,
   { id: 'road', label: 'Wrong-way and red-light risk', features: { cam_front_facing: { wrongWay: 0.95, redLightCrossing: 0.8 } } },
 ];
 
+
+interface LiveStats { motion: number; centroidX: number; centroidY: number; brightness: number; presence: boolean; trackId: string | null }
+
+function analyseFrame(video: HTMLVideoElement, prev: { data: Uint8ClampedArray | null }): LiveStats {
+  const canvas = document.createElement('canvas');
+  canvas.width = 96; canvas.height = 54;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+  ctx.drawImage(video, 0, 0, 96, 54);
+  const frame = ctx.getImageData(0, 0, 96, 54).data;
+  let changed = 0, sumX = 0, sumY = 0, bright = 0;
+  const total = 96 * 54;
+  for (let i = 0; i < total; i++) {
+    const r = frame[i * 4]!, g = frame[i * 4 + 1]!, b = frame[i * 4 + 2]!;
+    bright += (r + g + b) / 3;
+    if (prev.data) {
+      const diff = Math.abs(r - prev.data[i * 4]!) + Math.abs(g - prev.data[i * 4 + 1]!) + Math.abs(b - prev.data[i * 4 + 2]!);
+      if (diff > 60) { changed++; sumX += i % 96; sumY += Math.floor(i / 96); }
+    }
+  }
+  prev.data = new Uint8ClampedArray(frame);
+  const motion = changed / total;
+  return {
+    motion,
+    centroidX: changed ? sumX / changed / 96 : 0.5,
+    centroidY: changed ? sumY / changed / 54 : 0.5,
+    brightness: bright / total / 255,
+    presence: motion > 0.004,
+    trackId: motion > 0.004 ? 'anonymous-track-1' : null,
+  };
+}
+
 interface QueueItem { id: number; severity: string; triggers: string[]; state: string; stateVersion: number }
 
 export function DualCamPage() {
@@ -27,11 +58,94 @@ export function DualCamPage() {
   const [layer, setLayer] = useState('all');
   const [queue, setQueue] = useState<QueueItem[]>([]);
   const [confirm, setConfirm] = useState<{ item: QueueItem; decision: string } | null>(null);
+  const [live, setLive] = useState(false);
+  const [liveError, setLiveError] = useState('');
+  const [liveFeatures, setLiveFeatures] = useState<Partial<Record<CameraId, AgentFeatures>> | null>(null);
+  const [liveStats, setLiveStats] = useState<Partial<Record<CameraId, LiveStats>>>({});
+  const [alertsOn, setAlertsOn] = useState(false);
+  const videoRefs = useRef<Partial<Record<CameraId, HTMLVideoElement | null>>>({});
+  const streamsRef = useRef<MediaStream[]>([]);
+  const prevRef = useRef<Record<CameraId, { data: Uint8ClampedArray | null }>>({
+    cam_user_facing: { data: null }, cam_front_facing: { data: null },
+  });
+  const queuedKeysRef = useRef<Set<string>>(new Set());
   const scenario = SCENARIOS.find((s) => s.id === scenarioId) ?? SCENARIOS[0]!;
-  const outputs = useMemo(() => runDualCamAgents(RIG, scenario.features), [scenario]);
+  const outputs = useMemo(() => runDualCamAgents(RIG, live && liveFeatures ? liveFeatures : scenario.features), [scenario, live, liveFeatures]);
   const triage = useMemo(() => triageDualCam(outputs, threshold), [outputs, threshold]);
   const shown = outputs.filter((o) => layer === 'all' || o.agent === layer);
   const cam = RIG.cameras.find((c) => c.id === view)!;
+
+  useEffect(() => {
+    if (!live || !alertsOn || triage.severity === 'LOW' || !triage.activeTriggers.length) return;
+    if (queuedKeysRef.current.has(triage.dedupeKey)) return;
+    queuedKeysRef.current.add(triage.dedupeKey);
+    setQueue((q) => [...q, { id: q.length + 1, severity: triage.severity, triggers: triage.activeTriggers, state: 'pending_spoc', stateVersion: 1 }]);
+    if ('Notification' in window && Notification.permission === 'granted') {
+      new Notification(`Make India Safe ${triage.severity} alert`, { body: `SPOC review needed: ${triage.activeTriggers.join(', ')}` });
+    }
+  }, [live, alertsOn, triage]);
+
+
+  const stopCameras = () => {
+    streamsRef.current.forEach((stream) => stream.getTracks().forEach((track) => track.stop()));
+    streamsRef.current = [];
+    setLive(false); setLiveFeatures(null); setLiveStats({});
+  };
+
+  const startCameras = async () => {
+    setLiveError('');
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices().catch(() => []);
+      const cams = devices.filter((d) => d.kind === 'videoinput');
+      const open = async (facingMode: string, deviceId?: string) => navigator.mediaDevices.getUserMedia({
+        video: deviceId ? { deviceId: { exact: deviceId } } : { facingMode },
+        audio: false,
+      });
+      const userStream = await open('user', cams[0]?.deviceId);
+      let frontStream: MediaStream | null = null;
+      try { frontStream = await open('environment', cams[1]?.deviceId); } catch { frontStream = null; }
+      streamsRef.current = frontStream ? [userStream, frontStream] : [userStream];
+      if (videoRefs.current.cam_user_facing) videoRefs.current.cam_user_facing.srcObject = userStream;
+      if (frontStream && videoRefs.current.cam_front_facing) videoRefs.current.cam_front_facing.srcObject = frontStream;
+      if (!frontStream) setLiveError('Only one camera could be opened. The second view stays offline until another camera is connected or permission allows both. Blind spots remain.');
+      setLive(true);
+    } catch {
+      setLiveError('Camera permission was denied or no camera was found. Allow camera access in the browser address bar, then press Start live cameras again.');
+    }
+  };
+
+  useEffect(() => {
+    if (!live) return;
+    const timer = setInterval(() => {
+      const stats: Partial<Record<CameraId, LiveStats>> = {};
+      (Object.keys(videoRefs.current) as CameraId[]).forEach((id) => {
+        const video = videoRefs.current[id];
+        if (video && video.readyState >= 2 && video.srcObject) stats[id] = analyseFrame(video, prevRef.current[id]);
+      });
+      if (!Object.keys(stats).length) return;
+      setLiveStats(stats);
+      const user = stats.cam_user_facing, front = stats.cam_front_facing;
+      setLiveFeatures({
+        cam_user_facing: user ? {
+          postureShift: Math.min(1, user.motion * 14),
+          aggressionMotion: Math.min(1, Math.max(0, user.motion - 0.05) * 10),
+          fallVelocity: user.centroidY > 0.72 && user.motion > 0.03 ? 0.8 : 0,
+          slumpAngleDeg: user.centroidY > 0.62 ? 55 : 15,
+          concealmentMotion: Math.min(1, Math.max(0, user.motion - 0.02) * 8),
+        } : {},
+        cam_front_facing: front ? {
+          densityDivergence: Math.min(1, front.motion * 12),
+          crowdSurge: Math.min(1, Math.max(0, front.motion - 0.06) * 9),
+          laneDrift: Math.min(1, Math.abs(front.centroidX - 0.5) * 1.6),
+          weaving: Math.min(1, Math.max(0, front.motion - 0.03) * 7),
+          zoneBreach: front.presence && front.centroidY > 0.55 ? 0.75 : 0,
+        } : {},
+      });
+    }, 500);
+    return () => clearInterval(timer);
+  }, [live]);
+
+  useEffect(() => () => { streamsRef.current.forEach((stream) => stream.getTracks().forEach((track) => track.stop())); }, []);
 
   const queueForSpoc = () => setQueue((q) => [...q, {
     id: q.length + 1, severity: triage.severity, triggers: triage.activeTriggers,
@@ -60,6 +174,45 @@ export function DualCamPage() {
           </button>
         ))}
       </div>
+
+      <section aria-label="Live cameras">
+        <h2>Live cameras and full analysis</h2>
+        <p>
+          Press start and allow camera access. Frames are analysed on this device only; raw video is not uploaded.
+          Presence is tracked anonymously (for example anonymous-track-1). There is no face recognition or identity matching:
+          identification here means identifying the event, zone and anonymous track for the SPOC, never naming a person.
+        </p>
+        <div className="row">
+          {!live
+            ? <button type="button" className="btn" onClick={() => void startCameras()}>Start live cameras</button>
+            : <button type="button" className="btn" onClick={stopCameras}>Stop live cameras</button>}
+          <button type="button" className="btn ghost" onClick={() => {
+            setAlertsOn(true);
+            if ('Notification' in window) void Notification.requestPermission();
+          }}>Enable full alerting to SPOC queue</button>
+        </div>
+        {liveError && <p className="note bad" role="alert">{liveError}</p>}
+        {alertsOn && <p role="status">Full alerting on: ELEVATED and CRITICAL live triage is auto-queued for SPOC approval, once per trigger set.</p>}
+        <div className="row">
+          {RIG.cameras.map((c) => (
+            <figure key={c.id}>
+              <video
+                ref={(el) => { videoRefs.current[c.id] = el; }}
+                autoPlay playsInline muted
+                aria-label={c.id === 'cam_user_facing' ? 'Live user-facing camera' : 'Live front-facing camera'}
+                style={{ width: '100%', maxWidth: 480, aspectRatio: '16 / 9', background: '#000', borderRadius: 12 }}
+              />
+              <figcaption>
+                {c.id === 'cam_user_facing' ? 'User-facing camera' : 'Front-facing camera'} -{' '}
+                {liveStats[c.id]
+                  ? `motion ${Math.round(liveStats[c.id]!.motion * 100)}%, brightness ${Math.round(liveStats[c.id]!.brightness * 100)}%, ${liveStats[c.id]!.presence ? `presence ${liveStats[c.id]!.trackId}` : 'no presence'}`
+                  : live ? 'waiting for frames' : 'offline'}
+              </figcaption>
+            </figure>
+          ))}
+        </div>
+      </section>
+
       <section aria-label="Camera health">
         <h2>{cam.id}</h2>
         <p>{cam.role}. {cam.online ? 'Online' : 'Offline'}, {cam.fps} fps, subject about {cam.distanceM} m, {cam.calibrated ? 'calibrated' : 'not calibrated'}, frame quality {Math.round(cam.frameQuality * 100)}%.</p>
@@ -123,6 +276,12 @@ export function DualCamPage() {
                 </>}
                 {item.state === 'approved' && (
                   <button type="button" onClick={() => setConfirm({ item, decision: 'published' })}>Publish advisory</button>
+                )}
+                {(item.state === 'approved' || item.state === 'published') && (
+                  <span>
+                    {' '}Team send-out (SPOC approved): <a href="tel:112">Call 112</a>, <a href="tel:108">Ambulance 108</a>,{' '}
+                    <a href="tel:101">Fire 101</a>. Brief: {item.severity} - {item.triggers.join(', ')}. Send the nearest site team to observe safely; do not confront.
+                  </span>
                 )}
               </li>
             ))}
