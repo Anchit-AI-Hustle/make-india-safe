@@ -5,22 +5,34 @@ import { writeFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { analyse } from '@mis/engine';
 import type { EngineEvent, Pixels, SceneConfig } from '@mis/engine/contract';
+import { runDualCamAgents, triageDualCam, type AgentFeatures, type CameraId, type DualCamRig } from '@mis/engine/dual-cam';
 import { jpeg, loadModels, openVideo } from '@mis/engine/node';
 
-const HELP = `Live camera:  MIS_KEY=... MIS_CAMERA_URL=rtsp://... npm run edge -- --server https://make-india-safe.anchit-tandon.com
+const HELP = `Dual camera:  npm run edge -- --dual-cam features.json [--out triage.json]  (on-device agent features in, SPOC triage out; raw video never leaves)
+Live camera:  MIS_KEY=... MIS_CAMERA_URL=rtsp://... npm run edge -- --server https://make-india-safe.anchit-tandon.com
 One file:     npm run edge -- --file video.mp4 [--scene scene.json] [--audio] [--out result.json]
 Options:      --fps 4 (pictures analysed each second)`;
-const { values: a } = parseArgs({ options: { server: { type: 'string' }, file: { type: 'string' }, scene: { type: 'string' }, out: { type: 'string' }, audio: { type: 'boolean' }, fps: { type: 'string', default: '4' }, help: { type: 'boolean' } } });
+const { values: a } = parseArgs({ options: { server: { type: 'string' }, file: { type: 'string' }, 'dual-cam': { type: 'string' }, scene: { type: 'string' }, out: { type: 'string' }, audio: { type: 'boolean' }, fps: { type: 'string', default: '4' }, help: { type: 'boolean' } } });
 const log = (s: string) => console.log(`${new Date().toISOString()} ${s}`), wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const address = process.env['MIS_CAMERA_URL'] ?? '', key = process.env['MIS_KEY'] ?? '';
 /** ffmpeg can repeat the camera address, with its password, in an error. */
 const safe = (e: unknown) => (address ? (e as Error).message.replaceAll(address, 'the camera') : (e as Error).message).replace(/\w+:\/\/[^\s'"]+/g, 'the camera');
 
 class Refused extends Error {}
-if (a.help || (!a.file && !(a.server && key && address))) { console.log(HELP); process.exit(a.help ? 0 : 1); }
+if (a.help || (!a.file && !a['dual-cam'] && !(a.server && key && address))) { console.log(HELP); process.exit(a.help ? 0 : 1); }
 const sampleFps = Number(a.fps);
 
-if (a.file) {
+if (a['dual-cam']) {
+  // Offline or stream-shaped input: per-camera features extracted on-device by
+  // the pose, hand/object, trajectory, occupancy, vitals and audio front ends.
+  const input = JSON.parse(await (await import('node:fs/promises')).readFile(a['dual-cam'], 'utf8')) as {
+    rig: DualCamRig; features: Partial<Record<CameraId, AgentFeatures>>; threshold?: number;
+  };
+  if (input.rig.mode !== 'dual_cam_paired' || input.rig.blind_spot_flag !== true) { console.error('Rig must declare dual_cam_paired with blind_spot_flag true. Two cameras are never 360-degree coverage.'); process.exit(1); }
+  const agents = runDualCamAgents(input.rig, input.features);
+  const result = { contract: 'dual-cam/v1', blind_spot_flag: true, agents, triage: triageDualCam(agents, input.threshold ?? 0.55) };
+  if (a.out) await writeFile(a.out, JSON.stringify(result, null, 1)); else console.log(JSON.stringify(result, null, 1));
+} else if (a.file) {
   const scene = a.scene ? (JSON.parse(await (await import('node:fs/promises')).readFile(a.scene, 'utf8')) as SceneConfig) : { zones: [] };
   const r = await analyse(await openVideo(a.file, { sha256: true }), await loadModels({ audio: !!a.audio }), { scene, sampleFps, audio: !!a.audio });
   if (r.source.analysedS < r.source.durationS - 1) console.error(`Only the first ${r.source.analysedS} of ${r.source.durationS} seconds were analysed.`);

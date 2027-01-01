@@ -429,4 +429,52 @@ export function registerActions(actions) {
       };
     },
   });
+
+  // Dual-camera multi-agent actions. Read and write are local; irreversible
+  // actions only queue or record a SPOC decision, never auto-dispatch.
+  const dualRead = (name, description, execute) => actions.register({
+    name, description, effect: "read",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false }, execute,
+  });
+  dualRead("get_dual_cam_health", "Read dual-camera rig health. Two directional cameras, blind_spot_flag true, never 360-degree coverage.", () => ({
+    mode: "dual_cam_paired", blind_spot_flag: true,
+    cameras: ["cam_user_facing", "cam_front_facing"], route: "/dual-cam",
+  }));
+  dualRead("get_agent_scores", "Read where live per-agent scores, uncertainty and quality gates are shown.", () => ({
+    route: "/dual-cam", agents: ["body_gesture_agent", "hand_object_agent", "vehicle_compliance_agent", "perimeter_threat_agent", "vitals_proxy_agent", "speech_lip_anomaly_agent"],
+    note: "Scores are observations for human review, not proof of any offence or impairment.",
+  }));
+  dualRead("get_trigger_matrix", "Read the deterministic trigger-to-SOP matrix endpoint.", () => ({
+    endpoint: "/api/v1/public/agent-network", spocApprovalRequired: true,
+  }));
+  dualRead("get_sensor_limitations", "Read sensor limitations and exclusions.", () => ({
+    limitations: [
+      "No 360-degree coverage from two directional cameras.",
+      "No facial recognition or identity matching.",
+      "Lip, speech, vitals and impairment-like cues are non-evidentiary corroboration only.",
+      "No 112 replacement, auto-dispatch or automated fines.",
+    ],
+  }));
+  const dualWrite = (name, description, properties, execute) => actions.register({
+    name, description, effect: "write",
+    inputSchema: { type: "object", additionalProperties: false, required: Object.keys(properties), properties }, execute,
+  });
+  dualWrite("switch_camera_view", "Switch the dual-camera view on /dual-cam.", { camera: { type: "string", enum: ["cam_user_facing", "cam_front_facing"] } },
+    (args) => ({ ok: true, camera: args.camera, route: "/dual-cam" }));
+  dualWrite("filter_agent_layers", "Filter visible agent layers on /dual-cam.", { agent: { type: "string" } },
+    (args) => ({ ok: true, agent: args.agent, route: "/dual-cam" }));
+  dualWrite("set_confidence_threshold", "Set the triage confidence threshold on /dual-cam.", { threshold: { type: "number", minimum: 0.3, maximum: 0.9 } },
+    (args) => ({ ok: true, threshold: args.threshold, route: "/dual-cam" }));
+  const dualIrreversible = (name, description) => actions.register({
+    name, description, effect: "irreversible",
+    inputSchema: { type: "object", additionalProperties: false, required: ["summary"], properties: { summary: { type: "string", minLength: 3, maxLength: 600 } } },
+    execute: (args) => ({
+      ok: false,
+      reason: "This needs a signed-in SPOC in the control room. Nothing was dispatched or published.",
+      summary: String(args.summary).slice(0, 200), route: "/dual-cam",
+    }),
+  });
+  dualIrreversible("queue_spoc_approval", "Queue a triage result for SPOC approval. Confirmation required; signed-in SPOC only.");
+  dualIrreversible("approve_and_dispatch_sop", "Approve an SOP for dispatch. Confirmation required; signed-in SPOC only; never auto-dispatch.");
+  dualIrreversible("publish_public_advisory", "Publish a public advisory. Confirmation required; signed-in SPOC only; published-only public feed.");
 }

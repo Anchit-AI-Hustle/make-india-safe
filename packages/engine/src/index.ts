@@ -6,3 +6,4 @@ export { AudioEvents, AUDIO_GROUPS, AUDIO_RATE } from './audio.ts';
 export { RuleEngine, homography, inside } from './rules.ts';
 export { Tracker, iou, assign } from './tracker.ts';
 export { resize, grow } from './pixels.ts';
+export * from './dualCam.ts';

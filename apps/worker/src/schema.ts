@@ -41,4 +41,9 @@ export const MIGRATIONS: string[][] = [
     `CREATE TABLE IF NOT EXISTS agent_messages (id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES agent_sessions(id) ON DELETE CASCADE, role TEXT NOT NULL CHECK (role IN ('user','assistant','system')), content TEXT NOT NULL, citations_json TEXT NOT NULL DEFAULT '[]', emergency_flag INTEGER NOT NULL DEFAULT 0, provider TEXT NOT NULL DEFAULT 'grounded-local', latency_ms INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)`,
     `CREATE INDEX IF NOT EXISTS agent_messages_session ON agent_messages(session_id, created_at ASC)`,
   ],
+  [
+    `CREATE TABLE IF NOT EXISTS spoc_queue (id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES organisations(id), incident_id TEXT REFERENCES incidents(id) ON DELETE SET NULL, dedupe_key TEXT NOT NULL, severity TEXT NOT NULL CHECK (severity IN ('LOW','ELEVATED','CRITICAL')), state TEXT NOT NULL CHECK (state IN ('pending_spoc','approved','rejected','published')), state_version INTEGER NOT NULL DEFAULT 1, triggers TEXT NOT NULL DEFAULT '[]', sops TEXT NOT NULL DEFAULT '[]', consensus REAL NOT NULL DEFAULT 0, conflict REAL NOT NULL DEFAULT 0, uncertainty REAL NOT NULL DEFAULT 1, summary TEXT NOT NULL DEFAULT '', created_by TEXT REFERENCES users(id), decided_by TEXT REFERENCES users(id), decided_at INTEGER, expires_at INTEGER NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`,
+    `CREATE INDEX IF NOT EXISTS spoc_queue_list ON spoc_queue(org_id, state, created_at DESC)`,
+    `CREATE INDEX IF NOT EXISTS spoc_queue_dedupe ON spoc_queue(org_id, dedupe_key, state)`,
+  ],
 ];
