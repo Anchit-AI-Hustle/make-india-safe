@@ -213,9 +213,16 @@ export function PitchDeckPage() {
               </ul>
             )}
             {item.note && <p className="pitch-note">{item.note}</p>}
+            {i === 0 && (
+              <p className="pitch-cta">
+                <a href="https://make-india-safe.anchit-tandon.com/">Open the live prototype</a>
+                <Link to="/get">Get the mobile app</Link>
+              </p>
+            )}
             {i === last && (
               <p className="pitch-cta">
-                <Link to="/">Explore the live platform</Link>
+                <a href="https://make-india-safe.anchit-tandon.com/">Open the live prototype</a>
+                <Link to="/get">Get the mobile app</Link>
                 <Link to="/report">Report a hazard</Link>
                 <Link to="/privacy">Read the privacy protections</Link>
               </p>
