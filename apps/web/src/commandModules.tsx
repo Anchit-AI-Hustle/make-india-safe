@@ -6,6 +6,7 @@ import { EVENT_TYPES, type EngineEvent, type EngineResult } from '@mis/engine/co
 import { AgentDrawerButton } from './agent.tsx';
 import { api, ApiError } from './api.ts';
 import { Page, Sev } from './ui.tsx';
+import { ScanLens } from './scanLens.tsx';
 
 export function CrashStudioPage() {
   const [speedKmh, setSpeedKmh] = useState(80);
@@ -271,7 +272,7 @@ export function SensorsXrayPage() {
   return (
     <Page
       title="X-Ray, Thermal & Sensor Screening"
-      lead="Interactive DICOS cargo X-Ray material overlay, LWIR thermal bay simulator, adapter readiness, and constitutional/physics limits."
+      lead="X-Ray Scan Lens analysis of authorised scanner images for weapons, device components and concealed dense material, plus thermal bay simulation, adapter readiness, and constitutional/physics limits."
       actions={<AgentDrawerButton label="Ask Agent about Article 21 & X-Ray" contextType="public" />}
     >
       <div className="two">
@@ -317,6 +318,8 @@ export function SensorsXrayPage() {
           <p className="hint">Unverified sensor cues never trigger automated stops or dispatches. Every alert requires human review.</p>
         </section>
       </div>
+
+      <ScanLens />
 
       <section className="card">
         <h2>Physics, Throughput &amp; Article 21 Limits</h2>
