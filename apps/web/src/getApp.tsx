@@ -5,8 +5,7 @@ import './getApp.css';
 // Pattern follows The Third Eye /get page: the one link to send to a phone,
 // every download on one page, and unpublished downloads are hidden rather
 // than left to 404.
-const APK_URL = 'https://github.com/Anchit-AI-Hustle/make-india-safe/releases/download/android-latest/make-india-safe.apk';
-const RELEASE_API = 'https://api.github.com/repos/Anchit-AI-Hustle/make-india-safe/releases/tags/android-latest';
+const APK_URL = '/downloads/make-india-safe.apk';
 const PROTOTYPE_URL = 'https://make-india-safe.anchit-tandon.com/';
 const GET_URL = 'https://make-india-safe.anchit-tandon.com/get';
 
@@ -26,7 +25,6 @@ function detectPlatform(): Platform {
 
 export function GetAppPage() {
   const [platform, setPlatform] = useState<Platform>('desktop');
-  const [apkPublished, setApkPublished] = useState<boolean | null>(null);
   const [install, setInstall] = useState<InstallPrompt | null>(null);
 
   useEffect(() => {
@@ -34,10 +32,6 @@ export function GetAppPage() {
     setPlatform(detectPlatform());
     const onPrompt = (event: Event) => { event.preventDefault(); setInstall(event as InstallPrompt); };
     addEventListener('beforeinstallprompt', onPrompt);
-    // A release that is not published yet would 404, so check before showing it.
-    fetch(RELEASE_API, { headers: { Accept: 'application/vnd.github+json' } })
-      .then((r) => setApkPublished(r.ok))
-      .catch(() => setApkPublished(false));
     return () => { removeEventListener('beforeinstallprompt', onPrompt); document.title = 'Make India Safe'; };
   }, []);
 
@@ -45,10 +39,7 @@ export function GetAppPage() {
     <section className="get-card">
       <h2>Android</h2>
       <a href={APK_URL} className="get-btn">Download for Android (APK)</a>
-      <p>Open the downloaded file and allow installs from your browser when asked.</p>
-      {apkPublished === false && (
-        <p className="get-warn">The first APK build is still publishing. If the download does not start yet, install the web app below; it works today.</p>
-      )}
+      <p>Open the downloaded file and allow installs from your browser when asked. Small signed app, version 1.0.0, opens the live platform full screen.</p>
     </section>
   );
 
