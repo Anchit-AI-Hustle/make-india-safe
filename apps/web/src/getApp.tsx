@@ -1,86 +1,118 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
-import './pitchDeck.css';
+import './getApp.css';
 
+// Pattern follows The Third Eye /get page: the one link to send to a phone,
+// every download on one page, and unpublished downloads are hidden rather
+// than left to 404.
 const APK_URL = 'https://github.com/Anchit-AI-Hustle/make-india-safe/releases/download/android-latest/make-india-safe.apk';
+const RELEASE_API = 'https://api.github.com/repos/Anchit-AI-Hustle/make-india-safe/releases/tags/android-latest';
 const PROTOTYPE_URL = 'https://make-india-safe.anchit-tandon.com/';
+const GET_URL = 'https://make-india-safe.anchit-tandon.com/get';
 
+type Platform = 'android' | 'ios-safari' | 'ios-other' | 'desktop' | 'installed';
 type InstallPrompt = Event & { prompt: () => Promise<void> };
 
+function detectPlatform(): Platform {
+  const standalone = matchMedia('(display-mode: standalone)').matches
+    || (navigator as { standalone?: boolean }).standalone === true;
+  if (standalone) return 'installed';
+  const ua = navigator.userAgent;
+  if (/Android/i.test(ua)) return 'android';
+  const ios = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1);
+  if (ios) return /CriOS|FxiOS|EdgiOS|OPiOS|GSA\//i.test(ua) ? 'ios-other' : 'ios-safari';
+  return 'desktop';
+}
+
 export function GetAppPage() {
+  const [platform, setPlatform] = useState<Platform>('desktop');
+  const [apkPublished, setApkPublished] = useState<boolean | null>(null);
   const [install, setInstall] = useState<InstallPrompt | null>(null);
 
   useEffect(() => {
-    document.title = 'Get the App | Make India Safe';
+    document.title = 'Download Make India Safe';
+    setPlatform(detectPlatform());
     const onPrompt = (event: Event) => { event.preventDefault(); setInstall(event as InstallPrompt); };
     addEventListener('beforeinstallprompt', onPrompt);
+    // A release that is not published yet would 404, so check before showing it.
+    fetch(RELEASE_API, { headers: { Accept: 'application/vnd.github+json' } })
+      .then((r) => setApkPublished(r.ok))
+      .catch(() => setApkPublished(false));
     return () => { removeEventListener('beforeinstallprompt', onPrompt); document.title = 'Make India Safe'; };
   }, []);
 
+  const androidCard = (
+    <section className="get-card">
+      <h2>Android</h2>
+      {apkPublished ? (
+        <>
+          <a href={APK_URL} className="get-btn">Download for Android</a>
+          <p>Open the downloaded file and allow installs from your browser when asked.</p>
+        </>
+      ) : (
+        <>
+          <p>
+            {apkPublished === null ? 'Checking for the Android build...' : 'The Android APK build is not published yet.'}{' '}
+            Install the web app meanwhile: it has the same notices, reporting, agent and emergency numbers.
+          </p>
+          {install
+            ? <button type="button" className="get-btn" onClick={() => void install.prompt()}>Install web app</button>
+            : <a href={PROTOTYPE_URL} className="get-btn">Open the live prototype</a>}
+          <p>In Chrome, tap the menu, then Install app or Add to Home screen.</p>
+        </>
+      )}
+    </section>
+  );
+
+  const iosCard = (
+    <section className="get-card">
+      <h2>iPhone and iPad</h2>
+      {platform === 'ios-other' && <p className="get-warn">Open this page in Safari first: Apple only installs from Safari.</p>}
+      <a href="/install/make-india-safe.mobileconfig" className="get-btn">Install on iPhone</a>
+      <p>Open this page in Safari, tap Allow, then Settings, Profile Downloaded, Install.</p>
+      <p>Make India Safe is then on your home screen, full screen like an app.</p>
+      <p className="get-muted">
+        There is no App Store or TestFlight build yet. When one is published, it will appear here.
+      </p>
+    </section>
+  );
+
   return (
-    <div className="pitch">
-      <header className="pitch-top">
-        <Link to="/" className="pitch-brand">Make India Safe<small>Get the app</small></Link>
-        <div className="pitch-top-actions">
-          <Link to="/pitch-deck" style={{ color: '#7dd3fc' }}>Pitch deck</Link>
-          <a href="tel:112" className="pitch-call">Call 112</a>
+    <main className="get">
+      <div className="get-col">
+        <div className="get-head">
+          <img src="/icon.svg" alt="" width={72} height={72} />
+          <h1>Download Make India Safe</h1>
+          <p>Pick your phone. Safety notices, hazard reporting, the assessment agent and emergency numbers, in your pocket.</p>
         </div>
-      </header>
-      <main className="pitch-stage">
-        <section className="pitch-slide active">
-          <p className="pitch-kicker">Mobile apps</p>
-          <h1>Take Make India Safe with you.</h1>
-          <p className="pitch-lead">
-            Download the Android app, or install the web app on any phone. Both connect to the same
-            live prototype: safety notices, hazard reporting, the assessment agent and emergency numbers.
-          </p>
-          <div className="pitch-cards">
-            <article>
-              <h2>Android app</h2>
-              <p>
-                Direct APK download, version 1.0.0, built from the open mobile app in the project
-                repository. This is a pilot build signed for direct installation, not a Play Store
-                release yet. Your phone may ask you to allow installs from your browser.
-              </p>
-              <p className="pitch-cta"><a href={APK_URL}>Download Android APK</a></p>
-            </article>
-            <article>
-              <h2>iPhone and iPad</h2>
-              <p>
-                There is no App Store or TestFlight build yet, so we will not pretend otherwise.
-                Install the web app instead: open the prototype in Safari, tap Share, then
-                Add to Home Screen. It opens full screen like an app.
-              </p>
-              <p className="pitch-cta"><a href={PROTOTYPE_URL}>Open the live prototype</a></p>
-            </article>
-            <article>
-              <h2>Install the web app</h2>
-              <p>
-                On Android and desktop browsers that support it, install Make India Safe straight
-                from this page. It keeps the public pages and emergency numbers readable without
-                a connection.
-              </p>
-              <p className="pitch-cta">
-                {install
-                  ? <button type="button" onClick={() => void install.prompt()} style={{ background: '#38bdf8', color: '#04121f', border: 0, fontWeight: 750, padding: '.8rem 1.15rem', borderRadius: 6, cursor: 'pointer' }}>Install web app</button>
-                  : <a href={PROTOTYPE_URL}>Open the prototype to install</a>}
-              </p>
-            </article>
-            <article>
-              <h2>See the vision first</h2>
-              <p>
-                The pitch deck explains why this exists: order, discipline, peace, and safety
-                management that is easier for every city and community that adopts it.
-              </p>
-              <p className="pitch-cta"><Link to="/pitch-deck">Read the pitch deck</Link></p>
-            </article>
-          </div>
-          <p className="pitch-note">
-            This service does not replace 112, and no organisation is watching it yet. In an
-            emergency, always call 112.
-          </p>
-        </section>
-      </main>
-    </div>
+
+        {platform === 'installed' && <p className="get-card get-done">You are already using the installed app.</p>}
+        {platform === 'android' && androidCard}
+        {(platform === 'ios-safari' || platform === 'ios-other') && iosCard}
+        {platform === 'desktop' && (
+          <>
+            <section className="get-card get-qr">
+              <img src="/get-qr.svg" alt="Scan to install Make India Safe on your phone" width={176} height={176} />
+              <div>
+                <h2>Point your phone camera here</h2>
+                <p>Android downloads the app. iPhone puts it on your home screen.</p>
+                <p>Or open <span>{GET_URL.replace(/^https?:\/\//, '')}</span> on your phone.</p>
+              </div>
+            </section>
+            {androidCard}
+            {iosCard}
+          </>
+        )}
+
+        <p className="get-foot">
+          <Link to="/pitch-deck">Pitch deck</Link>
+          <a href={PROTOTYPE_URL}>Live prototype</a>
+          <a href="tel:112">Call 112</a>
+        </p>
+        <p className="get-muted get-centre">
+          This service does not replace 112, and no organisation is watching it yet. In an emergency, always call 112.
+        </p>
+      </div>
+    </main>
   );
 }
