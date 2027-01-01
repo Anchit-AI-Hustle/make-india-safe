@@ -9,3 +9,4 @@ export { resize, grow } from './pixels.ts';
 export * from './dualcam.ts';
 
 export * from './nervousSync.ts';
+export * from './autonomousSync.ts';
