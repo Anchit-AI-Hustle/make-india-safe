@@ -100,6 +100,8 @@ test('E. a site on another origin discovers and calls us, and a bad one gets not
 
 test('the agentic web page passes the accessibility check', async ({ page }) => { const bad = watch(page); await page.goto('/agentic-web'); await expect(page.locator('#ns-split')).toHaveAttribute('aria-valuenow', /\d+/); await page.getByRole('button', { name: 'Ask QuakeShield Desk' }).click(); await expect(page.getByRole('dialog')).toContainText('not your location'); await page.getByRole('button', { name: 'Close' }).click(); await inspect(page, 'agentic-web'); expect(bad).toEqual([]); });
 
+test('the pitch deck passes the accessibility check', async ({ page }) => { const bad = watch(page); await page.goto('/pitch-deck'); await page.getByRole('button', { name: /^Go to slide 2/ }).click(); await inspect(page, 'pitch-deck'); expect(bad).toEqual([]); });
+
 test('B. F. with a signed-in person the server keeps the log, the case and the decision', async ({ page }) => {
   await page.goto('/setup'); const code = page.getByLabel('Setup code'); await page.waitForTimeout(1500);
   if (await code.isVisible()) { await code.fill('TEST-ONLY-SETUP-CODE'); await page.getByLabel('Your name').fill('Test Admin'); await page.getByLabel('Email').fill('admin@example.test'); await page.getByLabel('New password').fill(PASS); await page.getByLabel('Type it again').fill(PASS); await page.locator('form button').last().click(); }
