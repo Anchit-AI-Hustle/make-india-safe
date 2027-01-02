@@ -91,3 +91,9 @@
   .pitch-lhs-links{display:flex;border-top:0;margin-top:0;padding-top:0}
 }
 @media print{.pitch-lhs{display:none}.pitch-body{display:block}}
+
+@media(max-width:900px){
+  .pitch-lhs{display:flex !important;visibility:visible;opacity:1}
+  .pitch-lhs button strong{white-space:nowrap}
+  .pitch-dots{display:none}
+}
