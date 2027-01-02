@@ -5,7 +5,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate, useOutletContext } fro
 import { FloatingAgentWidget } from './agent.tsx';
 import { api, type PublicData } from './api.ts';
 import { CameraNote, useCameras } from './cameras.tsx';
-import { GodsEye, PlaceCard, targetFromUrl } from './godsEye.tsx';
+import { GodsEye, PlaceCard, linkProblem, targetFromUrl } from './godsEye.tsx';
 import { PLACES } from './places.ts';
 import { PinMap, PlacePicker, type Pin } from './map.tsx';
 import { ago, Dialog, Empty, Field, Form, HELPLINES, Loaded, Mark, Page, useLoad, when } from './ui.tsx';
@@ -111,9 +111,10 @@ export function Notices() {
   const [quickQ, setQuickQ] = useState('');
   const [oawStatus, setOawStatus] = useState('Booting Open Agentic Web browser runtime...');
   const cams = useCameras();
-  const ops = useLoad(() => api.get<{ openIncidents: number; verifiedCases: number; challansIssued: number; firDigests: number }>('/public/ops'), [], 60_000);
-  const pendingCases = ops.data?.openIncidents ?? 0;
-  const challans = ops.data?.challansIssued ?? 0;
+  const ops = useLoad(() => api.get<{ connected?: boolean; openIncidents: number; verifiedCases: number; challansIssued: number; firDigests: number }>('/public/ops'), [], 60_000);
+  // Without an answer there is no count, and a zero would read as "nothing is wrong".
+  const counted = (n?: number) => (ops.data?.connected === false ? 'Not connected' : ops.error ? 'Not known' : typeof n === 'number' ? n : '...');
+  const pendingCases = counted(ops.data?.openIncidents), challans = counted(ops.data?.challansIssued);
   const pins = useMemo(() => (d.data?.advisories ?? []).filter((a) => a.lat !== null).map((a) => ({ id: a.id, lat: a.lat!, lon: a.lon!, tone: ({ danger: 'critical', caution: 'medium', info: 'info' } as const)[a.level], title: a.title, text: a.area })), [d.data]);
 
   useEffect(() => {
@@ -177,7 +178,7 @@ export function Notices() {
     <dl className="figures">
       <div><dt>Cameras connected</dt><dd><Link to="/cameras">{cams.state === 'ready' ? cams.cameras.filter((c) => c.online).length : cams.state === 'no-server' ? 0 : cams.state === 'checking' ? '...' : cams.state === 'failed' ? 'Not known' : 'Staff only'}</Link></dd></div>
       <div><dt>Places to look at</dt><dd><Link to="/gods-eye">{PLACES.length}</Link></dd></div>
-      <div className={pendingCases > 0 ? 'hot' : ''}><dt>Open incidents</dt><dd><Link to="/crime-ops">{pendingCases}</Link></dd></div>
+      <div className={typeof pendingCases === 'number' && pendingCases > 0 ? 'hot' : ''}><dt>Open incidents</dt><dd><Link to="/crime-ops">{pendingCases}</Link></dd></div>
       <div><dt>Draft challans</dt><dd><Link to="/crime-ops">{challans}</Link></dd></div>
     </dl>
 
@@ -214,7 +215,7 @@ export function Notices() {
     <div className="cards">
       <section className="card">
         <div className="row between"><h2>Open Agentic Network</h2><span className="tag st-resolved">BYOK Runtime</span></div>
-        <p className="hint">Browser-executable 5-agent network (Cognizant AI Labs spec), Citizen Companion SOS, Family Protection check-ins, and 6 end-to-end safety demos.</p>
+        <p className="hint">Ten agents that other sites can find and ask, with a helper that runs in your browser, Citizen Companion SOS, Family Protection check-ins, and 6 end-to-end safety demos.</p>
         <Link className="btn primary" to="/agentic-web">Open Agentic Web Hub</Link>
       </section>
       <section className="card">
@@ -224,7 +225,7 @@ export function Notices() {
       </section>
       <section className="card">
         <div className="row between"><h2>Behavioral &amp; Threat AI</h2><span className="tag st-resolved">On-Device CV</span></div>
-        <p className="hint">Real-time body-movement kinetics, physical action surge detection, vocal distress cues, and human-gated crime anticipation.</p>
+        <p className="hint">Looks for sudden movement and shouting, on your device. A person checks every result. It does not predict crime.</p>
         <Link className="btn primary" to="/behavior-ai">Open Behavior AI</Link>
       </section>
       <section className="card">
@@ -243,7 +244,7 @@ export function Notices() {
         <Link className="btn primary" to="/dual-cam">Open Dual-Cam SPOC</Link>
       </section>
       <section className="card">
-        <div className="row between"><h2>Crime Ops Pipeline</h2><span className="tag st-new">{pendingCases} open</span></div>
+        <div className="row between"><h2>Crime Ops Pipeline</h2><span className="tag st-new">{typeof pendingCases === 'number' ? `${pendingCases} open` : pendingCases}</span></div>
         <p className="hint">Check incidents and prepare draft challans and FIR notes, with an audit log. Nothing is sent to the police.</p>
         <Link className="btn primary" to="/crime-ops">Open Crime Ops</Link>
       </section>
@@ -332,7 +333,7 @@ export const Privacy = () => <Page title="Privacy"><div className="card prose">
 export function GodsEyePublic() {
   const { search } = useLocation(), cams = useCameras();
   return <Page title="God's Eye View" lead="Look at any place in India from above and at street level. These are older pictures. Live pictures appear only for cameras whose owners connect them.">
-    <GodsEye key={search} cameras={cams.cameras} start={targetFromUrl(search)} query={new URLSearchParams(search).get('q') ?? ''} label="Map of places and cameras">
+    <GodsEye key={search} cameras={cams.cameras} start={targetFromUrl(search)} query={new URLSearchParams(search).get('q') ?? ''} problem={linkProblem(search)} label="Map of places and cameras">
       <ul className="legend"><li><i className="dot spot" />Place to look at, no camera</li><li><i className="dot camera" />Connected camera</li><li><i className="dot off" />Camera not connected</li></ul>
       <CameraNote state={cams.state} count={cams.cameras.length} />
     </GodsEye>

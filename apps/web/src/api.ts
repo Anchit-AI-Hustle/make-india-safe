@@ -11,7 +11,7 @@ export interface IncidentDetail extends Incident {
   detection: { source: string | null; startS: number; endS: number; engine: string; models: string[] } | null; verifiedBy: string | null; contact: string | null;
   timeline: { at: number; kind: string; note: string; actor: string | null }[]; evidence: { id: string; type: string; bytes: number; sha256: string; caption: string; createdAt: number }[]; advisory: { id: string; published: number } | null;
 }
-export interface Camera { id: string; orgId: string; organisation: string; name: string; place: string; lat: number; lon: number; source: 'upload' | 'edge'; owner: string; lawfulBasis: string; audioAllowed: number; scene: import('@mis/engine/contract').SceneConfig; hasKey: boolean; online: boolean; frameAt: number | null; active: number }
+export interface Camera { id: string; orgId: string; organisation: string; name: string; place: string; lat: number; lon: number; source: 'upload' | 'edge'; owner: string; lawfulBasis: string; audioAllowed: number; scene: import('@mis/engine/contract').SceneConfig; hasKey: boolean; online: boolean; frameAt: number | null; /** Milliseconds, by the server's clock. */ frameAge?: number | null; active: number }
 export interface Org { id: string; name: string; kind: string; area: string; active: number }
 export interface Person { id: string; orgId: string | null; organisation: string | null; name: string; email: string; role: Role; onDuty: number; active: number; mfa: number; lastLogin: number | null; invited: number; openWork: number }
 export interface Category { id: string; label: string; grp: string; severity: Severity; builtin: number; active: number }

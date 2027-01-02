@@ -37,12 +37,13 @@ export const onRequest = async (context: { request: Request }) => {
   }
   if (url.pathname === '/api/v1/public/ops') {
     return new Response(
-      JSON.stringify({ openVerified: 0, pendingReview: 0, challans: 0, efirs: 0, openIncidents: 0, verifiedCases: 0, challansIssued: 0, firDigests: 0 }),
+      // No server means no count. A zero here would read as "nothing is wrong".
+      JSON.stringify({ connected: false }),
       { status: 200, headers },
     );
   }
   if (url.pathname === '/api/v1/public/spoc-feed') {
-    return new Response(JSON.stringify({ region: 'IN', cases: [] }), { status: 200, headers });
+    return new Response(JSON.stringify({ region: 'IN', connected: false, cases: [] }), { status: 200, headers });
   }
   return new Response(
     JSON.stringify({

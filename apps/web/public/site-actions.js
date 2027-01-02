@@ -81,7 +81,7 @@ const PLAYBOOKS = {
     title: "Road Crash, Wrong-Way Vehicle & Highway Obstruction",
     helplines: ["1033", "108", "112"],
     rightUseSteps: [
-      "Corroborate hazard on God's Eye satellite / Street View 360 and live feed.",
+      "Confirm the hazard with a caller, a patrol or a connected camera. God's Eye and 360 pictures are older and only help you find the spot.",
       "Call 1033 for Highway Patrol and 108 for an ambulance, and give the exact carriageway km stone.",
       "Publish calm geo-rounded driver warning to prevent secondary pileups.",
     ],

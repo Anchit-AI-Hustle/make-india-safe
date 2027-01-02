@@ -1,7 +1,7 @@
 import { inIndia, kmBetween } from '@mis/engine/safety';
 
 export interface Place { id: string; city: string; name: string; lat: number; lon: number; heading: number }
-export interface Target { lat: number; lon: number; zoom: number; label: string; heading: number; placeId?: string }
+export interface Target { lat: number; lon: number; zoom: number; label: string; heading: number; placeId?: string; /** Changes with every request, so asking for the same place again still moves the map. */ n?: number }
 
 /** Places to look at. None of them has a camera. Each was opened by hand on 2 January 2027, and Google had a 360 picture taken outdoors there. */
 export const PLACES: Place[] = [
@@ -23,11 +23,11 @@ export const toTarget = (p: Place): Target => ({ lat: p.lat, lon: p.lon, zoom: 1
 export const nearestPlaces = (to: { lat: number; lon: number }) => PLACES.map((p) => ({ ...p, km: kmBetween(to, p) })).sort((a, b) => a.km - b.km);
 
 const SHORT: [RegExp, string][] = [
-  [/\bgk\s*-?\s*(?:2|ii)\b/gi, 'Greater Kailash Part 2, New Delhi'], [/\bgk\s*-?\s*(?:1|i)\b/gi, 'Greater Kailash Part 1, New Delhi'],
-  [/\bcr\s*park\b/gi, 'Chittaranjan Park, New Delhi'], [/\bcp\b/gi, 'Connaught Place, New Delhi'], [/\bbkc\b/gi, 'Bandra Kurla Complex, Mumbai'],
+  [/\bgk\s*-?\s*(?:2|ii)\b/gi, 'Greater Kailash II, Delhi'], [/\bgk\s*-?\s*(?:1|i)\b/gi, 'Greater Kailash I, Delhi'],
+  [/\bcr\s*park\b/gi, 'Chittaranjan Park, Delhi'], [/\bcp\b/gi, 'Connaught Place, New Delhi'], [/\bbkc\b/gi, 'Bandra Kurla Complex, Mumbai'],
   [/\bhsr\b/gi, 'HSR Layout, Bengaluru'], [/\bdlf\s*cyber\s*city\b/gi, 'DLF Cyber City, Gurugram'], [/\bsec(?:tor)?\.?\s*(\d+[a-z]?)\b/gi, 'Sector $1'],
 ];
-const expand = (raw: string) => SHORT.reduce((q, [re, to]) => q.replace(re, to), raw.trim().replace(/\s+/g, ' ')).replace(/(New Delhi)(?:,?\s*New Delhi)+/gi, 'New Delhi');
+const expand = (raw: string) => SHORT.reduce((q, [re, to]) => q.replace(re, to), raw.trim().replace(/\s+/g, ' ')).replace(/\b(New Delhi|Delhi|Mumbai|Bengaluru|Gurugram)\b(?:,?\s*(?:New Delhi|Delhi|Mumbai|Bengaluru|Bangalore|Gurugram|Gurgaon))+/gi, '$1');
 
 export type Found = { lat: number; lon: number; name: string } | { error: string };
 /** Looks only in India, and says why when nothing comes back. */
@@ -37,9 +37,12 @@ export async function findPlace(raw: string): Promise<Found> {
   const m = q.match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/);
   if (m) { const p = { lat: Number(m[1]), lon: Number(m[2]) }; return inIndia(p) ? { ...p, name: `${p.lat}, ${p.lon}` } : { error: 'Only places in India can be shown.' }; }
   try {
-    const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=in&q=${encodeURIComponent(expand(q))}`);
-    if (!r.ok) throw new Error();
-    const [hit] = (await r.json()) as { lat: string; lon: string; display_name: string }[];
+    const ask = async (text: string) => {
+      const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=in&q=${encodeURIComponent(text)}`);
+      if (!r.ok) throw new Error();
+      return ((await r.json()) as { lat: string; lon: string; display_name: string }[])[0];
+    };
+    const long = expand(q), hit = (await ask(long)) ?? (long.toLowerCase() === q.toLowerCase() ? undefined : await ask(q));
     return hit ? { lat: +(+hit.lat).toFixed(6), lon: +(+hit.lon).toFixed(6), name: hit.display_name.split(',').slice(0, 3).join(',') } : { error: `"${q}" was not found in India. Try adding the city.` };
   } catch { return { error: 'The place search did not answer. Try again, or tap the map.' }; }
 }

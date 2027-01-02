@@ -27,6 +27,7 @@ export interface OpsCase extends Incident {
 }
 
 export interface PublicOpsSummary {
+  connected?: boolean;
   openVerified: number;
   pendingReview: number;
   challans: number;
@@ -123,7 +124,8 @@ export function CrimeOpsPage() {
           <p className="hint">
             To protect privacy and prevent unauthorized actions, Crime Ops verification, draft challans, FIR drafts and unit dispatches require an authenticated control-room account.
           </p>
-          {pubStats && (
+          {pubStats?.connected === false && <p className="note" role="status">The control room server is not running on this site yet, so there are no counts to show.</p>}
+          {pubStats && pubStats.connected !== false && (
             <dl className="figures">
               <div><dt>Verified active incidents</dt><dd>{pubStats.openVerified}</dd></div>
               <div><dt>Awaiting human review</dt><dd>{pubStats.pendingReview}</dd></div>
@@ -209,7 +211,7 @@ export function CrimeOpsPage() {
                   </button>
                   <AgentDrawerButton label="Ask Agent" incidentId={c.id} incidentRef={c.ref} contextType="incident" canAttachNote onNoteAttached={() => void load()} />
                   {c.lat !== null && c.lon !== null && (
-                    <button type="button" className="btn small" onClick={() => go(`/gods-eye?lat=${c.lat}&lon=${c.lon}&label=${encodeURIComponent(c.place || c.ref)}`)}>
+                    <button type="button" className="btn small" onClick={() => go(`/gods-eye?lat=${c.lat}&lon=${c.lon}`)}>
                       God's Eye
                     </button>
                   )}
@@ -228,7 +230,7 @@ export function CctvWallPage() {
   return <Page title="CCTV Wall" lead="Cameras that their owners have connected, the camera of the device you are using, and places to look at." actions={<button type="button" className="btn" onClick={() => void cams.check()}>Check again</button>}>
     <section className="card"><h2>Connected cameras</h2><CameraNote state={cams.state} count={cams.cameras.length} />
       {cams.cameras.length > 0 && <><p className="hint">{online} of {cams.cameras.length} connected now. Each shows a still picture about every ten seconds, not video.</p><div className="ge-grid">{cams.cameras.map((c) => <CameraTile key={c.id} cam={c} onShow={() => go(`/gods-eye?lat=${c.lat}&lon=${c.lon}`)} />)}</div></>}</section>
-    <DeviceCamera staff={cams.state === 'ready'} />
+    <DeviceCamera me={cams.me} />
     <section className="card"><h2>Places to look at</h2><p className="hint">These are not cameras. Each opens a map and a 360 picture taken on an earlier day.</p><div className="ge-grid">{PLACES.map((p) => <PlaceCard key={p.id} place={p}><button type="button" className="btn small primary" onClick={() => go(`/gods-eye?place=${p.id}`)}>Open in God's Eye</button></PlaceCard>)}</div></section>
   </Page>;
 }

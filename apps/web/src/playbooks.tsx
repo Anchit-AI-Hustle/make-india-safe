@@ -70,7 +70,7 @@ const PLAYBOOKS: PlaybookCase[] = [
     sourceModule: { label: "God's Eye & Crash Studio", to: '/gods-eye' },
     locationSample: 'Outer Ring Rd / GK-2 Flyover km 4 (28.5417, 77.2387)',
     verifyChecklist: [
-      'Confirm live hazard on God\'s Eye / Street View 360 sightline and camera feed.',
+      'Confirm the hazard with a caller, a patrol or a connected camera. God\'s Eye and 360 pictures are older and only help you find the spot.',
       'Check whether lanes are blocked, fuel/smoke is visible, or secondary pileup risk exists.',
       'Confirm exact kilometre stone or flyover direction (carriageway side).',
     ],

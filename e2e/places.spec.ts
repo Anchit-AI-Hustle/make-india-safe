@@ -64,6 +64,28 @@ test('H. this device\'s camera is a real live picture, and says so when it stops
   await page.getByRole('button', { name: 'Stop the camera' }).click(); await expect(state).toHaveCount(0); expect(bad).toEqual([]);
 });
 
+test('H. leaving the page while the browser asks for the camera does not leave the camera on', async ({ page }) => {
+  await outside(page); await noServer(page); await fakeCamera(page); await page.goto('/cameras');
+  await page.evaluate(() => { const real = navigator.mediaDevices.getUserMedia; navigator.mediaDevices.getUserMedia = async (c) => { const s = await real(c); (globalThis as any).given = s; await new Promise((ok) => { (globalThis as any).allow = ok; }); return s; }; });
+  await page.getByRole('button', { name: 'Use this device\'s camera' }).click(); await expect(page.getByRole('button', { name: 'Waiting for permission' })).toBeDisabled();
+  await page.evaluate(() => { history.pushState(null, '', '/guides'); dispatchEvent(new PopStateEvent('popstate')); }); await expect(page.getByRole('heading', { name: 'CCTV Wall' })).toHaveCount(0);
+  await page.evaluate(() => (globalThis as any).allow()); await expect.poll(() => page.evaluate(() => (globalThis as any).given.getTracks().every((x: MediaStreamTrack) => x.readyState === 'ended'))).toBe(true);
+});
+
+test('H. without a server the home page says so, and never shows a zero as if all were well', async ({ page }) => {
+  await outside(page); await noServer(page); await page.route('**/api/v1/public/ops', (r) => r.fulfill({ json: { connected: false } })); await page.goto('/');
+  const open = page.locator('.figures div', { hasText: 'Open incidents' }); await expect(open).toContainText('Not connected'); await page.goto('/crime-ops'); await expect(page.getByText(/there are no counts to show/)).toBeVisible();
+  await page.unroute('**/api/v1/public/ops'); await page.route('**/api/v1/public/ops', (r) => r.fulfill({ status: 500, json: {} })); await page.goto('/'); await expect(open).toContainText('Not known');
+});
+
+test('H. a link to a place abroad says that it was refused, and general words are searched for', async ({ page }) => {
+  await outside(page); await noServer(page); await page.goto('/gods-eye?lat=31.55&lon=74.35'); await expect(page.getByTestId('search-says')).toContainText('does not point to a place in India'); await expect(page.getByTestId('now-showing')).toContainText('New Delhi');
+  // A short name is written out, and a general word is searched for instead of jumping to one of our places.
+  const asked: string[] = []; page.on('request', (r) => { const u = new URL(r.url()); if (u.pathname === '/search') asked.push(u.searchParams.get('q')!); });
+  const box = page.getByLabel('Search for a place in India'); for (const q of ['GK2 Delhi', 'market']) { await box.fill(q); await page.getByRole('button', { name: 'Search', exact: true }).click(); await expect(page.getByTestId('search-says')).toContainText('was not found'); }
+  expect(asked).toEqual(['Greater Kailash II, Delhi', 'GK2 Delhi', 'market']);
+});
+
 test('H. a satellite picture can never be sent as evidence', async ({ page }) => {
   await outside(page); await page.goto('/gods-eye'); await expect(page.locator('[data-place]').first()).toContainText('Satellite picture, not live'); await expect(page.getByText('Only signed-in staff can see connected cameras')).toBeVisible();
   await expect(page.getByRole('button', { name: /Capture|Escalate/i })).toHaveCount(0);

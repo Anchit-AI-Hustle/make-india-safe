@@ -4,7 +4,7 @@ import { FloatingAgentWidget } from './agent.tsx';
 import { api, type Camera, type Category, type Incident, type Me, type Org, type Role } from './api.ts';
 import { GodsEye } from './godsEye.tsx';
 import { PinMap, PlacePicker, type Pin } from './map.tsx';
-import { ago, Dialog, Empty, Field, Form, Loaded, Mark, Page, Sev, span, St, TestTag, useLoad, when } from './ui.tsx';
+import { OrgField, ago, Dialog, Empty, Field, Form, Loaded, Mark, Page, Sev, span, St, TestTag, useLoad, when } from './ui.tsx';
 
 export const useMe = () => useOutletContext<{ me: Me; refresh: () => Promise<void> }>();
 export const DESK: Role[] = ['admin', 'supervisor', 'operator'], LEAD: Role[] = ['admin', 'supervisor'];
@@ -75,10 +75,7 @@ export function IncidentsPage() {
     {add && <AddIncident cats={cats.data ?? []} onClose={() => setAdd(false)} />}
   </Page>;
 }
-export function OrgField({ me }: { me: Me }) {
-  const orgs = useLoad(() => api.get<Org[]>('/organisations'), []); if (me.user.role !== 'admin') return null;
-  return <Field label="Organisation">{(a) => <select {...a} name="orgId" required defaultValue=""><option value="" disabled>{orgs.data && !orgs.data.length ? 'Add an organisation first, under People' : 'Choose one'}</option>{orgs.data?.filter((o) => o.active).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select>}</Field>;
-}
+export { OrgField };
 function AddIncident({ cats, onClose }: { cats: Category[]; onClose: () => void }) {
   const { me } = useMe(), go = useNavigate(), [pos, setPos] = useState<{ lat: number; lon: number } | null>(null);
   return <Dialog title="Add an incident" onClose={onClose}><Form submit="Add incident" onSend={async (f) => { const r = await api.post<{ id: string }>('/incidents', { ...(f['orgId'] ? { orgId: f['orgId'] } : {}), category: f['category'], severity: f['severity'], summary: f['summary'], place: f['place'], lat: pos?.lat ?? null, lon: pos?.lon ?? null }); go(`/control/incidents/${r.id}`); }}>

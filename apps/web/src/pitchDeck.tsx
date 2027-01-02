@@ -193,10 +193,10 @@ const SLIDES: Slide[] = [
     title: 'Verified words, sooner.',
     lead: 'The government\'s fact-check unit found 583 false stories among the messages sent to it in 2024. In an emergency, a rumour can move a crowd.',
     concern: {
-      how: 'The advisory agent drafts a short, calm notice from checked facts only, and a correction when things change.',
+      how: 'The advisory agent drafts a short, calm notice from the facts in the case.',
       person: 'A named person approves every notice. Nothing is broadcast automatically.',
-      now: 'A drafted notice waits for approval in every workflow.', try: '/workflows', label: 'See a notice wait',
-      left: 'Server storage for real notices, and agreed channels to reach people.',
+      now: 'A drafted notice waits for approval in the road, fire and crowd workflows.', try: '/workflows', label: 'See a notice wait',
+      left: 'Server storage for real notices, drafted corrections when facts change, and agreed channels to reach people.',
     },
     note: 'Source: PIB Fact Check Unit figures given to the Lok Sabha, March 2025.',
   },
@@ -278,11 +278,11 @@ const SLIDES: Slide[] = [
     lead: 'The ambition is to miss less: hidden weapons, smuggled dense material, signs of distress. Physics sets the limit, and the platform says where it is.',
     cards: [
       { title: 'X-Ray Scan Lens', text: 'Analyse dual-energy scanner images in the browser: high-Z metal, organic masses and shielded dense blocks are marked, so a screener knows where to look first.' },
-      { title: 'Camera enhancement', text: 'On-device detection, thermal-style and low-light enhancement, crowd and behaviour cues, and lip-movement plus vocal distress signals, all flagged for a human. A normal camera cannot see through closed bags or vehicles, and we never claim it can.' },
+      { title: 'On-device camera checks', text: 'Finds people, vehicles, fire, smoke and crowds in your own pictures and video, and shouting in recorded clips, all flagged for a human. A normal camera cannot see through closed bags or vehicles, and we never claim it can.' },
       { title: 'Crime detection catalogue', text: 'Fire, smoke, altercations, falls, wrong-way driving, congestion, restricted areas, unattended bags, crowd surges and distress sounds, with a human gate before any action. Accuracy is published where it has been measured.' },
       { title: 'Rule-followable by design', text: 'Authorised cameras and scanners only, named owners, legal basis recorded, no face recognition, nothing public by default, and a tamper-evident audit record. Safe has to mean safe from misuse too.' },
     ],
-    note: 'Try it in the prototype: X-Ray and Sensors for the Scan Lens, Behavior AI for lip and vocal cues, Crash Studio for on-device video analysis.',
+    note: 'Try it in the prototype: X-Ray and Sensors for the Scan Lens, Behavior AI for movement and shouting, Crash Studio for on-device video analysis.',
   },
   {
     kicker: 'Honest evidence',
@@ -328,9 +328,9 @@ const SLIDES: Slide[] = [
       { title: 'Pilot partners', text: 'A municipality, highway operator, campus, hospital or venue willing to host the first corridor and judge it on evidence.' },
       { title: 'Camera owners', text: 'Organisations with authorised cameras and a lawful basis to use them for safety, starting small and in the open.' },
       { title: 'Mentors and reviewers', text: 'Operators, lawyers, engineers and safety professionals to challenge the system before India is asked to trust it.' },
-      { title: 'Citizens', text: 'Report hazards, read the guides, and hold us to the standard on this page: order without fear, peace through preparedness.' },
+      { title: 'Citizens', text: 'Try the prototype, read the guides, and hold us to the standard on this page: order without fear, peace through preparedness.' },
     ],
-    note: 'Explore the live platform from the home page, or report a non-emergency hazard. In an emergency, always call 112.',
+    note: 'Explore the live platform from the home page, or read the safety guides. In an emergency, always call 112.',
   },
 ];
 
@@ -352,6 +352,8 @@ export function PitchDeckPage() {
   useEffect(() => {
     document.title = 'Pitch Deck | Make India Safe';
     const onKey = (event: KeyboardEvent) => {
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.key === ' ' && event.target instanceof Element && event.target.closest('button, a')) return;
       if (event.key === 'Escape') { setOverview(false); return; }
       if (event.key.toLowerCase() === 'o') { setOverview((v) => !v); return; }
       if (event.key.toLowerCase() === 'f') { void document.documentElement.requestFullscreen?.().catch(() => {}); return; }
@@ -472,7 +474,7 @@ export function PitchDeckPage() {
                 <a href="https://make-india-safe.anchit-tandon.com/">Open the live prototype</a>
                 <Link to="/playbooks">Explore Right-Use Playbooks</Link>
                 <Link to="/get">Get the mobile app</Link>
-                <Link to="/report">Report a hazard</Link>
+                <Link to="/guides">Read the safety guides</Link>
                 <Link to="/privacy">Read the privacy protections</Link>
               </p>
             )}

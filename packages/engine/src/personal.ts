@@ -1,3 +1,5 @@
+import { inIndia } from './india.ts';
+
 /** Updates for one person: what is near them, and what is on their daily route. Every incident here is made up. No live traffic or accident source is connected. */
 export interface Spot { lat: number; lon: number }
 export interface Place extends Spot { id: string; name: string }
@@ -6,7 +8,7 @@ export const PLACES: Place[] = [
   { id: 'dwarka', name: 'Dwarka Sector 21, New Delhi', lat: 28.5522, lon: 77.0583 }, { id: 'noida-18', name: 'Sector 18, Noida', lat: 28.5708, lon: 77.3261 }, { id: 'bkc', name: 'Bandra Kurla Complex, Mumbai', lat: 19.0662, lon: 72.8693 }, { id: 'andheri', name: 'Andheri East, Mumbai', lat: 19.1155, lon: 72.8727 },
   { id: 'koramangala', name: 'Koramangala, Bengaluru', lat: 12.9352, lon: 77.6245 }, { id: 'whitefield', name: 'Whitefield, Bengaluru', lat: 12.9698, lon: 77.75 },
 ];
-export const inIndia = (p: Spot) => p.lat >= 6.5 && p.lat <= 37.5 && p.lon >= 68 && p.lon <= 97.5;
+export { inIndia };
 const rad = (d: number) => (d * Math.PI) / 180;
 export function kmBetween(a: Spot, b: Spot): number { const h = Math.sin(rad(b.lat - a.lat) / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lon - a.lon) / 2) ** 2; return 12_742 * Math.asin(Math.sqrt(h)); }
 /** Distance from a point to the straight line between two places. */
