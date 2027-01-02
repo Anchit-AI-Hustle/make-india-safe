@@ -104,12 +104,46 @@ export function Notices() {
   const d = usePublic();
   const go = useNavigate();
   const [quickQ, setQuickQ] = useState('');
+  const [oawStatus, setOawStatus] = useState('Booting Open Agentic Web browser runtime...');
   const liveNet = useLiveCctvNetwork();
   const ops = useLoad(() => api.get<{ openIncidents: number; verifiedCases: number; challansIssued: number; firDigests: number }>('/public/ops'), [], 60_000);
   const pendingCases = ops.data?.openIncidents ?? 0;
   const challans = ops.data?.challansIssued ?? 0;
   const indiaCams = CORRIDOR_NODES.filter((n) => n.region === 'india');
   const pins = useMemo(() => (d.data?.advisories ?? []).filter((a) => a.lat !== null).map((a) => ({ id: a.id, lat: a.lat!, lon: a.lon!, tone: ({ danger: 'critical', caution: 'medium', info: 'info' } as const)[a.level], title: a.title, text: a.area })), [d.data]);
+
+  useEffect(() => {
+    let active = true;
+    const bootHomeRuntime = async () => {
+      try {
+        const origin = `${window.location.origin}/`;
+        const mod = (await import(/* @vite-ignore */ `${origin}runtime/index.js`)) as {
+          boot: (sel: string, opts: { originUrl: string; sandboxWorkerUrl: string }) => Promise<{
+            engine: { mockLLM?: boolean; publisherFundedLLM?: boolean; byokKey?: string };
+          }>;
+        };
+        if (!active) return;
+        const booted = await mod.boot('#agent-app', {
+          originUrl: origin,
+          sandboxWorkerUrl: `${origin}runtime/sandbox-worker.js`,
+        });
+        if (!active) return;
+        const eng = booted.engine;
+        const needsKey = !eng.mockLLM && !eng.publisherFundedLLM && (!eng.byokKey || eng.byokKey === 'demo');
+        setOawStatus(
+          needsKey
+            ? 'Open Agentic Web browser runtime ready. Expand AI model settings below to connect your own Otari, OpenRouter, or OpenAI-compatible key (BYOK).'
+            : 'Open Agentic Web browser runtime connected to Make India Safe.',
+        );
+      } catch (e) {
+        if (!active) return;
+        setOawStatus('Browser runtime could not initialize here. You can still use all Make India Safe tools and helplines directly.');
+        console.error('Home Open Agentic Web runtime boot error', e);
+      }
+    };
+    void bootHomeRuntime();
+    return () => { active = false; };
+  }, []);
 
   const launchGodsEye = (e: React.FormEvent) => {
     e.preventDefault();
@@ -136,7 +170,22 @@ export function Notices() {
     if (n) go(`/gods-eye?lat=${n.lat}&lon=${n.lon}&label=${encodeURIComponent(`${n.id} - ${n.name}`)}`);
   };
 
-  return <Page title="Make India Safe Command" lead={d.data?.welcome || "God's Eye satellite view, Dual-Cam SPOC triage, Suraksha Sahayak (Chat/Talk/Call), Crime Ops, Crash Studio, X-Ray screening, 112 dispatch, and public safety notices."}>
+  return <Page title="Make India Safe: The Open Agentic Safety Network" lead={d.data?.welcome || "Detect -> Understand -> Verify -> Assist -> Coordinate -> Prevent. Interoperable, privacy-first multi-agent public safety network for India with browser BYOK execution, dual-camera SPOC triage, and human-verified action gates."}>
+    <section className="card" aria-labelledby="home-oaw-heading">
+      <div className="row between">
+        <div>
+          <h2 id="home-oaw-heading">Suraksha Sahayak: Open Agentic Safety Network (BYOK)</h2>
+          <p className="hint" role="status">{oawStatus}</p>
+          <p className="hint">6 specialist agents, 16 grounded site actions, cross-origin partner linking with QuakeShield Desk after visitor consent, zero facial recognition, and human confirmation on irreversible actions.</p>
+        </div>
+        <div className="row">
+          <Link className="btn small primary" to="/dual-cam">Dual-Cam SPOC</Link>
+          <Link className="btn small" to="/agentic-web">Full Agent Hub</Link>
+        </div>
+      </div>
+      <div id="agent-app" className="oaw-mount" aria-label="Make India Safe Open Agentic Web Assistant" />
+    </section>
+
     <dl className="figures">
       <div><dt>Live CCTV feeds online</dt><dd><Link to="/cameras">{liveNet.loading ? '...' : liveNet.feeds.length}</Link></dd></div>
       <div><dt>Map viewpoints</dt><dd><Link to="/gods-eye">{indiaCams.length}</Link></dd></div>

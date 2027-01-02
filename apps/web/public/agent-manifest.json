@@ -28,11 +28,13 @@
     "mock": false,
     "byok_router": "https://api.otari.ai/api/v1"
   },
-  "allowed_peers": [],
+  "allowed_peers": [
+    "https://ngominhtam1998.github.io"
+  ],
   "peer_policy": {
     "mode": "closed",
     "deny_origins": [],
-    "note": "Enforces explicit user consent before any cross-origin peer interaction and executes page-local actions under strict read/write/irreversible rules."
+    "note": "Calls only the partner sites in allowed_peers (QuakeShield Desk) after explicit visitor consent, plus page-local actions under strict read/write/irreversible rules."
   },
   "agent_mcp": {
     "protocol": "nsdeploy-agent-mcp/v1",

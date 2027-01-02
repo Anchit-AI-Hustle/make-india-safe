@@ -4,7 +4,7 @@
   "region": "IN",
   "rigMode": "dual_cam_paired",
   "blindSpotFlag": true,
-  "generatedAt": "2027-01-01T14:03:42.657Z",
+  "generatedAt": "2027-01-02T02:48:53.372Z",
   "summary": {
     "total": 7,
     "tp": 4,
@@ -41,7 +41,7 @@
       "expectedPositive": true,
       "predictedPositive": true,
       "severity": "ELEVATED",
-      "primaryTrigger": "suspected_impairment_or_distraction",
+      "primaryTrigger": "wrong_way_or_signal_violation",
       "consensusScore": 0.782,
       "conflictScore": 0,
       "degradedAgents": [],

@@ -796,8 +796,23 @@ export function triageCoordinator(
   for (const a of corroborating) {
     for (const t of a.triggers) triggerCounts.set(t, (triggerCounts.get(t) ?? 0) + 1);
   }
+  const TRIGGER_PRIORITY: Record<string, number> = {
+    perimeter_zone_breach: 1,
+    unattended_object_dwell: 2,
+    crowd_surge_divergence: 3,
+    wrong_way_or_signal_violation: 4,
+    posture_fall_or_slump: 5,
+    aggression_kinematics: 6,
+    concealed_object_or_reach: 7,
+    suspected_impairment_or_distraction: 8,
+    vocal_or_lip_distress_cue: 9,
+  };
   const active_triggers = [...triggerCounts.entries()]
-    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .sort((a, b) =>
+      b[1] - a[1]
+      || (TRIGGER_PRIORITY[a[0]] ?? 99) - (TRIGGER_PRIORITY[b[0]] ?? 99)
+      || a[0].localeCompare(b[0]),
+    )
     .map(([t]) => t);
 
   const primary_trigger = active_triggers[0] ?? 'routine_monitoring';
