@@ -63,6 +63,9 @@ export function AlertsPage() {
   });
   const [nearMe, setNearMe] = useState<string[]>([]);
   const [traffic, setTraffic] = useState<string[]>([]);
+  const [reportLog, setReportLog] = useState<string[]>([]);
+  const [lastPulse, setLastPulse] = useState('not yet');
+  const [currentSeverity, setCurrentSeverity] = useState('LOW');
 
   useEffect(() => {
     if (!running) return;
@@ -76,6 +79,12 @@ export function AlertsPage() {
         const sop = spocAdvisor(triage) as unknown as { title?: string; recommended_actions?: string[] };
         const auto = runAutonomousSync(outputs);
         const found = [...new Set(outputs.flatMap((o) => o.triggers))];
+        setLastPulse(new Date().toLocaleTimeString('en-IN'));
+        setCurrentSeverity(triage.severity);
+        setReportLog((log) => [
+          `${new Date().toLocaleTimeString('en-IN')} pulse ${next} | S1 frames 2 cameras | S2 ${nervous.signals.length} micro-agents sync ${nervous.syncQuality.toFixed(2)} | S3 ${outputs.map((o) => `${o.display_name.split(' (')[0]} ${o.score.toFixed(2)}/${o.quality_gate}`).join(', ')} | S4 autonomous ${auto.roundsUsed} rounds consensus ${auto.consensus.toFixed(2)} conflict ${auto.conflict.toFixed(2)} | S5 fusion ${triage.severity} consensus ${triage.consensus_score.toFixed(2)} | S6 SOP ${sop.title ?? 'routine'} | S7 alert ${triage.severity === 'LOW' ? 'none' : 'generated/updated'} | S8 SPOC pending_spoc | S9 human decision awaiting | S10 publication not yet | S11 audit recorded locally (server storage pending Worker deploy)`,
+          ...log,
+        ].slice(0, 30));
         setStatus(`Pulse ${next}: severity ${triage.severity}, consensus ${triage.consensus_score.toFixed(2)}, conflict ${triage.conflict_score.toFixed(2)}, ${nervous.signals.length} micro-agents firing, sync quality ${nervous.syncQuality.toFixed(2)}.`);
         if (triage.severity !== 'LOW' && found.length) {
           const key = `${triage.severity}:${found.sort().join('+')}`;
@@ -142,7 +151,20 @@ export function AlertsPage() {
           </button>
         )}
       </div>
-      <p role="status"><strong>{status}</strong></p>
+      <section className="card" style={{ marginBottom: '1rem' }} aria-label="Continuous system status">
+        <h2>Continuous Status</h2>
+        <p>State: <strong>{running ? 'RUNNING' : 'PAUSED'}</strong> | Last pulse: {lastPulse} | Current severity: <strong>{currentSeverity}</strong> | Alerts generated: {alerts.length} | Pending SPOC: {alerts.length} | Storage: local reporting log (server storage pending Worker deploy)</p>
+        <p role="status"><strong>{status}</strong></p>
+      </section>
+      <section className="card" style={{ marginBottom: '1rem' }}>
+        <h2>Continuous Reporting Log - All 11 Stages, Every Pulse</h2>
+        <p>Every 3 seconds: S1 frames, S2 micro-agents, S3 specialists, S4 autonomous sync, S5 fusion, S6 SOP, S7 alert, S8 SPOC queue, S9 human decision, S10 publication, S11 audit.</p>
+        <button type="button" className="btn small" onClick={() => {
+          const blob = new Blob([JSON.stringify(reportLog, null, 2)], { type: 'application/json' });
+          const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'make-india-safe-reporting-log.json'; a.click();
+        }}>Export reporting log JSON</button>
+        {reportLog.length === 0 ? <p>Waiting for first pulse report.</p> : <ol>{reportLog.map((entry) => <li key={entry}>{entry}</li>)}</ol>}
+      </section>
       <p>Alerts generated: {alerts.length}. Sample feed escalates over about 12 seconds: slumping, distress voice, wrong-way vehicle, zone breach, unattended bag, crowd surge.</p>
       <section className="card" style={{ marginBottom: '1rem' }}>
         <h2>For You - Near-Me Safety Alerts</h2>
