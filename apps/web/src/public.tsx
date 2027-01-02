@@ -19,6 +19,7 @@ export const UNIFIED_NAV = [
   { to: '/', label: 'Home', code: 'CMD' },
   { to: '/gods-eye', label: "God's Eye", code: 'EYE' },
   { to: '/alerts', label: 'Automated Alerts', code: 'ALT' },
+  { to: '/workflows', label: 'Six Workflows', code: 'WFL' },
   { to: '/dual-cam', label: 'Dual-Cam SPOC', code: 'DUA' },
   { to: '/agentic-web', label: 'Open Agentic Web', code: 'OAW' },
   { to: '/agent', label: 'Suraksha Sahayak', code: 'AGT' },
