@@ -17,6 +17,7 @@ import {
   type DualCamFrame,
 } from '@mis/engine';
 import { api, ApiError } from './api.ts';
+import { reporting } from './reporting.ts';
 import { Dialog, Page, when } from './ui.tsx';
 
 export const DUAL_CAM_STATE_KEY = 'mis_dualcam_ui_v1';
@@ -275,7 +276,7 @@ function LiveCameras() {
 
   const stop = () => {
     streamsRef.current.forEach((stream) => stream.getTracks().forEach((track) => track.stop()));
-    streamsRef.current = []; setLive(false); setStats({}); setSignals([]);
+    streamsRef.current = []; reporting.liveEnd(); setLive(false); setStats({}); setSignals([]);
   };
 
   const start = async () => {
@@ -309,7 +310,7 @@ function LiveCameras() {
       });
       if (!Object.keys(next).length) return;
       setStats(next);
-      const frames = liveFrames(next);
+      const frames = liveFrames(next); reporting.live(frames, next);
       const result = nervousSyncPulse(syncRef.current, frames, next);
       syncRef.current = result.state;
       setSignals(result.signals);
@@ -326,7 +327,7 @@ function LiveCameras() {
     return () => clearInterval(timer);
   }, [live]);
 
-  useEffect(() => () => { streamsRef.current.forEach((stream) => stream.getTracks().forEach((track) => track.stop())); }, []);
+  useEffect(() => () => { reporting.liveEnd(); streamsRef.current.forEach((stream) => stream.getTracks().forEach((track) => track.stop())); }, []);
 
   const top = [...signals].sort((a, b) => b.score - a.score).slice(0, 8);
   return (
@@ -335,7 +336,8 @@ function LiveCameras() {
       <p>
         This uses your real camera, but it only measures movement and brightness, twice a second. The scores below
         are estimated from those two numbers. They do not recognise falls, weapons, lane changes, zone breaches or
-        vital signs, and nothing here is sent to staff. Presence means movement was seen; there is no face recognition.
+        vital signs. The scores go into the reporting log on this device, and staff who are signed in also save
+        them on the server. Presence means movement was seen; there is no face recognition.
         Video never leaves this device.
       </p>
       <div className="row">

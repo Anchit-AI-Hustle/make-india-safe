@@ -1,3 +1,5 @@
+import { nameRuntimeParts } from './runtimeA11y.ts';
+import { StatusBar } from './statusBar.tsx';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate, useOutletContext } from 'react-router';
 import { FloatingAgentWidget } from './agent.tsx';
@@ -18,13 +20,12 @@ const GUIDES = [
 export const UNIFIED_NAV = [
   { to: '/', label: 'Home', code: 'CMD' },
   { to: '/gods-eye', label: "God's Eye", code: 'EYE' },
-  { to: '/alerts', label: 'Automated Alerts', code: 'ALT' },
+  { to: '/alerts', label: 'Alerts', code: 'ALT' },
   { to: '/workflows', label: 'Six Workflows', code: 'WFL' },
   { to: '/dual-cam', label: 'Dual-Cam SPOC', code: 'DUA' },
   { to: '/agentic-web', label: 'Open Agentic Web', code: 'OAW' },
   { to: '/agent', label: 'Suraksha Sahayak', code: 'AGT' },
   { to: '/behavior-ai', label: 'Behavior AI', code: 'BEH' },
-  { to: '/dual-cam', label: 'Dual-Camera Agents', code: 'DUAL' },
   { to: '/playbooks', label: 'Right-Use Playbooks', code: 'PLY' },
   { to: '/crime-ops', label: 'Crime Ops', code: 'OPS' },
   { to: '/cameras', label: 'CCTV Wall', code: 'CAM' },
@@ -75,6 +76,7 @@ export function PublicLayout() {
         <Link to="/control"><span className="cmd-code">ADM</span> Staff Control Room</Link>
       </nav>
       <main id="main" tabIndex={-1}>
+        {['/alerts', '/dual-cam', '/workflows', '/agentic-web'].includes(at.pathname) && <StatusBar />}
         <Outlet context={data} />
         <footer className="desk-foot">
           <p>This service does not replace 112. In an emergency, always call 112.</p>
@@ -128,6 +130,7 @@ export function Notices() {
           originUrl: origin,
           sandboxWorkerUrl: `${origin}runtime/sandbox-worker.js`,
         });
+        nameRuntimeParts('#agent-app');
         if (!active) return;
         const eng = booted.engine;
         const needsKey = !eng.mockLLM && !eng.publisherFundedLLM && (!eng.byokKey || eng.byokKey === 'demo');

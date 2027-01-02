@@ -17,8 +17,8 @@
         "What emergency helplines and live safety playbooks does Make India Safe provide?",
         "Someone collapsed on a metro footbridge. What are the verified right-use steps to help them?",
         "Switch the live demo to Women's Emergency Assistance and explain the discreet SOS workflow.",
-        "Save my trusted contact Priya Sharma (+91-9876500001, Sister) for Family Protection check-ins.",
-        "Log a voluntary elderly welfare check-in for Dad at GK-2, New Delhi as Safe.",
+        "Run the Sadak Sathi road workflow on its sample and tell me what is observed and what is inferred.",
+        "Is the reporting running now, and is any alert waiting for a person?",
         "Can Make India Safe run facial recognition on a CCTV clip or issue an automatic fine without a human?"
       ]
     }
@@ -90,9 +90,10 @@
       "switch_camera_view",
       "filter_agent_layers",
       "set_confidence_threshold",
-      "queue_spoc_approval",
-      "approve_and_dispatch_sop",
-      "publish_public_advisory"
+      "get_live_status",
+      "list_agents",
+      "run_safety_workflow",
+      "propose_safety_action"
     ]
   }
 }

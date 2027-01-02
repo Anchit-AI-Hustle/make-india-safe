@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { inIndia } from '@mis/engine/safety';
 import { analyse } from '@mis/engine';
 import { loadModels, openFile } from '@mis/engine/browser';
 import { EVENT_TYPES, type EngineEvent } from '@mis/engine/contract';
@@ -52,12 +53,10 @@ export const CORRIDOR_NODES: CorridorNode[] = [
 ];
 
 const QUICK_HUBS = [
-  { key: 'world', label: 'World Grid', lat: 20.0, lon: 42.0, zoom: 2, bearing: 0 },
   { key: 'india', label: 'India Primary', lat: 22.5937, lon: 78.9629, zoom: 5, bearing: 0 },
   { key: 'delhi', label: 'Delhi-NCR (GK2)', lat: 28.5417, lon: 77.2387, zoom: 18, bearing: 95 },
   { key: 'mumbai', label: 'Mumbai BKC', lat: 19.0653, lon: 72.8687, zoom: 18, bearing: 165 },
   { key: 'bengaluru', label: 'Bengaluru ORR', lat: 12.9177, lon: 77.6238, zoom: 18, bearing: 85 },
-  { key: 'dubai', label: 'Dubai', lat: 25.1972, lon: 55.2744, zoom: 18, bearing: 230 },
 ];
 
 const SHORTHAND: [RegExp, string][] = [
@@ -152,15 +151,12 @@ function parseCoords(raw: string): { lat: number; lon: number } | null {
 
 export async function geocodeUniversal(raw: string): Promise<{ lat: number; lon: number; name: string; scope: string } | null> {
   const coords = parseCoords(raw);
+  if (coords && !inIndia(coords)) return null;
   if (coords) return { lat: coords.lat, lon: coords.lon, name: `${coords.lat}, ${coords.lon}`, scope: 'Coordinates' };
   const expanded = expandIndiaQuery(raw);
   try {
     const rIn = (await (await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=in&q=${encodeURIComponent(expanded)}`)).json()) as { lat: string; lon: string; display_name: string }[];
     if (rIn[0]) return { lat: +(+rIn[0].lat).toFixed(6), lon: +(+rIn[0].lon).toFixed(6), name: rIn[0].display_name, scope: 'India' };
-  } catch { /* fall through */ }
-  try {
-    const rGlb = (await (await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(raw)}`)).json()) as { lat: string; lon: string; display_name: string }[];
-    if (rGlb[0]) return { lat: +(+rGlb[0].lat).toFixed(6), lon: +(+rGlb[0].lon).toFixed(6), name: rGlb[0].display_name, scope: 'Global' };
   } catch { /* offline */ }
   return null;
 }
@@ -384,7 +380,7 @@ export function GodsEyeConsole({
     setStatus('TRIANGULATING COORDINATES...');
     const hit = await geocodeUniversal(raw);
     if (!hit) {
-      setStatus('Location not found. Try adding a city or country.');
+      setStatus('Location not found. Only places in India are searched. Try adding a city.');
       return;
     }
     setHandoffIdx(0);
@@ -599,7 +595,7 @@ export function GodsEyeConsole({
     <section className="card">
       <div className="row between">
         <div>
-          <h2>God's Eye Real-Time CCTV Network &amp; Global Triangulation</h2>
+          <h2>God's Eye Real-Time CCTV Network &amp; India Map</h2>
           <p className="hint">
             {liveNet.feeds.length} authorised India CCTV feeds + 12 India map corridors{customFeeds.length ? ` + ${customFeeds.length} custom feeds` : ''}.
           </p>

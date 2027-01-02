@@ -1,0 +1,936 @@
+{
+  "region": "IN",
+  "note": "Generated from packages/engine/src/agents.ts and orchestrator.ts.",
+  "states": [
+    "proposed",
+    "awaiting_consent",
+    "awaiting_human_review",
+    "approved",
+    "submitted",
+    "acknowledged",
+    "rejected",
+    "failed"
+  ],
+  "neverAllowed": [
+    "identify_person",
+    "match_face",
+    "track_person",
+    "issue_fine",
+    "accuse_person",
+    "dispatch_police",
+    "call_112",
+    "broadcast_unverified"
+  ],
+  "capabilities": [
+    {
+      "name": "get_helplines",
+      "class": "READ",
+      "about": "Lists the emergency numbers for India.",
+      "needsConsent": false,
+      "needsHumanReview": false,
+      "agents": [
+        "make_india_safe_coordinator",
+        "emergency_guidance_agent"
+      ],
+      "fields": {}
+    },
+    {
+      "name": "check_location",
+      "class": "READ",
+      "about": "Checks that a point is inside India, and rounds it to about 1 km.",
+      "needsConsent": false,
+      "needsHumanReview": false,
+      "agents": [
+        "location_and_routing_agent"
+      ],
+      "fields": {
+        "lat": {
+          "type": "lat"
+        },
+        "lon": {
+          "type": "lon"
+        }
+      }
+    },
+    {
+      "name": "seal_evidence",
+      "class": "READ",
+      "about": "Gives the SHA-256 of a text. It shows a later change, and proves nothing about whether the text is true.",
+      "needsConsent": false,
+      "needsHumanReview": false,
+      "agents": [
+        "evidence_integrity_agent"
+      ],
+      "fields": {
+        "text": {
+          "type": "text",
+          "min": 1,
+          "max": 4000
+        }
+      }
+    },
+    {
+      "name": "prepare_call_brief",
+      "class": "WRITE",
+      "about": "Writes what to say on a call. A person makes the call.",
+      "needsConsent": false,
+      "needsHumanReview": false,
+      "agents": [
+        "emergency_guidance_agent",
+        "road_and_fire_agent",
+        "dual_cam_triage_agent"
+      ],
+      "fields": {
+        "number": {
+          "type": "choice",
+          "of": [
+            "100",
+            "101",
+            "108",
+            "112",
+            "181",
+            "1033",
+            "1098",
+            "1930",
+            "14567"
+          ]
+        },
+        "place": {
+          "type": "text",
+          "min": 2,
+          "max": 160
+        },
+        "situation": {
+          "type": "text",
+          "min": 5,
+          "max": 400
+        }
+      }
+    },
+    {
+      "name": "record_hazard",
+      "class": "WRITE",
+      "about": "Records a hazard a person reported.",
+      "needsConsent": false,
+      "needsHumanReview": false,
+      "agents": [
+        "civic_and_escalation_agent"
+      ],
+      "fields": {
+        "category": {
+          "type": "choice",
+          "of": [
+            "pothole",
+            "open_manhole",
+            "fallen_wire",
+            "flooding",
+            "broken_light",
+            "other"
+          ]
+        },
+        "place": {
+          "type": "text",
+          "min": 2,
+          "max": 160
+        },
+        "description": {
+          "type": "text",
+          "min": 10,
+          "max": 600
+        },
+        "lat": {
+          "type": "lat"
+        },
+        "lon": {
+          "type": "lon"
+        }
+      }
+    },
+    {
+      "name": "record_checkin",
+      "class": "WRITE",
+      "about": "Records a welfare check-in the person chose to make.",
+      "needsConsent": true,
+      "needsHumanReview": false,
+      "agents": [
+        "family_and_elderly_agent"
+      ],
+      "fields": {
+        "label": {
+          "type": "text",
+          "min": 2,
+          "max": 60
+        },
+        "status": {
+          "type": "choice",
+          "of": [
+            "safe",
+            "needs_a_call",
+            "needs_urgent_help"
+          ]
+        }
+      }
+    },
+    {
+      "name": "share_case_with_responder",
+      "class": "IRREVERSIBLE",
+      "about": "Shares a case with the control room, after the person agrees and a human reviews it.",
+      "needsConsent": true,
+      "needsHumanReview": true,
+      "agents": [
+        "womens_safety_agent",
+        "family_and_elderly_agent"
+      ],
+      "fields": {
+        "summary": {
+          "type": "text",
+          "min": 5,
+          "max": 400
+        },
+        "shareLocation": {
+          "type": "yesno"
+        }
+      }
+    },
+    {
+      "name": "publish_advisory",
+      "class": "IRREVERSIBLE",
+      "about": "Hands over a public notice after a human approves it.",
+      "needsConsent": false,
+      "needsHumanReview": true,
+      "agents": [
+        "public_advisory_agent"
+      ],
+      "fields": {
+        "title": {
+          "type": "text",
+          "min": 4,
+          "max": 120
+        },
+        "message": {
+          "type": "text",
+          "min": 10,
+          "max": 600
+        },
+        "level": {
+          "type": "choice",
+          "of": [
+            "info",
+            "caution",
+            "danger"
+          ]
+        },
+        "area": {
+          "type": "text",
+          "min": 2,
+          "max": 120
+        }
+      }
+    },
+    {
+      "name": "refer_to_authority",
+      "class": "IRREVERSIBLE",
+      "about": "Refers a hazard to an authority, if one is connected.",
+      "needsConsent": false,
+      "needsHumanReview": true,
+      "agents": [
+        "civic_and_escalation_agent"
+      ],
+      "fields": {
+        "authority": {
+          "type": "text",
+          "min": 2,
+          "max": 120
+        },
+        "summary": {
+          "type": "text",
+          "min": 10,
+          "max": 600
+        }
+      }
+    }
+  ],
+  "agents": [
+    {
+      "id": "make_india_safe_coordinator",
+      "name": "Coordinator",
+      "purpose": "Takes the request, passes each part to the right agent, and sums up what is known and what is not.",
+      "capabilities": [
+        "get_helplines"
+      ],
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "request"
+        ],
+        "properties": {
+          "request": {
+            "type": "string",
+            "maxLength": 2000,
+            "description": "What is being asked, in plain words. No names, phone numbers or identity numbers."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "answer",
+          "basis",
+          "uncertainty"
+        ],
+        "properties": {
+          "answer": {
+            "type": "string",
+            "description": "The finding or the guidance."
+          },
+          "basis": {
+            "type": "string",
+            "enum": [
+              "observed",
+              "inference",
+              "corroboration",
+              "recommendation",
+              "human decision",
+              "actual result"
+            ],
+            "description": "What kind of statement this is."
+          },
+          "uncertainty": {
+            "type": "string",
+            "description": "What is not known."
+          },
+          "actionIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Actions proposed along the way."
+          }
+        }
+      },
+      "delegatesTo": [
+        "womens_safety_agent",
+        "road_and_fire_agent",
+        "family_and_elderly_agent",
+        "civic_and_escalation_agent",
+        "dual_cam_triage_agent",
+        "emergency_guidance_agent",
+        "location_and_routing_agent",
+        "evidence_integrity_agent",
+        "public_advisory_agent"
+      ],
+      "onFailure": "Says which agent did not answer, and gives the emergency numbers anyway.",
+      "provenance": "Names the agent behind each part of the answer.",
+      "uncertainty": "Repeats the uncertainty each agent gave, and never averages it away.",
+      "audit": "Every proposal, consent, decision and result is added to the record with its time and who did it."
+    },
+    {
+      "id": "womens_safety_agent",
+      "name": "Sakhi Suraksha",
+      "purpose": "Discreet help for women, with the person in control of what is shared.",
+      "capabilities": [
+        "share_case_with_responder"
+      ],
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "request"
+        ],
+        "properties": {
+          "request": {
+            "type": "string",
+            "maxLength": 2000,
+            "description": "What is being asked, in plain words. No names, phone numbers or identity numbers."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "answer",
+          "basis",
+          "uncertainty"
+        ],
+        "properties": {
+          "answer": {
+            "type": "string",
+            "description": "The finding or the guidance."
+          },
+          "basis": {
+            "type": "string",
+            "enum": [
+              "observed",
+              "inference",
+              "corroboration",
+              "recommendation",
+              "human decision",
+              "actual result"
+            ],
+            "description": "What kind of statement this is."
+          },
+          "uncertainty": {
+            "type": "string",
+            "description": "What is not known."
+          },
+          "actionIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Actions proposed along the way."
+          }
+        }
+      },
+      "delegatesTo": [
+        "emergency_guidance_agent",
+        "location_and_routing_agent"
+      ],
+      "onFailure": "Says it has no usable signal, and never reads that as safe.",
+      "provenance": "Uses only what the person said and agreed to.",
+      "uncertainty": "Does not guess at intent or at who anyone is.",
+      "audit": "Every proposal, consent, decision and result is added to the record with its time and who did it."
+    },
+    {
+      "id": "road_and_fire_agent",
+      "name": "Sadak Agni Rakshak",
+      "purpose": "Road crashes, fire and smoke.",
+      "capabilities": [
+        "prepare_call_brief"
+      ],
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "request"
+        ],
+        "properties": {
+          "request": {
+            "type": "string",
+            "maxLength": 2000,
+            "description": "What is being asked, in plain words. No names, phone numbers or identity numbers."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "answer",
+          "basis",
+          "uncertainty"
+        ],
+        "properties": {
+          "answer": {
+            "type": "string",
+            "description": "The finding or the guidance."
+          },
+          "basis": {
+            "type": "string",
+            "enum": [
+              "observed",
+              "inference",
+              "corroboration",
+              "recommendation",
+              "human decision",
+              "actual result"
+            ],
+            "description": "What kind of statement this is."
+          },
+          "uncertainty": {
+            "type": "string",
+            "description": "What is not known."
+          },
+          "actionIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Actions proposed along the way."
+          }
+        }
+      },
+      "delegatesTo": [
+        "emergency_guidance_agent",
+        "location_and_routing_agent",
+        "public_advisory_agent"
+      ],
+      "onFailure": "Says it has no usable signal, and never reads that as safe.",
+      "provenance": "Names each camera, sensor and report it relied on.",
+      "uncertainty": "Gives a score and its uncertainty, and says when only one source saw it.",
+      "audit": "Every proposal, consent, decision and result is added to the record with its time and who did it."
+    },
+    {
+      "id": "family_and_elderly_agent",
+      "name": "Parivar Mitra",
+      "purpose": "Check-ins and welfare help for children and older people, by choice.",
+      "capabilities": [
+        "record_checkin",
+        "share_case_with_responder"
+      ],
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "request"
+        ],
+        "properties": {
+          "request": {
+            "type": "string",
+            "maxLength": 2000,
+            "description": "What is being asked, in plain words. No names, phone numbers or identity numbers."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "answer",
+          "basis",
+          "uncertainty"
+        ],
+        "properties": {
+          "answer": {
+            "type": "string",
+            "description": "The finding or the guidance."
+          },
+          "basis": {
+            "type": "string",
+            "enum": [
+              "observed",
+              "inference",
+              "corroboration",
+              "recommendation",
+              "human decision",
+              "actual result"
+            ],
+            "description": "What kind of statement this is."
+          },
+          "uncertainty": {
+            "type": "string",
+            "description": "What is not known."
+          },
+          "actionIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Actions proposed along the way."
+          }
+        }
+      },
+      "delegatesTo": [
+        "emergency_guidance_agent",
+        "location_and_routing_agent"
+      ],
+      "onFailure": "Says it has no usable signal, and never reads that as safe.",
+      "provenance": "Uses check-ins the family set up themselves.",
+      "uncertainty": "A missed check-in is a reason to call, not proof of harm.",
+      "audit": "Every proposal, consent, decision and result is added to the record with its time and who did it."
+    },
+    {
+      "id": "civic_and_escalation_agent",
+      "name": "Nagrik Setu",
+      "purpose": "Potholes, open manholes, fallen wires and other public hazards.",
+      "capabilities": [
+        "record_hazard",
+        "refer_to_authority"
+      ],
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "request"
+        ],
+        "properties": {
+          "request": {
+            "type": "string",
+            "maxLength": 2000,
+            "description": "What is being asked, in plain words. No names, phone numbers or identity numbers."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "answer",
+          "basis",
+          "uncertainty"
+        ],
+        "properties": {
+          "answer": {
+            "type": "string",
+            "description": "The finding or the guidance."
+          },
+          "basis": {
+            "type": "string",
+            "enum": [
+              "observed",
+              "inference",
+              "corroboration",
+              "recommendation",
+              "human decision",
+              "actual result"
+            ],
+            "description": "What kind of statement this is."
+          },
+          "uncertainty": {
+            "type": "string",
+            "description": "What is not known."
+          },
+          "actionIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Actions proposed along the way."
+          }
+        }
+      },
+      "delegatesTo": [
+        "location_and_routing_agent",
+        "evidence_integrity_agent"
+      ],
+      "onFailure": "Says plainly when no authority is connected, and that nothing was sent.",
+      "provenance": "Keeps the report as the person wrote it.",
+      "uncertainty": "A report is a claim until a person has checked it.",
+      "audit": "Every proposal, consent, decision and result is added to the record with its time and who did it."
+    },
+    {
+      "id": "dual_cam_triage_agent",
+      "name": "Suraksha Samanvayak",
+      "purpose": "Brings the two cameras and six specialist agents together into one severity.",
+      "capabilities": [
+        "prepare_call_brief"
+      ],
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "request"
+        ],
+        "properties": {
+          "request": {
+            "type": "string",
+            "maxLength": 2000,
+            "description": "What is being asked, in plain words. No names, phone numbers or identity numbers."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "answer",
+          "basis",
+          "uncertainty"
+        ],
+        "properties": {
+          "answer": {
+            "type": "string",
+            "description": "The finding or the guidance."
+          },
+          "basis": {
+            "type": "string",
+            "enum": [
+              "observed",
+              "inference",
+              "corroboration",
+              "recommendation",
+              "human decision",
+              "actual result"
+            ],
+            "description": "What kind of statement this is."
+          },
+          "uncertainty": {
+            "type": "string",
+            "description": "What is not known."
+          },
+          "actionIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Actions proposed along the way."
+          }
+        }
+      },
+      "delegatesTo": [
+        "emergency_guidance_agent",
+        "evidence_integrity_agent"
+      ],
+      "onFailure": "Says it has no usable signal, and never reads that as safe.",
+      "provenance": "Lists each specialist agent, its camera and its model version.",
+      "uncertainty": "Gives consensus, conflict, and the blind spots two cameras always have.",
+      "audit": "Every proposal, consent, decision and result is added to the record with its time and who did it."
+    },
+    {
+      "id": "emergency_guidance_agent",
+      "name": "Emergency guidance",
+      "purpose": "The right number to call, and what to say. A person makes the call.",
+      "capabilities": [
+        "get_helplines",
+        "prepare_call_brief"
+      ],
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "request"
+        ],
+        "properties": {
+          "request": {
+            "type": "string",
+            "maxLength": 2000,
+            "description": "What is being asked, in plain words. No names, phone numbers or identity numbers."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "answer",
+          "basis",
+          "uncertainty"
+        ],
+        "properties": {
+          "answer": {
+            "type": "string",
+            "description": "The finding or the guidance."
+          },
+          "basis": {
+            "type": "string",
+            "enum": [
+              "observed",
+              "inference",
+              "corroboration",
+              "recommendation",
+              "human decision",
+              "actual result"
+            ],
+            "description": "What kind of statement this is."
+          },
+          "uncertainty": {
+            "type": "string",
+            "description": "What is not known."
+          },
+          "actionIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Actions proposed along the way."
+          }
+        }
+      },
+      "delegatesTo": [],
+      "onFailure": "Falls back to one line: call 112.",
+      "provenance": "Uses the published emergency numbers for India.",
+      "uncertainty": "General guidance only. The operator on the call decides.",
+      "audit": "Every proposal, consent, decision and result is added to the record with its time and who did it."
+    },
+    {
+      "id": "location_and_routing_agent",
+      "name": "Location and routes",
+      "purpose": "Checks that a place is in India, and finds what is near a person or on their route.",
+      "capabilities": [
+        "check_location"
+      ],
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "request"
+        ],
+        "properties": {
+          "request": {
+            "type": "string",
+            "maxLength": 2000,
+            "description": "What is being asked, in plain words. No names, phone numbers or identity numbers."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "answer",
+          "basis",
+          "uncertainty"
+        ],
+        "properties": {
+          "answer": {
+            "type": "string",
+            "description": "The finding or the guidance."
+          },
+          "basis": {
+            "type": "string",
+            "enum": [
+              "observed",
+              "inference",
+              "corroboration",
+              "recommendation",
+              "human decision",
+              "actual result"
+            ],
+            "description": "What kind of statement this is."
+          },
+          "uncertainty": {
+            "type": "string",
+            "description": "What is not known."
+          },
+          "actionIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Actions proposed along the way."
+          }
+        }
+      },
+      "delegatesTo": [],
+      "onFailure": "Says that it has no location, and does not guess one.",
+      "provenance": "Uses a place the person gave or allowed, rounded to about 1 km.",
+      "uncertainty": "With no routing service connected, a route is a 2 km strip along a straight line.",
+      "audit": "Every proposal, consent, decision and result is added to the record with its time and who did it."
+    },
+    {
+      "id": "evidence_integrity_agent",
+      "name": "Evidence integrity",
+      "purpose": "Seals records, so that a later change can be seen.",
+      "capabilities": [
+        "seal_evidence"
+      ],
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "request"
+        ],
+        "properties": {
+          "request": {
+            "type": "string",
+            "maxLength": 2000,
+            "description": "What is being asked, in plain words. No names, phone numbers or identity numbers."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "answer",
+          "basis",
+          "uncertainty"
+        ],
+        "properties": {
+          "answer": {
+            "type": "string",
+            "description": "The finding or the guidance."
+          },
+          "basis": {
+            "type": "string",
+            "enum": [
+              "observed",
+              "inference",
+              "corroboration",
+              "recommendation",
+              "human decision",
+              "actual result"
+            ],
+            "description": "What kind of statement this is."
+          },
+          "uncertainty": {
+            "type": "string",
+            "description": "What is not known."
+          },
+          "actionIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Actions proposed along the way."
+          }
+        }
+      },
+      "delegatesTo": [],
+      "onFailure": "Says that the record could not be sealed, and leaves it marked unsealed.",
+      "provenance": "Gives the SHA-256 and what it was made from.",
+      "uncertainty": "Shows that a record was not changed. Never shows that it is true.",
+      "audit": "Every proposal, consent, decision and result is added to the record with its time and who did it."
+    },
+    {
+      "id": "public_advisory_agent",
+      "name": "Public notices",
+      "purpose": "Drafts calm notices for the public. A human approves every one.",
+      "capabilities": [
+        "publish_advisory"
+      ],
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "request"
+        ],
+        "properties": {
+          "request": {
+            "type": "string",
+            "maxLength": 2000,
+            "description": "What is being asked, in plain words. No names, phone numbers or identity numbers."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "answer",
+          "basis",
+          "uncertainty"
+        ],
+        "properties": {
+          "answer": {
+            "type": "string",
+            "description": "The finding or the guidance."
+          },
+          "basis": {
+            "type": "string",
+            "enum": [
+              "observed",
+              "inference",
+              "corroboration",
+              "recommendation",
+              "human decision",
+              "actual result"
+            ],
+            "description": "What kind of statement this is."
+          },
+          "uncertainty": {
+            "type": "string",
+            "description": "What is not known."
+          },
+          "actionIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Actions proposed along the way."
+          }
+        }
+      },
+      "delegatesTo": [
+        "evidence_integrity_agent"
+      ],
+      "onFailure": "Leaves the notice as a draft, and says that it was not published.",
+      "provenance": "Names the alert or case the notice came from.",
+      "uncertainty": "Says what is confirmed and what is not, in the notice itself.",
+      "audit": "Every proposal, consent, decision and result is added to the record with its time and who did it."
+    }
+  ]
+}

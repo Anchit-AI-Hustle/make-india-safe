@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
+import { nameRuntimeParts } from './runtimeA11y.ts';
+import { PeerCall } from './peer.tsx';
 import { Page } from './ui.tsx';
 
 const STORAGE_KEY = 'mis_agentic_companion_v1';
@@ -157,6 +159,7 @@ export function AgenticWebPage() {
           originUrl: origin,
           sandboxWorkerUrl: `${origin}runtime/sandbox-worker.js`,
         });
+        nameRuntimeParts('#agent-app');
         if (!active) return;
         const eng = booted.engine;
         const needsKey = !eng.mockLLM && !eng.publisherFundedLLM && (!eng.byokKey || eng.byokKey === 'demo');
@@ -243,10 +246,12 @@ export function AgenticWebPage() {
             <p className="hint" role="status">{runtimeStatus}</p>
             <p className="hint">Specialists: <strong>Sakhi Suraksha</strong> (Women), <strong>Sadak Agni Rakshak</strong> (Road &amp; Fire), <strong>Parivar Mitra</strong> (Family), <strong>Nagrik Setu</strong> (Civic), and <strong>Suraksha Samanvayak</strong> (Dual-Cam SPOC Triage).</p>
           </div>
-          <span className="tag st-resolved">6 Agents | 16 Site Actions | India Only</span>
+          <span className="tag st-resolved">10 agents, 17 site actions, India only</span>
         </div>
         <div id="agent-app" className="oaw-mount" aria-label="Suraksha Sahayak Open Agentic Web Assistant" />
       </section>
+
+      <PeerCall />
 
       <section className="card">
         <div className="row between">

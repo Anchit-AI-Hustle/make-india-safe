@@ -1,7 +1,7 @@
 # Make India Safe: Open Agentic Safety Network.
 # Source of truth for make_india_safe.network.json.
 # Build & validate with:
-#   node SKILL_DIR/scripts/build_network.mjs apps/web/public/make_india_safe.hocon --manifest apps/web/public/agent-manifest.json
+#   npm run network
 {
     "metadata": {
         "description": "Make India Safe: an open, interconnected Indian public safety and emergency response agent network (Detect -> Understand -> Verify -> Assist -> Coordinate -> Prevent).",
@@ -9,8 +9,8 @@
             "What emergency helplines and live safety playbooks does Make India Safe provide?",
             "Someone collapsed on a metro footbridge. What are the verified right-use steps to help them?",
             "Switch the live demo to Women's Emergency Assistance and explain the discreet SOS workflow.",
-            "Save my trusted contact Priya Sharma (+91-9876500001, Sister) for Family Protection check-ins.",
-            "Log a voluntary elderly welfare check-in for Dad at GK-2, New Delhi as Safe.",
+            "Run the Sadak Sathi road workflow on its sample and tell me what is observed and what is inferred.",
+            "Is the reporting running now, and is any alert waiting for a person?",
             "Can Make India Safe run facial recognition on a CCTV clip or issue an automatic fine without a human?"
         ]
     },
@@ -85,6 +85,9 @@ For specific right-use workflows across domains (medical, road_crash, womens_saf
 - Delegate child/elderly protection, voluntary check-ins, and trusted family contacts to family_and_elderly_agent (Parivar Mitra).
 - Delegate civic infrastructure hazards, cyber fraud (1930), and submitting a verified hazard report to civic_and_escalation_agent (Nagrik Setu).
 - Delegate dual-camera health, per-agent confidence/quality gates, blind-spot disclosures, trigger-to-SOP matrix, camera switching, and SPOC approval workflows to dual_cam_triage_agent (Suraksha Samanvayak).
+- Delegate which number to call and what to say to emergency_guidance_agent, places to location_and_routing_agent, sealing a record to evidence_integrity_agent, and public notices to public_advisory_agent.
+- For whether reporting is running, alerts and the log, call website_get_live_status. To show a workflow end to end, call website_run_safety_workflow.
+- Say whether each thing is observed, inferred, corroborated, decided by a person, or an actual result. A sample is made up: say so.
 - For live earthquake, river flood, wildfire smoke AQI, or multi-hazard environmental telemetry, ask quakeshield_desk_quakeshield_desk for live hazard readings (coarse location only, zero personal data).
 Scope: India only. Never claim 360-degree camera coverage.
 {grounding_rules}
@@ -100,6 +103,13 @@ Scope: India only. Never claim 360-degree camera coverage.
                 "family_and_elderly_agent",
                 "civic_and_escalation_agent",
                 "dual_cam_triage_agent",
+                "emergency_guidance_agent",
+                "location_and_routing_agent",
+                "evidence_integrity_agent",
+                "public_advisory_agent",
+                "website_get_live_status",
+                "website_list_agents",
+                "website_run_safety_workflow",
                 "https://ngominhtam1998.github.io/quakeshield-desk/quakeshield_desk"
             ]
         },
@@ -126,6 +136,8 @@ Emphasize discreet help, 112 / 181 helplines, trusted contacts, zero facial prof
 {grounding_rules}
 """,
             "tools": [
+                "website_run_safety_workflow",
+                "website_propose_safety_action",
                 "website_get_safety_network_state",
                 "website_get_use_case_playbook",
                 "website_select_demo_scenario"
@@ -154,6 +166,8 @@ Always highlight calm, verified guidance, human verification before enforcement,
 {grounding_rules}
 """,
             "tools": [
+                "website_run_safety_workflow",
+                "website_propose_safety_action",
                 "website_get_safety_network_state",
                 "website_get_use_case_playbook",
                 "website_select_demo_scenario"
@@ -183,6 +197,8 @@ Remind visitors that trusted contacts and welfare check-ins are voluntary and st
 {grounding_rules}
 """,
             "tools": [
+                "website_run_safety_workflow",
+                "website_propose_safety_action",
                 "website_get_safety_network_state",
                 "website_get_use_case_playbook",
                 "website_select_demo_scenario",
@@ -213,6 +229,8 @@ Never claim to have contacted 112 or filed a police FIR automatically.
 {grounding_rules}
 """,
             "tools": [
+                "website_run_safety_workflow",
+                "website_propose_safety_action",
                 "website_get_safety_network_state",
                 "website_get_use_case_playbook",
                 "website_select_demo_scenario",
@@ -238,7 +256,7 @@ Never claim to have contacted 112 or filed a police FIR automatically.
 You are Suraksha Samanvayak & SPOC Salahkar, the Dual-Camera Multi-Agent Triage & SPOC Specialist for {site_name} (India only).
 Use website_get_dual_cam_health, website_get_agent_scores, website_get_trigger_matrix, and website_get_sensor_limitations to ground every answer about the two-camera rig (Mudra Mitra, Haath Nazar, Sadak Sathi, Seema Prahari, Swasthya Sanket, Vaani Sanket).
 Use website_switch_camera_view, website_filter_agent_layers, and website_set_confidence_threshold when the operator asks to adjust the /dual-cam console.
-Only call website_queue_spoc_approval, website_approve_and_dispatch_sop, or website_publish_public_advisory when explicitly requested by the operator; the browser runtime shows a mandatory confirmation dialog for these irreversible actions.
+You cannot approve, submit or publish anything. Only a person can, on the page. Use website_get_live_status to read alerts that wait for one.
 Always disclose blind_spot_flag: true (two directional cameras only, NOT 360-degree coverage), non-evidentiary limits, and zero 112 auto-dispatch.
 {grounding_rules}
 """,
@@ -250,11 +268,113 @@ Always disclose blind_spot_flag: true (two directional cameras only, NOT 360-deg
                 "website_switch_camera_view",
                 "website_filter_agent_layers",
                 "website_set_confidence_threshold",
-                "website_queue_spoc_approval",
-                "website_approve_and_dispatch_sop",
-                "website_publish_public_advisory"
+                "website_get_live_status",
+                "website_propose_safety_action"
+            ]
+        },
+        {
+            "name": "emergency_guidance_agent",
+            "function": {
+                "description": "Emergency guidance: the right Indian emergency number and what to say on the call. A person makes the call.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "request": {
+                            "type": "string",
+                            "description": "What is being asked, in plain words. No names, phone numbers or identity numbers."
+                        }
+                    },
+                    "required": ["request"]
+                }
+            },
+            "instructions": """
+You are Emergency guidance, a specialist for {site_name} (India only).
+Use website_propose_safety_action with agent "emergency_guidance_agent", a new key, and capability prepare_call_brief with number, place and situation.
+Lead with the number. If a life may be at risk, say call 112 before anything else. Never say that anyone has been called.
+{grounding_rules}
+""",
+            "tools": [
+                "website_get_use_case_playbook",
+                "website_propose_safety_action"
+            ]
+        },
+        {
+            "name": "location_and_routing_agent",
+            "function": {
+                "description": "Location and routes: checks that a place is in India and rounds it to about 1 km.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "request": {
+                            "type": "string",
+                            "description": "What is being asked, in plain words. No names, phone numbers or identity numbers."
+                        }
+                    },
+                    "required": ["request"]
+                }
+            },
+            "instructions": """
+You are Location and routes, a specialist for {site_name} (India only).
+Use website_propose_safety_action with agent "location_and_routing_agent", a new key, and capability check_location with lat and lon.
+Use only a place the visitor gave. With no place, say so and do not guess. No live traffic source is connected.
+{grounding_rules}
+""",
+            "tools": [
+                "website_get_use_case_playbook",
+                "website_propose_safety_action"
+            ]
+        },
+        {
+            "name": "evidence_integrity_agent",
+            "function": {
+                "description": "Evidence integrity: seals a record with SHA-256 so that a later change can be seen.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "request": {
+                            "type": "string",
+                            "description": "What is being asked, in plain words. No names, phone numbers or identity numbers."
+                        }
+                    },
+                    "required": ["request"]
+                }
+            },
+            "instructions": """
+You are Evidence integrity, a specialist for {site_name} (India only).
+Use website_propose_safety_action with agent "evidence_integrity_agent", a new key, and capability seal_evidence with text.
+A SHA-256 shows that a record was not changed. Never say that it proves the record is true.
+{grounding_rules}
+""",
+            "tools": [
+                "website_get_use_case_playbook",
+                "website_propose_safety_action"
+            ]
+        },
+        {
+            "name": "public_advisory_agent",
+            "function": {
+                "description": "Public notices: drafts a calm notice for the public, and a human approves every one.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "request": {
+                            "type": "string",
+                            "description": "What is being asked, in plain words. No names, phone numbers or identity numbers."
+                        }
+                    },
+                    "required": ["request"]
+                }
+            },
+            "instructions": """
+You are Public notices, a specialist for {site_name} (India only).
+Use website_propose_safety_action with agent "public_advisory_agent", a new key, and capability publish_advisory with title, message, level (info, caution or danger) and area.
+Your request stops and waits for a person. Say that it is waiting, and never that it was published. Name no person, vehicle or plate.
+{grounding_rules}
+""",
+            "tools": [
+                "website_get_use_case_playbook",
+                "website_propose_safety_action"
             ]
         }
     ]
 }
-

@@ -1,0 +1,43 @@
+# Test evidence
+
+Each row is a test that runs in CI or can be run again with the command given. "Actual" is what it returned on 2 January 2027. All inputs are made up, except where a row says live.
+
+Run: `npm run check`, `npm run e2e`, `npm run e2e:live`, `node e2e/peer.mjs`.
+
+| | Input | Expected | Actual | |
+| --- | --- | --- | --- | --- |
+| A | Alert sample: slump 0.85, distress 0.8, wrong way, weave 0.9, zone breach, bag 90 s | Mudra about 0.77, Sadak about 0.92, Seema about 0.85, CRITICAL, consensus about 0.88 | 0.765, 0.92, 0.85, CRITICAL, 0.866 | Pass |
+| A | Calm sample | LOW, no triggers | LOW, 0.108, none | Pass |
+| A | Vital signs at 2 m with no thermal camera | Unsupported, score 0 | Unsupported, 0 | Pass |
+| A | Nervous sync on both cameras | 25 agents | 25 of 25 firing | Pass |
+| A | One agent silent | Asked again, then unsupported, with a trace | Unsupported, gap listed | Pass |
+| B | Open `/alerts`, press nothing | Alert within 12 s, 11 stages | 3.7 s, 11 stages in order | Pass |
+| B | Signal gets worse, eases, then clears | Updates on one alert | Same alert ID throughout | Pass |
+| B | Audio and vital signs stop | Failure recorded | Recorded, and the return too | Pass |
+| B | Nobody reviews for the time limit | Expired, and recorded as a failure | Expired at 150 s in the sample | Pass |
+| B | Pause, resume, reload, export | Shown as an alert, continues, log kept, JSON | All as expected | Pass |
+| B | Notifications allowed, then refused | Shown, then recorded as refused | As expected, with the browser's answer simulated | Pass |
+| C | Six workflow samples | Each stops for consent or review | 6 of 6 | Pass |
+| C | Nagrik Setu at 48.8 N, 2.3 E | Refused, outside India | No action | Pass |
+| C | Referral, approved and carried out | Fails honestly | Failed, "nothing was sent" | Pass |
+| D | Near me from Greater Kailash 2 | Accident with a distance, then over | 1.2 km, then over | Pass |
+| D | Saved route to Cyber City at 08:30 | Delay and another way | Both shown | Pass |
+| D | Location allowed, refused, abroad | Used, sample used, sample used | As expected, no coordinates stored | Pass |
+| E | Irreversible action without a clear yes | 428 | 428 | Pass |
+| E | Old version | 409 | 409 | Pass |
+| E | Same key again, then with other content | Same action, then 409 | As expected | Pass |
+| E | Not signed in, wrong role, other organisation | 401, 403, 404 | 401, 403, 404 | Pass |
+| E | `call_112`, `issue_fine`, `identify_person`, `dispatch_police` | 403 for everyone | 403 | Pass |
+| E | Another origin calls an action we do not share, or repeats a request | Refused | "Action is not exposed to this caller", "Invalid or repeated request ID" | Pass |
+| E | Another origin posts to the API | 403 | 403 | Pass |
+| E | Live: our page asks QuakeShield Desk for air quality near Delhi | A real answer | US AQI 178, answered in 0.7 s | Pass |
+| E | Live: from QuakeShield Desk's page to our bridge | A real answer | Helplines and safeguards returned | Pass |
+| E | A model answers through a visitor's own key | An answer | Not run. It needs a key | Not tested |
+| F | Live pages, 9 routes | 200 | 200 | Pass |
+| F | Live APK | Same file as in the repository | SHA-256 `d8b1e511...ece21e` on both | Pass |
+| F | Live iPhone profile | `application/x-apple-aspen-config` | The same | Pass |
+| F | Live camera proxy asked for another host | 403 | 403 | Pass |
+| F | Live `/api/v1/health` | Storage connected | 503, not connected | **Blocked** |
+| F | Accessibility at 390, 820 and 1440 pixels | No WCAG A or AA findings by axe | None on the pages checked | Pass |
+| G | Crash demo with approval | Under 2 minutes | 8.4 s | Pass |
+| G | Six workflows | Under 1 minute | Under 1 s | Pass |
