@@ -599,10 +599,11 @@ export function GodsEyeConsole({
     <section className="card">
       <div className="row between">
         <div>
-          <h2>God's Eye Real-Time CCTV Network &amp; Global Triangulation</h2>
+          <h2>God's Eye India CCTV Network and Map Corridors</h2>
           <p className="hint">
             {liveNet.feeds.length} authorised India CCTV feeds + 12 India map corridors{customFeeds.length ? ` + ${customFeeds.length} custom feeds` : ''}.
           </p>
+          <p className="hint"><strong>How to use:</strong> LIVE CCTV means a real authorised feed. MAP CORRIDOR means satellite view of an India corridor, not live footage. 360 View opens Google Street View panorama where coverage exists; it is not live 360 surveillance. Use Refresh for new frames, Connect Live Camera for an authorised Indian camera URL, or Use Device Camera for your own camera.</p>
         </div>
         <span className="tag st-resolved" role="status">{status}</span>
       </div>
@@ -724,7 +725,7 @@ export function GodsEyeConsole({
                 )}
                 <div className="ge-hud-top">
                   <span className={`ge-pill${isRealCctv ? ' locked' : ''}`}>
-                    {isRealCctv ? 'LIVE CCTV' : 'MAP CORRIDOR (SAT/360)'}
+                    {isRealCctv ? 'LIVE CCTV' : 'MAP CORRIDOR - SATELLITE, NOT LIVE'}
                   </span>
                   <span className="ge-pill">{n.id}</span>
                 </div>
@@ -824,7 +825,7 @@ export function GodsEyeConsole({
 
       <div className="ge-foot">
         <span><strong>Active Target:</strong> {target.label} ({target.lat.toFixed(5)}, {target.lon.toFixed(5)})</span>
-        <span>Live public DOT/ICCC CCTV networks + Esri/Google Satellite HD + Google Street View 360.</span>
+        <span>Authorised India CCTV when connected + satellite map corridors + Street View 360 where Google coverage exists. Map corridor is not a live camera and not 360 surveillance; blind spots always exist.</span>
       </div>
     </section>
   );
