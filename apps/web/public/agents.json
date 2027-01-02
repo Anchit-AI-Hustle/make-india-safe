@@ -110,7 +110,7 @@
     {
       "name": "record_hazard",
       "class": "WRITE",
-      "about": "Records a hazard a person reported.",
+      "about": "Records a hazard a person reported. The point is rounded to about 1 km, so the place has to be described in words.",
       "needsConsent": false,
       "needsHumanReview": false,
       "agents": [
