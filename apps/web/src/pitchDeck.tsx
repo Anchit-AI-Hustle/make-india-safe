@@ -29,7 +29,7 @@ const SLIDES: Slide[] = [
   },
   {
     kicker: 'Agenda',
-    title: 'Fourteen slides. One argument.',
+    title: 'Seventeen slides. One argument.',
     lead: 'Why India needs this, what we built, why it can be trusted, and the 90-day pilot that proves it. Use Overview any time to jump to a section.',
     cards: [
       { title: 'The need', text: 'Slides 3 to 4: the human cost of reacting late, and the fragmentation that causes it.' },
@@ -155,6 +155,45 @@ const SLIDES: Slide[] = [
       { value: 'Off by default', label: 'collision detection, until it earns its place on real footage' },
     ],
     note: 'Fire and smoke were measured on pictures from the collection they were trained on, and night, rain, fog and Indian street cameras still need measurement. That calibration is exactly what a first pilot is for.',
+  },
+  {
+    kicker: 'Every safety concern, and how it gets solved',
+    title: 'Each concern has a named solution and a human gate.',
+    lead: 'Not generic AI claims: concern, detection, corroboration, guidance, human decision.',
+    cards: [
+      { title: 'Women safety concern -> Sakhi Suraksha', text: 'Discreet SOS, consent-controlled trusted contacts, voluntary check-in, human-reviewed assessment, 112/181 guidance. Location never public without consent.' },
+      { title: 'Road accidents -> Sadak Sathi', text: 'Crash, obstruction and wrong-way signals corroborated by location, emergency-lane guidance, manual 108/112/1033 call brief, secondary-accident prevention. No automated fines.' },
+      { title: 'Fire and disaster -> Agni Rakshak', text: 'Smoke/fire plus environmental plus citizen signals corroborated before evacuation guidance and human-reviewed advisories. Never evacuate on unverified model output.' },
+      { title: 'Child/elderly, crowd, civic -> Parivar, Jan, Nagrik', text: 'Voluntary check-ins and welfare help without covert tracking; crowd density and calm rerouting without identifying attendees; citizen hazard reports with traceable records and honest referral status.' },
+      { title: 'Smuggling and weapons -> X-Ray Scan Lens', text: 'Authorised scanner-image analysis zones dense/high-Z material for human inspection. A normal camera cannot X-ray closed bags, and colour alone cannot prove gold, weapon or bomb.' },
+      { title: 'Distress and crime cues -> dual-camera agents', text: 'Posture, hand/object, road, perimeter, vitals-proxy and vocal/lip cues from 25 nervous-sync micro-agents, autonomously synced, non-evidentiary where required, SPOC approval before action.' },
+    ],
+  },
+  {
+    kicker: 'Already created in the prototype',
+    title: 'Live today, click and verify.',
+    lead: 'Everything below is deployed and testable now, India-only.',
+    cards: [
+      { title: 'Automated alerts and continuous reporting', text: '/alerts fires alerts automatically every pulse with all 11 stages, reporting log, status header, near-me alerts and daily-route traffic updates.' },
+      { title: 'Six workflows and flagship demo', text: '/workflows runs the simulated Delhi road accident stage by stage with human approval gate, plus all six safety workflows.' },
+      { title: 'Dual-camera multi-agent system', text: '/dual-cam live cameras, 25 micro-agents, six Hindi-English specialists, autonomous agent sync with full message trace, SPOC queue.' },
+      { title: 'Open Agentic Web', text: 'Public agent manifest, network JSON, HOCON, site-actions, BYOK runtime, external peer linked under consent policy.' },
+      { title: 'Apps and deck', text: '/get signed Android APK, iPhone install profile, web app; this professional HTML pitch deck with navigation, overview and present mode.' },
+      { title: 'Evidence', text: '80 tests passing, sample ALERT feed to CRITICAL and CALM to LOW verified, India-only guard enforced by test, zero merge conflicts.' },
+    ],
+  },
+  {
+    kicker: 'What is left, honestly',
+    title: 'Built prototype, not yet a staffed national service.',
+    lead: 'The remaining work is deployment permission, real-world access and calibration, not core logic.',
+    cards: [
+      { title: 'Server storage deploy', text: 'Durable Object storage code merged; Worker must be attached to the domain instead of Pages with correct token scope for live SPOC persistence.' },
+      { title: 'Authorised real cameras', text: 'Sample feed is labelled simulated. Real Indian CCTV needs owner permission and feed path; only the adapter changes, logics stay identical.' },
+      { title: 'Store releases', text: 'Signed APK and iPhone profile live today; Play Store and App Store need developer accounts.' },
+      { title: 'Calibration pilot', text: 'Night, rain, fog and Indian street camera accuracy must be measured in a 90-day corridor pilot before operational claims.' },
+      { title: 'External round-trip proof', text: 'External peer configured and linked; fresh recorded cross-site call to be demonstrated with BYOK in demo.' },
+      { title: 'Never by design', text: 'No facial recognition, covert tracking, automatic dispatch, fines or 112 contact. Humans and lawful authorities keep those powers.' },
+    ],
   },
   {
     kicker: 'The pilot',
