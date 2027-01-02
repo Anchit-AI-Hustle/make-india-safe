@@ -27,6 +27,11 @@
   Access-Control-Allow-Origin: *
   Cross-Origin-Resource-Policy: cross-origin
 
+/agents.json
+  ! Cross-Origin-Resource-Policy
+  Access-Control-Allow-Origin: *
+  Cross-Origin-Resource-Policy: cross-origin
+
 /make_india_safe.hocon
   ! Cross-Origin-Resource-Policy
   Access-Control-Allow-Origin: *

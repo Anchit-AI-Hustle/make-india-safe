@@ -67,7 +67,7 @@ const PLAYBOOKS = {
     helplines: ["108", "112"],
     rightUseSteps: [
       "Verify whether the person is unresponsive vs resting safely.",
-      "Dispatch 108 Trauma Ambulance and nearest station/campus first-aider.",
+      "Call 108 for an ambulance, and alert the nearest station/campus first-aider.",
       "Keep access lane clear and protect dignity (zero public video sharing).",
     ],
     blockedMisuse: [
@@ -82,7 +82,7 @@ const PLAYBOOKS = {
     helplines: ["1033", "108", "112"],
     rightUseSteps: [
       "Corroborate hazard on God's Eye satellite / Street View 360 and live feed.",
-      "Dispatch 1033 Highway Patrol and 108 Trauma Care to exact carriageway km stone.",
+      "Call 1033 for Highway Patrol and 108 for an ambulance, and give the exact carriageway km stone.",
       "Publish calm geo-rounded driver warning to prevent secondary pileups.",
     ],
     blockedMisuse: [
@@ -342,7 +342,7 @@ export function registerActions(actions) {
     execute: (args) => {
       const st = readStore();
       const entry = {
-        id: "TC-" + Math.random().toString(36).slice(2, 7).toUpperCase(),
+        id: "TC-" + crypto.randomUUID().slice(0, 8).toUpperCase(),
         name: String(args.name).trim(),
         phone: String(args.phone).trim(),
         relation: String(args.relation).trim(),
@@ -371,7 +371,7 @@ export function registerActions(actions) {
     execute: (args) => {
       const st = readStore();
       const entry = {
-        id: "WC-" + Math.random().toString(36).slice(2, 7).toUpperCase(),
+        id: "WC-" + crypto.randomUUID().slice(0, 8).toUpperCase(),
         personName: String(args.personName).trim(),
         location: String(args.location).trim(),
         status: args.status,
@@ -390,7 +390,7 @@ export function registerActions(actions) {
 
   actions.register({
     name: "submit_verified_hazard_report",
-    description: "Irreversible action: submits a user-confirmed civic hazard or discreet assistance log with a BSA Sec 63 SHA-256 receipt. The browser runtime asks the visitor to confirm before this runs.",
+    description: "Irreversible action: records a user-confirmed civic hazard or discreet assistance log in this browser, with a SHA-256 that shows later changes. Nothing is sent to an authority. The browser runtime asks the visitor to confirm before this runs.",
     effect: "irreversible",
     inputSchema: {
       type: "object",
@@ -408,7 +408,7 @@ export function registerActions(actions) {
     execute: async (args) => {
       const st = readStore();
       const now = new Date().toISOString();
-      const code = "MIS-OAW-" + Math.random().toString(36).slice(2, 8).toUpperCase();
+      const code = "MIS-OAW-" + crypto.randomUUID().slice(0, 8).toUpperCase();
       const sha256 = await sha256Hex(JSON.stringify({ code, ...args, at: now }));
       const report = {
         code,
@@ -416,7 +416,7 @@ export function registerActions(actions) {
         place: String(args.place).trim(),
         description: String(args.description).trim(),
         sha256,
-        status: "logged_for_human_review",
+        status: "kept_in_this_browser",
         createdAt: now,
       };
       st.submittedReports = [report, ...st.submittedReports.slice(0, 19)];
@@ -425,7 +425,7 @@ export function registerActions(actions) {
         ok: true,
         reportCode: code,
         sha256Certificate: sha256,
-        note: "Logged for human review. In a live emergency, always call 112 directly.",
+        note: "Kept in this browser only. Nobody has been told. To reach the control room use the Report Danger page. In an emergency, call 112.",
       };
     },
   });
@@ -633,111 +633,64 @@ export function registerActions(actions) {
     },
   });
 
+  // ---- The live network. The open page owns this state, and these actions only look at it or ask. ----
+  // No action here can approve, submit or publish. Only a person can, on the page itself.
+  const network = () => globalThis.MIS_NETWORK;
+  const closed = { ok: false, reason: "Open a page of this site first. This action works on the open page." };
+
   actions.register({
-    name: "queue_spoc_approval",
-    description: "Irreversible action: queues a triaged India dual-cam event into the SPOC approval queue (state: pending_spoc, v1) with idempotency support. Requires confirmation modal.",
-    effect: "irreversible",
-    inputSchema: {
-      type: "object",
-      additionalProperties: false,
-      required: ["triggerKey", "severity", "place", "summary"],
-      properties: {
-        triggerKey: { type: "string", minLength: 2, maxLength: 80 },
-        severity: { type: "string", enum: ["LOW", "ELEVATED", "CRITICAL"] },
-        place: { type: "string", minLength: 2, maxLength: 160 },
-        summary: { type: "string", minLength: 5, maxLength: 600 },
-        idempotencyKey: { type: "string", minLength: 4, maxLength: 80 },
-      },
-    },
-    execute: (args) => {
-      const d = readDual();
-      const queue = Array.isArray(d.spocQueue) ? d.spocQueue : [];
-      if (args.idempotencyKey) {
-        const existing = queue.find((x) => x.idempotencyKey === args.idempotencyKey);
-        if (existing) {
-          return { ok: true, idempotentHit: true, caseId: existing.id, state: existing.state, stateVersion: existing.stateVersion, note: "Idempotent replay returned existing SPOC case." };
-        }
-      }
-      const id = "SPOC-" + Math.random().toString(36).slice(2, 8).toUpperCase();
-      const entry = {
-        id,
-        idempotencyKey: args.idempotencyKey || null,
-        triggerKey: args.triggerKey,
-        severity: args.severity,
-        place: args.place,
-        region: "IN",
-        summary: args.summary,
-        state: "pending_spoc",
-        stateVersion: 1,
-        blindSpotFlag: true,
-        createdAt: Date.now(),
-      };
-      d.spocQueue = [entry, ...queue.slice(0, 19)];
-      writeDual(d);
-      return { ok: true, idempotentHit: false, caseId: id, state: "pending_spoc", stateVersion: 1, note: "Queued for human SPOC review. Does NOT contact 112 automatically." };
-    },
+    name: "get_live_status",
+    description: "Read the continuous reporting state: running or paused, last pulse time, severity, alerts with their life cycle, and the latest log records. Says whether the feed is made up. Changes nothing.",
+    effect: "read",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    execute: () => (network() ? { ok: true, ...network().status() } : closed),
   });
 
   actions.register({
-    name: "approve_and_dispatch_sop",
-    description: "Irreversible action: records human SPOC approval for a pending SPOC case (state: approved, increments stateVersion) and prepares the manual Indian SOP call brief. Requires confirmation modal.",
-    effect: "irreversible",
-    inputSchema: {
-      type: "object",
-      additionalProperties: false,
-      required: ["caseId", "stateVersion", "note"],
-      properties: {
-        caseId: { type: "string", minLength: 4, maxLength: 40 },
-        stateVersion: { type: "number", minimum: 1 },
-        note: { type: "string", minLength: 3, maxLength: 400 },
-      },
-    },
-    execute: (args) => {
-      const d = readDual();
-      const queue = Array.isArray(d.spocQueue) ? d.spocQueue : [];
-      const item = queue.find((x) => x.id === args.caseId);
-      if (!item) return { ok: false, reason: "SPOC case not found." };
-      if (item.state !== "pending_spoc" || item.stateVersion !== args.stateVersion) {
-        return { ok: false, reason: "State version conflict (409). Refresh the SPOC queue." };
-      }
-      item.state = "approved";
-      item.stateVersion += 1;
-      item.decisionNote = args.note;
-      writeDual(d);
-      return { ok: true, caseId: item.id, state: "approved", stateVersion: item.stateVersion, note: "SPOC approval recorded. Place any 112/108/1033 call manually." };
-    },
+    name: "list_agents",
+    description: "Read the full contract of each of the ten agents: purpose, capabilities, input and output schema, delegation, failure handling, provenance, uncertainty and audit. Changes nothing.",
+    effect: "read",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    execute: () => (network() ? { ok: true, agents: network().agents() } : closed),
   });
 
   actions.register({
-    name: "publish_public_advisory",
-    description: "Irreversible action: publishes a SPOC-approved case to the India public safety feed (state: published, increments stateVersion). Requires confirmation modal.",
-    effect: "irreversible",
+    name: "run_safety_workflow",
+    description: "Work through one of the six safety workflows on its made-up sample, and read each step with its basis and the action it would ask for. Nothing is asked for or sent.",
+    effect: "read",
     inputSchema: {
       type: "object",
       additionalProperties: false,
-      required: ["caseId", "stateVersion", "advisoryNote"],
+      required: ["workflowId"],
+      properties: { workflowId: { type: "string", enum: ["sakhi", "sadak", "agni", "parivar", "jan", "nagrik"] } },
+    },
+    execute: (args) => (network() ? network().workflow(args.workflowId) : closed),
+  });
+
+  actions.register({
+    name: "propose_safety_action",
+    description: "Ask for a safety action. Irreversible ones stop and wait for a person, and this can never approve them. Use a new key for each request; the same key never runs twice.",
+    effect: "write",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["capability", "agent", "key", "args"],
       properties: {
-        caseId: { type: "string", minLength: 4, maxLength: 40 },
-        stateVersion: { type: "number", minimum: 1 },
-        advisoryNote: { type: "string", minLength: 5, maxLength: 400 },
+        capability: { type: "string", enum: ["get_helplines", "check_location", "seal_evidence", "prepare_call_brief", "record_hazard", "record_checkin", "share_case_with_responder", "publish_advisory", "refer_to_authority"] },
+        agent: { type: "string", minLength: 4, maxLength: 60 },
+        key: { type: "string", minLength: 6, maxLength: 80 },
+        args: {
+          type: "object",
+          additionalProperties: false,
+          description: "Only the fields this capability takes, as list_agents and agents.json give them. A missing or extra field is refused with its name.",
+          properties: {
+            text: { type: "string" }, number: { type: "string" }, place: { type: "string" }, situation: { type: "string" }, category: { type: "string" }, description: { type: "string" },
+            lat: { type: "number" }, lon: { type: "number" }, label: { type: "string" }, status: { type: "string" }, summary: { type: "string" }, shareLocation: { type: "boolean" },
+            title: { type: "string" }, message: { type: "string" }, level: { type: "string" }, area: { type: "string" }, authority: { type: "string" },
+          },
+        },
       },
     },
-    execute: (args) => {
-      const d = readDual();
-      const queue = Array.isArray(d.spocQueue) ? d.spocQueue : [];
-      const item = queue.find((x) => x.id === args.caseId);
-      if (!item) return { ok: false, reason: "SPOC case not found." };
-      if (item.state !== "approved" || item.stateVersion !== args.stateVersion) {
-        return { ok: false, reason: "Only SPOC-approved cases with matching stateVersion can be published." };
-      }
-      item.state = "published";
-      item.stateVersion += 1;
-      item.advisoryNote = args.advisoryNote;
-      item.publishedAt = Date.now();
-      d.publishedFeed = [item, ...(Array.isArray(d.publishedFeed) ? d.publishedFeed : []).slice(0, 19)];
-      writeDual(d);
-      return { ok: true, caseId: item.id, state: "published", stateVersion: item.stateVersion, region: "IN" };
-    },
+    execute: (args) => (network() ? network().propose(args) : closed),
   });
 }
-

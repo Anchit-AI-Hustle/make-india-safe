@@ -62,9 +62,10 @@ Public artifact: `GET /api/v1/public/agent-network` with
 `apps/web/public/site-actions.js` expose read actions
 (`get_dual_cam_health`, `get_agent_scores`, `get_trigger_matrix`,
 `get_sensor_limitations`), write actions (`switch_camera_view`,
-`filter_agent_layers`, `set_confidence_threshold`) and irreversible actions
-(`queue_spoc_approval`, `approve_and_dispatch_sop`,
-`publish_public_advisory`) that require confirmation and a signed-in SPOC.
+`filter_agent_layers`, `set_confidence_threshold`) and
+`propose_safety_action`, which asks for an action and never carries out an
+irreversible one. A person decides on the Six workflows page or in the control
+room. No site action can approve, submit or publish.
 
 ## Evaluation
 

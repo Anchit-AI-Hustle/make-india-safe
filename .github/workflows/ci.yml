@@ -15,6 +15,7 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      - run: npm run network -- --check
       - run: npm audit --omit=dev --audit-level=high
       - name: No em or en dashes in our text
         env: { LC_ALL: C.UTF-8 }

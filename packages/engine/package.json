@@ -5,6 +5,7 @@
   "exports": {
     "./contract": "./src/contract.ts",
     ".": "./src/index.ts",
+    "./safety": "./src/safety.ts",
     "./browser": "./src/browser.ts",
     "./node": "./src/node.ts",
     "./dual-cam": "./src/dualCam.ts"

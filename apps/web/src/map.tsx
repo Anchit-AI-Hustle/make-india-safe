@@ -192,7 +192,7 @@ export function PlacePicker({ value, onChange }: { value: { lat: number; lon: nu
     if (q.trim().length < 2) return setSay('Type at least two letters.');
     setSay('Searching India & Global...');
     const hit = await geocodeUniversal(q);
-    if (!hit) return setSay('Location not found. Try adding a city or country, or tap the map.');
+    if (!hit) return setSay('Location not found. Only places in India are searched. Try adding a city, or tap the map.');
     onChange({ lat: hit.lat, lon: hit.lon });
     setSay(`${hit.name} (${hit.scope})`);
   };

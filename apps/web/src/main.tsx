@@ -48,7 +48,6 @@ function App() {
       <Route path="agent" element={<AgentPage />} />
       <Route path="agentic-web" element={<Load><AgenticWebPage /></Load>} />
       <Route path="behavior-ai" element={<Load><BehaviorAiPage /></Load>} />
-      <Route path="dual-cam" element={<Load><DualCamPage /></Load>} />
       <Route path="playbooks" element={<Load><PlaybooksPage /></Load>} />
       <Route path="crime-ops" element={<CrimeOpsPage />} />
       <Route path="cameras" element={<CctvWallPage />} />

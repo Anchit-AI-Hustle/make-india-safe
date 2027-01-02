@@ -16,7 +16,7 @@ const PUBLIC_HELPLINES = [
 const PUBLIC_PLAYBOOKS = {
   medical: "Verify unresponsiveness -> Call 108/112 -> Alert nearest first-aider -> Keep access lane clear -> Zero public video sharing.",
   road_crash: "Verify on God's Eye / landmark -> Call 1033/108 -> Publish geo-rounded driver warning -> Log human-verified MV Act record.",
-  womens_safety: "Offer discreet SOS -> Alert opted-in trusted contacts -> Dispatch 112/181 -> Zero facial profiling & encrypted contact.",
+  womens_safety: "Offer discreet SOS -> Alert opted-in trusted contacts -> Call 112/181 -> Zero facial profiling & encrypted contact.",
   fire_hazard: "Verify smoke/flame -> Evacuate via stairs staying low -> Call 101/112 -> Manual human secondary check for cargo cues.",
   crowd_safety: "Verify density choke point -> Open secondary exits -> Publish calm verified rerouting notice -> Pre-stage 108/NDRF.",
   child_elderly: "Voluntary family welfare check-in -> Immediate 112/1098 guidance if missing -> Keep family contact details private.",
@@ -65,6 +65,20 @@ export function registerActions(actions) {
       const summary = PUBLIC_PLAYBOOKS[args.domain];
       if (!summary) return { ok: false, reason: "Unknown safety domain." };
       return { ok: true, domain: args.domain, rightUseSummary: summary };
+    },
+  });
+
+  actions.register({
+    name: "list_agents",
+    description: "Read the public contracts of the ten Make India Safe agents, or of one of them. Changes nothing.",
+    effect: "read",
+    availability: "bridge",
+    callerOrigins: ["*"],
+    inputSchema: { type: "object", additionalProperties: false, properties: { id: { type: "string", maxLength: 60 } } },
+    execute: async (args) => {
+      const { agents } = await (await fetch(new URL("../agents.json", import.meta.url))).json();
+      const found = args.id ? agents.filter((a) => a.id === args.id) : agents;
+      return found.length ? { ok: true, agents: found } : { ok: false, reason: "There is no such agent." };
     },
   });
 }

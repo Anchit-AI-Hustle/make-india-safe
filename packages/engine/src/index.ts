@@ -10,3 +10,4 @@ export * from './dualcam.ts';
 
 export * from './nervousSync.ts';
 export * from './autonomousSync.ts';
+export * from './safety.ts';

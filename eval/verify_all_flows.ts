@@ -177,11 +177,11 @@ async function run() {
     id: 'E1',
     section: 'OAW 10-Agent Network',
     input: 'apps/web/public/make_india_safe.network.json + agent-manifest.json',
-    expected: '10 named agents, 16 site actions, closed peer_policy with QuakeShield Desk',
+    expected: '10 named agents, 17 site actions, closed peer_policy with QuakeShield Desk',
     actual: `agents=${agentNames.length}, siteActions=${manifest.actions.agentTools.length}, peerPolicy=${manifest.peer_policy.mode}, peers=${manifest.allowed_peers.join(',')}`,
     pass:
       agentNames.length === 10 &&
-      manifest.actions.agentTools.length === 16 &&
+      manifest.actions.agentTools.length === 17 &&
       manifest.peer_policy.mode === 'closed' &&
       manifest.allowed_peers.includes('https://ngominhtam1998.github.io'),
   });

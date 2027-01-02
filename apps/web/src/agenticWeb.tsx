@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
+import { nameRuntimeParts } from './runtimeA11y.ts';
+import { PeerCall } from './peer.tsx';
 import { Page } from './ui.tsx';
 
 const STORAGE_KEY = 'mis_agentic_companion_v1';
@@ -157,6 +159,7 @@ export function AgenticWebPage() {
           originUrl: origin,
           sandboxWorkerUrl: `${origin}runtime/sandbox-worker.js`,
         });
+        nameRuntimeParts('#agent-app');
         if (!active) return;
         const eng = booted.engine;
         const needsKey = !eng.mockLLM && !eng.publisherFundedLLM && (!eng.byokKey || eng.byokKey === 'demo');
@@ -241,12 +244,14 @@ export function AgenticWebPage() {
           <div>
             <h2>1. Suraksha Sahayak Multi-Agent Runtime (Neuro SAN / BYOK)</h2>
             <p className="hint" role="status">{runtimeStatus}</p>
-            <p className="hint">10 Specialists: <strong>Sakhi Suraksha</strong>, <strong>Sadak Agni Rakshak</strong>, <strong>Parivar Mitra</strong>, <strong>Nagrik Setu</strong>, <strong>Suraksha Samanvayak</strong>, <strong>Aapatkal Margdarshak</strong>, <strong>Marg Nirdeshak</strong>, <strong>Sakshya Rakshak</strong>, <strong>Jan Soochna Prabandhak</strong> + external peer <strong>QuakeShield Desk</strong>.</p>
+            <p className="hint">Nine specialists work with the coordinator: <strong>Sakhi Suraksha</strong>, <strong>Sadak Agni Rakshak</strong>, <strong>Parivar Mitra</strong>, <strong>Nagrik Setu</strong>, <strong>Suraksha Samanvayak</strong>, <strong>Aapatkal Margdarshak</strong>, <strong>Marg Nirdeshak</strong>, <strong>Sakshya Rakshak</strong> and <strong>Jan Soochna Prabandhak</strong>.</p>
           </div>
-          <span className="tag st-resolved">10 Agents | 16 Site Actions | India Only</span>
+          <span className="tag st-resolved">10 agents, 17 site actions, India only</span>
         </div>
         <div id="agent-app" className="oaw-mount" aria-label="Suraksha Sahayak Open Agentic Web Assistant" />
       </section>
+
+      <PeerCall />
 
       <section className="card">
         <div className="row between">

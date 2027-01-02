@@ -46,5 +46,13 @@ export const MIGRATIONS: string[][] = [
     `CREATE INDEX IF NOT EXISTS spoc_cases_state ON spoc_cases(state, updated_at DESC)`,
   ],
   [`ALTER TABLE spoc_cases ADD COLUMN synthetic INTEGER NOT NULL DEFAULT 0`],
+  [
+    `ALTER TABLE spoc_cases ADD COLUMN alert_id TEXT`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS spoc_cases_alert ON spoc_cases(created_by, alert_id) WHERE alert_id IS NOT NULL`,
+    `CREATE TABLE IF NOT EXISTS reporting_log (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, org_id TEXT REFERENCES organisations(id), device TEXT NOT NULL, seq INTEGER NOT NULL, at INTEGER NOT NULL, kind TEXT NOT NULL, ref TEXT NOT NULL, text TEXT NOT NULL, data TEXT, prev TEXT NOT NULL, hash TEXT NOT NULL, received_at INTEGER NOT NULL, PRIMARY KEY (user_id, device, seq))`,
+    `CREATE INDEX IF NOT EXISTS reporting_log_recent ON reporting_log(org_id, received_at DESC)`,
+    `CREATE TABLE IF NOT EXISTS safety_actions (id TEXT PRIMARY KEY, org_id TEXT REFERENCES organisations(id), owner TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, state TEXT NOT NULL, version INTEGER NOT NULL, body TEXT NOT NULL, updated_at INTEGER NOT NULL)`,
+    `CREATE INDEX IF NOT EXISTS safety_actions_recent ON safety_actions(org_id, updated_at DESC)`,
+  ],
 ];
 
