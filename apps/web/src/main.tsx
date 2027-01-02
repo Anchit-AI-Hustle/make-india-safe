@@ -25,6 +25,7 @@ const DispatchDefensePage = lazy(() => import('./commandModules.tsx').then((m) =
 const PitchDeckPage = lazy(() => import('./pitchDeck.tsx').then((m) => ({ default: m.PitchDeckPage })));
 const GetAppPage = lazy(() => import('./getApp.tsx').then((m) => ({ default: m.GetAppPage })));
 const DualCamPage = lazy(() => import('./dualCam.tsx').then((m) => ({ default: m.DualCamPage })));
+const AlertsPage = lazy(() => import('./alerts.tsx').then((m) => ({ default: m.AlertsPage })));
 const SEE: Role[] = [...DESK, 'auditor'];
 /** Hides pages a role cannot use. The server checks every request again. */
 function Only({ roles, children }: { roles: Role[]; children: React.ReactNode }) { const { me } = useMe(); return roles.includes(me.user.role) ? <Suspense fallback={<p className="loading" role="status">Loading</p>}>{children}</Suspense> : <Navigate to="/control" replace />; }
@@ -41,6 +42,7 @@ function App() {
       <Route index element={<Notices />} />
       <Route path="gods-eye" element={<GodsEyePublic />} />
       <Route path="dual-cam" element={<Load><DualCamPage /></Load>} />
+      <Route path="alerts" element={<Load><AlertsPage /></Load>} />
       <Route path="agent" element={<AgentPage />} />
       <Route path="agentic-web" element={<Load><AgenticWebPage /></Load>} />
       <Route path="behavior-ai" element={<Load><BehaviorAiPage /></Load>} />
