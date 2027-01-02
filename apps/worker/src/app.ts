@@ -3,13 +3,14 @@ import { getCookie, setCookie } from 'hono/cookie';
 import { z } from 'zod';
 import type { Severity } from '@mis/engine/contract';
 import { groundIsUsable } from '@mis/engine/contract';
+import { advance, propose, verifyLog, type ActionResult, type Actor, type LogEntry, type SafetyAction } from '@mis/engine/safety';
 import { buildGroundedContext, generateAgentReply, type AssessmentSnapshot } from './agent.ts';
 import { proxyCustomCameraUrl } from './cctv.ts';
 import { DAY, DEFAULT_SETTINGS, DUE, MIN, type Role, type Row, type User } from './common.ts';
 import { fromBytes, toBytes, type Core } from './core.ts';
 import { checkTotp, hmac, newTotpSecret, open, same, seal, sha256, token } from './secure.ts';
 
-export class Refuse extends Error { constructor(readonly status: 400 | 401 | 403 | 404 | 409 | 413 | 429, message: string) { super(message); } }
+export class Refuse extends Error { constructor(readonly status: 400 | 401 | 403 | 404 | 409 | 413 | 428 | 429, message: string) { super(message); } }
 const no = (status: Refuse['status'], message: string): never => { throw new Refuse(status, message); };
 
 const COOKIE = '__Host-mis', SESSION = 12 * 60 * MIN;
@@ -796,15 +797,19 @@ export function buildApp(db: Core) {
       conflictScore: z.number().min(0).max(1).default(0),
       region: z.literal('IN').default('IN'),
       synthetic: z.boolean().default(false),
+      alertId: text(60, 6).optional(),
     }));
+    /** An alert becomes one case, however many times it is sent. */
+    const sent = b.alertId && await db.one<{ id: string; state: string; state_version: number; created_at: number }>('SELECT id, state, state_version, created_at FROM spoc_cases WHERE created_by = ? AND alert_id = ?', u.id, b.alertId);
+    if (sent) return c.json({ id: sent.id, state: sent.state, stateVersion: Number(sent.state_version), region: 'IN', blindSpotFlag: true, createdAt: sent.created_at });
     const cid = 'SPOC-' + token(8).toUpperCase().replace(/[-_]/g, 'X');
     const now = Date.now();
     await db.tx(async () => {
       await db.run(
-        `INSERT INTO spoc_cases (id, org_id, trigger_key, severity, place, region, summary, agents_json, sop_json, consensus_score, conflict_score, blind_spot_flag, state, state_version, created_by, decided_by, decision_note, created_at, updated_at, published_at, synthetic)
-         VALUES (?, ?, ?, ?, ?, 'IN', ?, ?, ?, ?, ?, 1, 'pending_spoc', 1, ?, NULL, '', ?, ?, NULL, ?)`,
+        `INSERT INTO spoc_cases (id, org_id, trigger_key, severity, place, region, summary, agents_json, sop_json, consensus_score, conflict_score, blind_spot_flag, state, state_version, created_by, decided_by, decision_note, created_at, updated_at, published_at, synthetic, alert_id)
+         VALUES (?, ?, ?, ?, ?, 'IN', ?, ?, ?, ?, ?, 1, 'pending_spoc', 1, ?, NULL, '', ?, ?, NULL, ?, ?)`,
         cid, u.org_id ?? null, b.triggerKey, b.severity, b.place, b.summary,
-        JSON.stringify(b.agents), JSON.stringify(b.sop), b.consensusScore, b.conflictScore, u.id, now, now, b.synthetic,
+        JSON.stringify(b.agents), JSON.stringify(b.sop), b.consensusScore, b.conflictScore, u.id, now, now, b.synthetic, b.alertId ?? null,
       );
       await db.audit(u.id, u.org_id ?? null, 'spoc.queued', cid, { triggerKey: b.triggerKey, severity: b.severity, place: b.place, region: 'IN', stateVersion: 1 });
     });
@@ -857,6 +862,64 @@ export function buildApp(db: Core) {
       await db.audit(u.id, row['org_id'] ? String(row['org_id']) : null, 'spoc.published', cid, { fromVersion: b.stateVersion, toVersion: nextVersion });
     });
     return c.json({ ok: true, id: cid, state: 'published', stateVersion: nextVersion, publishedAt: now });
+  });
+
+  /** A change in the signal behind a case. If it gets worse after approval, a person has to look again. */
+  app.post('/spoc/cases/:id/signal', need(DESK), async (c) => {
+    const u = c.get('user'), cid = c.req.param('id')!, b = await body(c, z.object({ stateVersion: z.number().int().min(1), severity: z.enum(['LOW', 'ELEVATED', 'CRITICAL']), summary: text(1000, 5), consensusScore: z.number().min(0).max(1), conflictScore: z.number().min(0).max(1) }));
+    const row = (await db.one<Row>('SELECT * FROM spoc_cases WHERE id = ?', cid)) ?? no(404, 'SPOC case not found.');
+    if (u.role !== 'admin' && row['org_id'] !== u.org_id) no(403, 'You can only change SPOC cases inside your organisation.');
+    if (!['pending_spoc', 'approved'].includes(String(row['state']))) no(409, `Case is already ${String(row['state'])}.`);
+    if (Number(row['state_version']) !== b.stateVersion) no(409, 'State version conflict. Refresh the SPOC queue.');
+    const rank = ['LOW', 'ELEVATED', 'CRITICAL'], state = rank.indexOf(b.severity) > rank.indexOf(String(row['severity'])) ? 'pending_spoc' : String(row['state']), next = b.stateVersion + 1;
+    await db.tx(async () => {
+      await db.run('UPDATE spoc_cases SET severity = ?, summary = ?, consensus_score = ?, conflict_score = ?, state = ?, state_version = ?, updated_at = ? WHERE id = ?', b.severity, b.summary, b.consensusScore, b.conflictScore, state, next, Date.now(), cid);
+      await db.audit(u.id, row['org_id'] ? String(row['org_id']) : null, 'spoc.signal', cid, { from: row['severity'], to: b.severity, state, toVersion: next });
+    });
+    return c.json({ ok: true, id: cid, state, stateVersion: next });
+  });
+
+  // ---- Reporting log: what a signed-in device saw, pulse by pulse ----
+  const entry = z.object({ seq: z.number().int().min(1), at: z.number().int().min(0), kind: z.enum(['pulse', 'alert', 'update', 'decision', 'failure', 'status']), ref: text(80), text: z.string().max(1000), data: z.unknown().optional(), prev: z.string().regex(/^([0-9a-f]{64})?$/), hash: proof });
+  app.post('/reporting/log', need(DESK), async (c) => {
+    const u = c.get('user'), b = await body(c, z.object({ device: z.string().regex(/^[\w-]{8,60}$/), entries: z.array(entry).min(1).max(100) })), now = Date.now();
+    if (!(await db.allow(`reporting:${u.id}`, 120, MIN))) no(429, 'Too many log records are arriving. They stay on this device for now.');
+    if (!verifyLog(b.entries as LogEntry[])) no(400, 'These log records were changed or are not in order, so they were not saved.');
+    const before = await db.one<{ hash: string }>('SELECT hash FROM reporting_log WHERE user_id = ? AND device = ? AND seq = ?', u.id, b.device, b.entries[0]!.seq - 1); if (before && before.hash !== b.entries[0]!.prev) no(409, 'These log records do not follow the ones already saved.');
+    await db.tx(async () => { for (const e of b.entries) await db.run('INSERT OR IGNORE INTO reporting_log VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', u.id, u.org_id, b.device, e.seq, e.at, e.kind, e.ref, e.text, e.data === undefined ? null : JSON.stringify(e.data), e.prev, e.hash, now); });
+    return c.json({ saved: b.entries.at(-1)!.seq });
+  });
+  app.get('/reporting/log', need([...DESK, 'auditor']), async (c) => {
+    const u = c.get('user'), [w, a] = u.role === 'admin' ? ['1 = 1', []] : ['l.org_id = ?', [u.org_id!]], kind = c.req.query('kind');
+    const rows = await db.all<Row>(`SELECT l.device, l.seq, l.at, l.kind, l.ref, l.text, l.data, l.prev, l.hash, l.received_at AS receivedAt, u.name AS person FROM reporting_log l JOIN users u ON u.id = l.user_id WHERE ${w}${kind ? ' AND l.kind = ?' : ''} ORDER BY l.received_at DESC, l.seq DESC LIMIT 200`, ...a, ...(kind ? [kind] : []));
+    return c.json(rows.map((r) => ({ ...r, data: r['data'] ? JSON.parse(String(r['data'])) : undefined })));
+  });
+
+  // ---- Safety actions: every agent request goes through the rules in @mis/engine ----
+  const asActor = (u: User): Actor => ({ kind: 'human', id: u.id, role: u.role, verified: true });
+  const settle = (r: ActionResult): SafetyAction => (r.ok ? r.action : no(r.status, r.reason));
+  const keep = async (a: SafetyAction, u: User, from: string) => {
+    await db.tx(async () => {
+      const row = await db.one<{ org_id: string | null; version: number }>('SELECT org_id, version FROM safety_actions WHERE id = ?', a.id), org = row ? row.org_id : u.org_id;
+      if (row ? row.version !== a.version - 1 : from !== 'new') no(409, 'This action changed while you were looking at it. Read it again.');
+      if (a.capability === 'publish_advisory' && a.state === 'submitted' && from === 'approved') await db.run('INSERT INTO advisories (id, org_id, title, message, level, area, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)', token(12), org, a.args['title'], a.args['message'], a.args['level'], a.args['area'], Date.now());
+      await db.run('INSERT INTO safety_actions VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET state = excluded.state, version = excluded.version, body = excluded.body, updated_at = excluded.updated_at', a.id, org, a.owner, a.state, a.version, JSON.stringify(a), Date.now());
+      await db.audit(u.id, org, `action.${a.state}`, a.id, { capability: a.capability, class: a.cls, agent: a.agent, from, to: a.state, version: a.version, argsHash: a.argsHash });
+    });
+  };
+  app.post('/actions', async (c) => {
+    const u = await session(c); if (!u && !(await db.allow(`action:${ip(c)}`, 60, MIN))) no(429, 'Too many requests. Try again in a minute.'); if (u?.role === 'auditor') no(403, 'Your role does not allow this.');
+    const b = await body(c, z.object({ capability: text(60, 1), agent: text(60, 1), key: text(80, 6), args: z.record(z.string(), z.unknown()).default({}) })), a = settle(propose(b, u && asActor(u), Date.now())); if (!u) return c.json(a);
+    const old = await db.one<{ body: string }>('SELECT body FROM safety_actions WHERE id = ?', a.id);
+    if (old) { const o = JSON.parse(old.body) as SafetyAction; if (o.argsHash !== a.argsHash || o.capability !== a.capability || o.agent !== a.agent) no(409, 'This key was already used for a different request.'); return c.json(o); }
+    await keep(a, u, 'new'); return c.json(a, 201);
+  });
+  const action = async (u: User, key: string) => { const r = await db.one<{ org_id: string | null; owner: string; body: string }>('SELECT org_id, owner, body FROM safety_actions WHERE id = ?', key); if (!r || !(r.owner === u.id || u.role === 'admin' || (r.org_id === u.org_id && [...DESK, 'auditor'].includes(u.role)))) no(404, 'This action does not exist or is not yours to see.'); return JSON.parse(r!.body) as SafetyAction; };
+  app.get('/actions', need(ANY), async (c) => { const u = c.get('user'), [w, a] = u.role === 'admin' ? ['1 = 1', []] : u.role === 'responder' ? ['owner = ?', [u.id]] : ['org_id = ?', [u.org_id!]]; return c.json((await db.all<{ body: string }>(`SELECT body FROM safety_actions WHERE ${w} ORDER BY updated_at DESC LIMIT 100`, ...a)).map((r) => JSON.parse(r.body))); });
+  app.get('/actions/:id', need(ANY), async (c) => c.json(await action(c.get('user'), c.req.param('id')!)));
+  app.post('/actions/:id/step', need(ANY), async (c) => {
+    const version = z.number().int().min(1), b = await body(c, z.discriminatedUnion('type', [z.object({ type: z.literal('consent'), version, given: z.boolean() }), z.object({ type: z.literal('decide'), version, outcome: z.enum(['approved', 'rejected']), note: text(600).default('') }), z.object({ type: z.literal('submit'), version, confirmed: z.boolean() }), z.object({ type: z.literal('acknowledge'), version, from: text(120), reference: text(120) })]));
+    const u = c.get('user'), old = await action(u, c.req.param('id')!), a = settle(advance(old, b, asActor(u), Date.now())); await keep(a, u, old.state); return c.json(a);
   });
 
   app.get('/audit', need(['admin', 'auditor']), async (c) => { const u = c.get('user'), before = Number(c.req.query('before')) || Number.MAX_SAFE_INTEGER, w = u.role === 'admin' ? '1 = 1' : 'x.org_id = ?', a = u.role === 'admin' ? [] : [u.org_id!]; return c.json(await db.all(`SELECT x.seq, x.at, u.name AS actor, o.name AS organisation, x.action, x.target, x.detail FROM audit x LEFT JOIN users u ON u.id = x.actor LEFT JOIN organisations o ON o.id = x.org_id WHERE x.seq < ? AND ${w} ORDER BY x.seq DESC LIMIT 100`, before, ...a)); });

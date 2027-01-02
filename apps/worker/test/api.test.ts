@@ -1,5 +1,6 @@
 import { env, runInDurableObject, SELF } from 'cloudflare:test';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { Reporter, samplePulse } from '@mis/engine/safety';
 import { Core, toBytes, type Env } from '../src/core.ts';
 import { sha256, totp } from '../src/secure.ts';
 
@@ -331,5 +332,46 @@ describe('storage', () => {
     expect((await op.post(`/spoc/cases/${q.data.id}/decide`, { decision: 'approved', stateVersion: 1 })).status).toBe(200);
     expect((await op.post(`/spoc/cases/${q.data.id}/publish`, { stateVersion: 2 })).status).toBe(409);
     expect((await anon.get('/public/spoc-feed')).data.cases.some((x: any) => x.id === q.data.id)).toBe(false);
+  });
+});
+
+describe('E. safety actions', () => {
+  const notice = (key: string, title = 'Road blocked ahead') => ({ capability: 'publish_advisory', agent: 'public_advisory_agent', key, args: { title, message: 'Slow down and keep left near the flyover.', level: 'caution', area: 'Ring Road' } });
+  it('lets anyone READ, and nobody else write', async () => {
+    const r = await anon.post('/actions', { capability: 'get_helplines', agent: 'emergency_guidance_agent', key: 'read-0001' }); expect([r.status, r.data.state, r.data.result.helplines['112']]).toEqual([200, 'submitted', 'All emergencies']);
+    expect((await anon.post('/actions', notice('anon-0001'))).status).toBe(401); await join('x_auditor', 'auditor', north); expect((await people['x_auditor']!.post('/actions', notice('aud-00001'))).status).toBe(403); expect((await anon.get('/actions')).status).toBe(401);
+    expect((await people['n_operator']!.call('POST', '/actions', notice('evil-0001'), { origin: 'https://evil.test' })).status).toBe(403);
+  });
+  it('checks a WRITE, and refuses what is never allowed', async () => {
+    const op = people['n_operator']!; expect((await op.post('/actions', { capability: 'record_hazard', agent: 'civic_and_escalation_agent', key: 'haz-00001', args: { category: 'pothole' } })).status).toBe(400);
+    expect((await op.post('/actions', { capability: 'record_hazard', agent: 'civic_and_escalation_agent', key: 'haz-00002', args: { category: 'pothole', place: 'Paris', description: 'Deep hole in the road', lat: 48.8, lon: 2.3 } })).status).toBe(400);
+    expect((await op.post('/actions', { capability: 'record_hazard', agent: 'civic_and_escalation_agent', key: 'haz-00003', args: { category: 'pothole', place: 'Saket', description: 'Deep hole in the road', lat: 28.5, lon: 77.2 } })).data.state).toBe('submitted');
+    for (const capability of ['identify_person', 'issue_fine', 'call_112', 'dispatch_police']) expect((await op.post('/actions', { ...notice('never-001'), capability })).status).toBe(403);
+  });
+  it('holds an IRREVERSIBLE action for a person, runs it once, and leaves a whole trail', async () => {
+    const op = people['n_operator']!, lead = people['n_supervisor']!, a = (await op.post('/actions', notice('adv-00001'))).data; expect([a.state, a.version]).toEqual(['awaiting_human_review', 2]);
+    const again = await op.post('/actions', notice('adv-00001')); expect([again.status, again.data.id]).toEqual([200, a.id]); expect((await op.post('/actions', notice('adv-00001', 'Something else'))).status).toBe(409);
+    const step = (who: Client, b: object) => who.post(`/actions/${a.id}/step`, b);
+    expect((await step(anon, { type: 'decide', version: 2, outcome: 'approved' })).status).toBe(401); expect((await step(people['s_operator']!, { type: 'decide', version: 2, outcome: 'approved' })).status).toBe(404); const mine = (await people['n_responder']!.post('/actions', notice('resp-0001'))).data; expect((await people['n_responder']!.post(`/actions/${mine.id}/step`, { type: 'decide', version: 2, outcome: 'approved' })).status).toBe(403);
+    expect((await step(lead, { type: 'submit', version: 2, confirmed: true })).status).toBe(409); expect((await step(lead, { type: 'decide', version: 1, outcome: 'approved' })).status).toBe(409); expect((await step(lead, { type: 'decide', version: 2, outcome: 'approved' })).data.state).toBe('approved');
+    expect((await step(lead, { type: 'submit', version: 3, confirmed: false })).status).toBe(428); const two = await Promise.all([step(lead, { type: 'submit', version: 3, confirmed: true }), step(lead, { type: 'submit', version: 3, confirmed: true })]); expect(two.map((r) => r.status).sort()).toEqual([200, 409]);
+    const drafts = (await op.get('/advisories')).data.filter((x: any) => x.title === 'Road blocked ahead'); expect(drafts).toHaveLength(1); expect(drafts[0].published).toBe(0); expect((await op.get(`/actions/${a.id}`)).data).toMatchObject({ state: 'submitted', receipt: null });
+    const trail = (await admin.get('/audit')).data.filter((x: any) => x.target === a.id).map((x: any) => x.action).reverse(); expect(trail).toEqual(['action.awaiting_human_review', 'action.approved', 'action.submitted']); const rows = await inside((c) => c.all<{ prev: string; hash: string }>('SELECT prev, hash FROM audit ORDER BY seq DESC LIMIT 20')); for (let k = 1; k < rows.length; k++) expect(rows[k - 1]!.prev).toBe(rows[k]!.hash);
+  });
+});
+
+describe('B. reporting on the server', () => {
+  const device = 'device-test-1';
+  it('keeps the log, once, in order, and only for the right people', async () => {
+    const op = people['n_operator']!, r = new Reporter(), t = Date.now(); for (let i = 0; i < 6; i++) r.pulse(samplePulse(i, t + i * 3000), t + i * 3000);
+    expect((await anon.post('/reporting/log', { device, entries: r.log })).status).toBe(401); expect((await op.post('/reporting/log', { device, entries: r.log })).data.saved).toBe(r.log.at(-1)!.seq); expect((await op.post('/reporting/log', { device, entries: r.log })).status).toBe(200);
+    const back = (await op.get('/reporting/log')).data; expect(back).toHaveLength(r.log.length); expect(back[0]).toMatchObject({ device, hash: r.log.at(-1)!.hash }); expect((await people['s_operator']!.get('/reporting/log')).data).toHaveLength(0);
+    const bad = structuredClone(r.log); bad[1]!.text += '!'; expect((await op.post('/reporting/log', { device, entries: bad })).status).toBe(400);
+    const other = new Reporter(); for (let i = 0; i < 30; i++) other.pulse(samplePulse(i, t + 1 + i * 3000), t + 1 + i * 3000); expect((await op.post('/reporting/log', { device, entries: other.log.filter((l) => l.seq === r.log.length + 1) })).status).toBe(409);
+  });
+  it('one alert is one case, and a worse signal after approval needs a new look', async () => {
+    const op = people['n_operator']!, c = { triggerKey: 'posture_fall_or_slump', severity: 'ELEVATED', place: 'Example gate', summary: 'A made-up example', synthetic: true, alertId: 'ALERT-TEST-1' }, a = await op.post('/spoc/cases', c), b = await op.post('/spoc/cases', c);
+    expect([a.status, b.status, b.data.id]).toEqual([201, 200, a.data.id]); const url = `/spoc/cases/${a.data.id}`; expect((await op.post(`${url}/decide`, { decision: 'approved', stateVersion: 1 })).status).toBe(200);
+    const worse = { severity: 'CRITICAL', summary: 'Worse than before', consensusScore: 0.87, conflictScore: 0.3 }; expect((await op.post(`${url}/signal`, { ...worse, stateVersion: 1 })).status).toBe(409); expect((await people['s_operator']!.post(`${url}/signal`, { ...worse, stateVersion: 2 })).status).toBe(403); expect((await op.post(`${url}/signal`, { ...worse, stateVersion: 2 })).data).toMatchObject({ state: 'pending_spoc', stateVersion: 3 });
   });
 });
