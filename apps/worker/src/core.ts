@@ -215,5 +215,8 @@ export class Core extends DurableObject<Env> {
     await this.run('DELETE FROM limits WHERE resets_at < ?', now);
     await this.run('UPDATE cameras SET frame = NULL, frame_at = NULL WHERE frame_at < ?', now - 10 * MIN);
     await this.run('DELETE FROM alerts WHERE at < ?', now - 30 * DAY);
+    await this.run("DELETE FROM reporting_log WHERE received_at < ? OR (kind = 'pulse' AND received_at < ?)", now - 30 * DAY, now - 7 * DAY);
+    await this.run('DELETE FROM safety_actions WHERE updated_at < ?', now - 90 * DAY);
+    await this.run('DELETE FROM spoc_cases WHERE synthetic = 1 AND updated_at < ?', now - 7 * DAY);
   }
 }

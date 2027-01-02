@@ -1,22 +1,10 @@
-import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
+import { inspect, PASS, watch } from './help.ts';
 
-const CLIP = fileURLToPath(new URL('fixtures/cattle-still.webm', import.meta.url)), PASS = 'correct horse battery staple', SIZES = [[390, 844], [820, 1180], [1440, 900]] as const;
-const shots = process.env['SHOTS'];
+const CLIP = fileURLToPath(new URL('fixtures/cattle-still.webm', import.meta.url));
 test.describe.configure({ mode: 'serial' });
 
-/** The background map comes from another server, so its pictures are the one failure that is not ours. */
-function watch(page: Page) { const bad: string[] = []; page.on('console', (m) => { if (['error', 'warning'].includes(m.type()) && !/(openstreetmap|arcgisonline|mt[0-3]\.google\.com|\/api\/v1\/cctv\/frame)/.test(m.text() + m.location().url)) bad.push(m.text()); }); page.on('pageerror', (e) => bad.push(e.message)); return bad; }
-async function inspect(page: Page, name: string) {
-  for (const [width, height] of SIZES) {
-    await page.setViewportSize({ width, height }); await page.waitForTimeout(150);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `${name} is wider than the screen at ${width}`).toBeLessThanOrEqual(0);
-    if (shots) await page.screenshot({ path: `${shots}/${name}-${width}.png`, fullPage: true });
-    const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).exclude('.leaflet-container, .ge-sv, #ns-split').analyze();
-    expect(r.violations.map((v) => `${name} at ${width}: ${v.id} ${v.nodes.map((n) => n.target).join(' ')}`)).toEqual([]);
-  }
-}
 const signIn = async (page: Page, email: string) => { await page.goto('/control'); await page.getByLabel('Email').fill(email); await page.getByLabel('Password').fill(PASS); await page.getByRole('button', { name: 'Sign in' }).click(); await expect(page.getByRole('navigation', { name: /Control room/ }).first()).toBeAttached(); };
 let invite = '', ref = '';
 
@@ -53,6 +41,7 @@ test('gods eye view triangulates corridors, hands off cameras, and loads street 
   await expect(page.getByText(/HANDOFF \(2\/3\)/)).toBeVisible();
   await page.getByRole('button', { name: 'Handoff Next Cam ->' }).click();
   await expect(page.getByText(/HANDOFF \(3\/3\)/)).toBeVisible();
+  await expect(page.getByRole('button', { name: /Dubai|World Grid/ })).toHaveCount(0);
   await page.getByRole('button', { name: 'East' }).click();
   await expect(page.locator('iframe[title="Real Street View 360"]')).toHaveAttribute('src', /https:\/\/www\.google\.com\/maps\/embed\?.*!3f90!/);
   await inspect(page, 'gods-eye');
@@ -62,7 +51,7 @@ test('gods eye view triangulates corridors, hands off cameras, and loads street 
 test('all national command centre tabs and Agent Mode work interactively with zero errors or accessibility violations', async ({ page }) => {
   const bad = watch(page);
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: /Make India Safe: The Open Agentic Safety Network/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Make India Safe: The Open Agentic Safety Network' })).toBeVisible();
   await expect(page.getByRole('heading', { name: /God's Eye Quick Acquire/ })).toBeVisible();
 
   await page.goto('/agent');
@@ -225,39 +214,4 @@ test('dual-cam multi-agent triage and SPOC approval state machine with confirmat
   await expect(page.getByText('No units yet.', { exact: false })).toBeVisible();
   expect(bad.filter((x) => !/401/.test(x))).toEqual([]);
 });
-
-test('continuous 11-stage reporting on /alerts and all 6 interactive workflows on /workflows', async ({ page }) => {
-  const bad = watch(page);
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('/alerts');
-  await expect(page.getByRole('heading', { name: /Automated Alerts & Continuous 11-Stage Reporting/ })).toBeVisible();
-  await expect(page.getByText(/RUNNING \(3s pulse\)/)).toBeVisible();
-  await expect(page.getByText(/Stage 11 \(Audit Record\)/)).toBeVisible();
-  // Wait for automatic alert to fire without pressing anything (<= 12s)
-  await expect(page.getByText(/ALERT - /).first()).toBeVisible({ timeout: 14_000 });
-  await expect(page.getByText(/Persistent Reporting Log/)).toBeVisible();
-  // Test Pause triggers Reporting Stopped Alert, then Resume
-  await page.getByRole('button', { name: 'Pause automated alerts' }).click();
-  await expect(page.getByText(/Reporting Stopped Alert/)).toBeVisible();
-  await page.getByRole('button', { name: 'Resume automated alerts' }).click();
-  await expect(page.getByText(/RUNNING \(3s pulse\)/)).toBeVisible();
-  // Test Daily Route save
-  await page.getByRole('button', { name: 'Save my route' }).click();
-  await expect(page.getByText(/Proactive traffic updates enabled/).first()).toBeVisible();
-  await inspect(page, 'alerts');
-
-  // Test all 6 workflows on /workflows
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('/workflows');
-  await expect(page.getByRole('heading', { name: /Open Agentic Safety Network - Six Workflows/ })).toBeVisible();
-  for (const wf of ['sakhi', 'sadak', 'agni', 'parivar', 'jan', 'nagrik']) {
-    await page.getByRole('button', { name: `Run ${wf} sample` }).click();
-  }
-  await expect(page.getByText('awaiting_human_review').first()).toBeVisible();
-  await page.getByRole('button', { name: 'SPOC Approve', exact: true }).first().click();
-  await expect(page.getByText('approved', { exact: true }).first()).toBeVisible();
-  await inspect(page, 'workflows');
-  expect(bad.filter((x) => !/401|503/.test(x))).toEqual([]);
-});
-
 

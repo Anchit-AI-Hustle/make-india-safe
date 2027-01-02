@@ -1,0 +1,105 @@
+{
+  "at": "2027-01-02T07:11:06.473Z",
+  "us": "https://make-india-safe.anchit-tandon.com",
+  "peer": "https://ngominhtam1998.github.io/quakeshield-desk",
+  "weCallThem": {
+    "caller": "https://make-india-safe.anchit-tandon.com",
+    "bridge": "https://ngominhtam1998.github.io/quakeshield-desk/bridge/action-bridge.html",
+    "discovered": [
+      "run_live_hazard_scan (read)",
+      "get_live_earthquakes (read)",
+      "get_river_flood_risk (read)",
+      "get_air_wildfire_aqi (read)",
+      "get_official_alerts (read)"
+    ],
+    "sentAt": "2027-01-02T07:11:07.747Z",
+    "request": {
+      "name": "get_air_wildfire_aqi",
+      "requestId": "9a85e8a2-8588-4443-ae9f-951f159ebaa5",
+      "args": {
+        "lat": 28.6,
+        "lon": 77.2
+      }
+    },
+    "answeredAt": "2027-01-02T07:11:08.430Z",
+    "response": {
+      "source": "Open-Meteo Air Quality API",
+      "sourceUrl": "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=28.6&longitude=77.2&current=us_aqi,pm2_5,pm10,carbon_monoxide",
+      "fetchedAt": "2027-01-02T07:11:07.750Z",
+      "privacyCell": {
+        "coarseLat": 28.6,
+        "coarseLon": 77.2,
+        "cellId": "GRID_28.6N_77.2E",
+        "precisionKm": 11.1
+      },
+      "observedAt": "2027-01-02T07:00",
+      "usAqi": 178,
+      "pm25": 89.6,
+      "pm10": 91,
+      "carbonMonoxide": 1478,
+      "tier": "Unhealthy",
+      "guidance": "Limit outdoor activity; prepare N95 masks and asthma/cardiac inhalers."
+    },
+    "unsharedActionRefused": "Action is not exposed to this caller."
+  },
+  "theyCallUs": {
+    "caller": "https://ngominhtam1998.github.io",
+    "bridge": "https://make-india-safe.anchit-tandon.com/bridge/action-bridge.html",
+    "discovered": [
+      "get_safety_network_state (read)",
+      "get_use_case_playbook (read)"
+    ],
+    "sentAt": "2027-01-02T07:11:08.086Z",
+    "request": {
+      "name": "get_safety_network_state",
+      "requestId": "59de399c-a784-482f-ad36-26f720ee8e81",
+      "args": {}
+    },
+    "answeredAt": "2027-01-02T07:11:08.088Z",
+    "response": {
+      "platform": "Make India Safe - Open Agentic Safety Network",
+      "url": "https://make-india-safe.anchit-tandon.com/",
+      "coreMission": "Detect -> Understand -> Verify -> Assist -> Coordinate -> Prevent",
+      "helplines": [
+        {
+          "number": "112",
+          "service": "National Emergency (Police, Fire, Ambulance - ERSS)"
+        },
+        {
+          "number": "100",
+          "service": "Police"
+        },
+        {
+          "number": "101",
+          "service": "Fire"
+        },
+        {
+          "number": "108",
+          "service": "Ambulance & Trauma Care"
+        },
+        {
+          "number": "181",
+          "service": "Women's Helpline"
+        },
+        {
+          "number": "1098",
+          "service": "Childline"
+        },
+        {
+          "number": "1033",
+          "service": "National Highway Patrol (NHAI)"
+        },
+        {
+          "number": "1930",
+          "service": "National Cyber Crime Helpline"
+        }
+      ],
+      "safeguards": {
+        "facialRecognition": false,
+        "automatedFinesOrDispatch": false,
+        "humanVerificationRequired": true
+      }
+    },
+    "unsharedActionRefused": "Action is not exposed to this caller."
+  }
+}

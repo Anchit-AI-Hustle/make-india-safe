@@ -24,7 +24,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
-            echo "CLOUDFLARE_API_TOKEN secret is not set; skipping automatic Worker deploy. See docs/deploy.md."
+            echo "::warning title=Nothing was deployed::CLOUDFLARE_API_TOKEN is not set, so the Worker and its storage are not live. See docs/deploy.md."
             exit 0
           fi
           npm ci
