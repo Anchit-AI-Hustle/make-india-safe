@@ -10,13 +10,14 @@ let list: Kept[] = []; try { const v: unknown = JSON.parse(localStorage.getItem(
 const watching = new Set<() => void>();
 const you = () => ({ kind: 'human' as const, id: 'You', role: 'operator', verified: false });
 function keep(a: SafetyAction, on: Kept['on'], isNew: boolean) {
-  const k: Kept = { ...a, on }; list = [k, ...list.filter((x) => x.id !== a.id)].slice(0, 30); try { localStorage.setItem(KEY, JSON.stringify(list.filter((x) => x.on === 'device'))); } catch { /* kept until the page closes */ }
+  const k: Kept = { ...a, on }; if (a.cls === 'READ') return k; list = [k, ...list.filter((x) => x.id !== a.id)].slice(0, 30); try { localStorage.setItem(KEY, JSON.stringify(list.filter((x) => x.on === 'device'))); } catch { /* kept until the page closes */ }
   reporting.note(a.history.at(-1)!.by === a.agent ? 'update' : 'decision', `${isNew ? 'Asked for' : 'Action'}: ${a.capability.replaceAll('_', ' ')}. Now ${a.state.replaceAll('_', ' ')}.${on === 'device' ? ' Practice, on this device only.' : ''}`, a.id); watching.forEach((f) => f()); return k;
 }
 const failed = (e: unknown): ActionResult => ({ ok: false, status: (e instanceof ApiError ? e.status : 409) as 409, reason: (e as Error).message });
 export const actions = {
-  async ask(p: Propose): Promise<ActionResult> {
-    if (await reporting.signedIn()) try { const a = await api.post<SafetyAction>('/actions', p); keep(a, 'server', true); return { ok: true, action: a }; } catch (e) { return failed(e); }
+  /** `practice` is for made-up input. It stays on this device, whoever is signed in. */
+  async ask(p: Propose, practice = false): Promise<ActionResult> {
+    if (!practice && await reporting.signedIn()) try { const a = await api.post<SafetyAction>('/actions', p); keep(a, 'server', true); return { ok: true, action: a }; } catch (e) { return failed(e); }
     const r = propose(p, you(), Date.now()); if (!r.ok) return r; const old = list.find((x) => x.id === r.action.id);
     if (old) return old.argsHash === r.action.argsHash && old.capability === r.action.capability && old.agent === r.action.agent ? { ok: true, action: old } : { ok: false, status: 409, reason: 'This key was already used for a different request.' }; keep(r.action, 'device', true); return r;
   },

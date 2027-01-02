@@ -45,6 +45,7 @@ The network is open both ways. Our page calls QuakeShield Desk, a site built and
 | 25 micro-agents, 6 specialists, agent sync | Works. They are fixed rules with versions, not trained models | `packages/engine/test` |
 | Six workflows, worked out from their inputs | Works, on made-up inputs | `/workflows`, `packages/engine/test/network.test.ts` |
 | Ten agents that can be discovered | Works | `/agents.json`, `/make_india_safe.network.json`, `npm run network -- --check` |
+| Nothing is lowered, cleared or published without the evidence or the person it rests on | Works | `e2e/live.spec.ts`. An independent review found 12 problems here, and each was fixed |
 | Calls an independent site and is called from one | Works. The record was made by our test script, running in each site's own page | `docs/evidence/peer-round-trip.json`, `e2e/peer.mjs` |
 | Chat with the agents using your own model key | The runtime loads. An answer from a model needs a visitor's key, and was not tested | `/agentic-web` |
 | Roles, consent, version check, no double runs, full record | Works on the server code | `apps/worker/test/api.test.ts` |
@@ -60,5 +61,7 @@ The network is open both ways. Our page calls QuakeShield Desk, a site built and
 - Nobody's effect on safety has been measured, and there are no users or partners to report.
 - Notifications appear while the site is open in a browser. There is no push from a server.
 - Reporting runs while a page of the site is open. Browsers slow down hidden tabs, and a long gap is recorded as a stop.
+- Made-up alerts and workflow samples are practice. They stay in the browser, even for staff who are signed in.
+- The live camera path was tested with simulated pictures and a stand-in server, not with a real emergency.
 - Two cameras always leave blind spots. Signals from lips, voice and vital signs are not evidence.
 - A SHA-256 shows that a record was changed or not. It does not show that the record is true.

@@ -374,4 +374,20 @@ describe('B. reporting on the server', () => {
     expect([a.status, b.status, b.data.id]).toEqual([201, 200, a.data.id]); const url = `/spoc/cases/${a.data.id}`; expect((await op.post(`${url}/decide`, { decision: 'approved', stateVersion: 1 })).status).toBe(200);
     const worse = { severity: 'CRITICAL', summary: 'Worse than before', consensusScore: 0.87, conflictScore: 0.3 }; expect((await op.post(`${url}/signal`, { ...worse, stateVersion: 1 })).status).toBe(409); expect((await people['s_operator']!.post(`${url}/signal`, { ...worse, stateVersion: 2 })).status).toBe(403); expect((await op.post(`${url}/signal`, { ...worse, stateVersion: 2 })).data).toMatchObject({ state: 'pending_spoc', stateVersion: 3 });
   });
+  it('publishes exactly what was approved, whatever the signal says later', async () => {
+    const op = people['n_operator']!, signal = { consensusScore: 0.5, conflictScore: 0.1 }, a = (await op.post('/spoc/cases', { triggerKey: 'zone_breach', severity: 'CRITICAL', place: 'Approved gate', summary: 'The approved words', alertId: 'ALERT-TEST-2' })).data, url = `/spoc/cases/${a.id}`;
+    expect((await op.post(`${url}/decide`, { decision: 'approved', stateVersion: 1 })).data.stateVersion).toBe(2);
+    expect((await op.post(`${url}/signal`, { ...signal, severity: 'ELEVATED', summary: 'Words nobody reviewed', stateVersion: 2 })).data).toMatchObject({ state: 'approved', stateVersion: 2 }); expect((await op.post(`${url}/signal`, { ...signal, severity: 'CRITICAL', summary: 'Back again', stateVersion: 2 })).data.state).toBe('approved');
+    expect((await op.post(`${url}/publish`, { stateVersion: 2 })).status).toBe(200); expect((await anon.get('/public/spoc-feed')).data.cases.find((x: any) => x.place === 'Approved gate')).toMatchObject({ severity: 'CRITICAL', summary: 'The approved words' });
+  });
+  it('shows real waiting cases first, and clears out old made-up ones', async () => {
+    const op = people['n_operator']!; await op.post('/spoc/cases', { triggerKey: 'zone_breach', severity: 'ELEVATED', place: 'Real gate', summary: 'A real one waiting', alertId: 'ALERT-TEST-3' }); const fake = (await op.post('/spoc/cases', { triggerKey: 'zone_breach', severity: 'CRITICAL', place: 'Newer', summary: 'A newer made-up one', synthetic: true, alertId: 'ALERT-TEST-4' })).data.id;
+    const q = (await op.get('/spoc/cases')).data; expect(q.cases[0]).toMatchObject({ synthetic: false, state: 'pending_spoc' }); expect(q.waiting).toBe(q.cases.filter((x: any) => !x.synthetic && x.state === 'pending_spoc').length);
+    await inside(async (c) => { await c.run('UPDATE spoc_cases SET updated_at = ? WHERE id = ?', Date.now() - 8 * 86_400_000, fake); await c.sweep(Date.now()); }); const left = (await op.get('/spoc/cases')).data.cases; expect(left.some((x: any) => x.id === fake)).toBe(false); expect(left.some((x: any) => x.place === 'Real gate')).toBe(true);
+  });
+  it('rounds a place before it is stored, and does not store what only READs', async () => {
+    const op = people['n_operator']!, n = (await op.get('/actions')).data.length, at = { lat: 28.533512, lon: 77.243423 };
+    expect((await op.post('/actions', { capability: 'check_location', agent: 'location_and_routing_agent', key: 'loc-00001', args: at })).data.result).toMatchObject({ lat: 28.53, lon: 77.24 }); expect((await op.get('/actions')).data).toHaveLength(n);
+    await op.post('/actions', { capability: 'record_hazard', agent: 'civic_and_escalation_agent', key: 'haz-00009', args: { category: 'pothole', place: 'Saket', description: 'Deep hole in the road', ...at } }); expect(JSON.stringify((await op.get('/actions')).data)).not.toMatch(/28\.533|77\.243/);
+  });
 });

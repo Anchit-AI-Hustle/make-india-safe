@@ -31,7 +31,11 @@ export type UpdateKind = 'detected' | 'corroborated' | 'escalated' | 'de_escalat
 export interface AlertUpdate { at: number; kind: UpdateKind; text: string; severity: TriageSeverity }
 export interface SafetyAlert {
   id: string; key: string; version: number; createdAt: number; updatedAt: number; lastSeenAt: number; expiresAt: number; source: Source; place: string; cameras: CameraId[];
-  severity: TriageSeverity; peak: TriageSeverity; reviewedSeverity: TriageSeverity | null; title: string; found: string[]; agents: { name: string; score: number; uncertainty: number }[]; consensus: number; conflict: number;
+  severity: TriageSeverity; peak: TriageSeverity;
+  /** How serious it was when a person decided. Anything worse needs a new decision. */
+  reviewedSeverity: TriageSeverity | null;
+  /** The agents this alert rests on. While one of them cannot be heard, the alert is neither lowered nor cleared. */
+  watchers: AgentId[]; title: string; found: string[]; agents: { name: string; score: number; uncertainty: number }[]; consensus: number; conflict: number;
   procedure: string[]; helplines: string[]; state: AlertState; signal: 'present' | 'cleared'; clearPulses: number; history: { state: AlertState; at: number }[]; updates: AlertUpdate[]; stages: Stage[];
   decision: { by: string; verified: boolean; outcome: 'approved' | 'rejected'; note: string; at: number } | null; publication: 'none' | 'practice, on this device only' | 'public feed';
   /** Filled only when an outside authority has confirmed receipt. Nothing in this platform can fill it by itself. */
@@ -45,18 +49,19 @@ export interface ReporterState { pulses: number; alerts: SafetyAlert[]; log: Log
 
 const RANK: Record<TriageSeverity, number> = { LOW: 0, ELEVATED: 1, CRITICAL: 2 }, CAMERAS: CameraId[] = ['cam_user_facing', 'cam_front_facing'], DECIDERS = ['admin', 'supervisor', 'operator'];
 const OPEN: AlertState[] = ['detected', 'corroborated', 'queued', 'awaiting_human_review', 'approved', 'rejected', 'published'];
+const DETAIL_EVERY = 20, MAX_UPDATES = 60;
 const words = (t: string) => t.replaceAll('_', ' '), two = (n: number) => n.toFixed(2);
 const digest = (e: Omit<LogEntry, 'hash'>) => sha256Hex(JSON.stringify([e.prev, e.seq, e.at, e.kind, e.ref, e.text, e.data ?? null]));
 export const verifyLog = (log: LogEntry[]) => log.every((e, i) => e.hash === digest(e) && (i === 0 || (e.prev === log[i - 1]!.hash && e.seq === log[i - 1]!.seq + 1)));
 
 export class Reporter {
   alerts: SafetyAlert[] = []; log: LogEntry[] = []; dropped = 0; running = true; last: PulseReport | null = null;
-  private pulses = 0; private generated = 0; private lastPulseAt: number | null = null; private stoppedAt: number | null = null; private sync: NervousSyncState = newNervousSyncState(); private down = new Set<string>();
+  private pulses = 0; private generated = 0; private lastPulseAt: number | null = null; private stoppedAt: number | null = null; private sync: NervousSyncState = newNervousSyncState(); private down = new Set<string>(); private detailed = { key: '', n: 0 };
   private readonly pulseMs: number; private readonly ttlMs: number; private readonly logLimit: number;
   constructor(o: { pulseMs?: number; ttlMs?: number; logLimit?: number } = {}) { this.pulseMs = o.pulseMs ?? PULSE_MS; this.ttlMs = o.ttlMs ?? 120_000; this.logLimit = o.logLimit ?? 600; }
 
   save(): ReporterState { return { pulses: this.pulses, alerts: this.alerts, log: this.log, dropped: this.dropped, generated: this.generated, lastPulseAt: this.lastPulseAt, last: this.last }; }
-  static restore(s: ReporterState, o: ConstructorParameters<typeof Reporter>[0] = {}): Reporter { const r = new Reporter(o); r.pulses = s.pulses; r.alerts = s.alerts; r.log = s.log; r.dropped = s.dropped; r.generated = s.generated; r.lastPulseAt = s.lastPulseAt; r.last = s.last; return r; }
+  static restore(s: ReporterState, o: ConstructorParameters<typeof Reporter>[0] = {}): Reporter { const r = new Reporter(o); r.pulses = s.pulses; r.alerts = s.alerts.map((a) => ({ ...a, watchers: a.watchers ?? [] })); r.log = s.log; r.dropped = s.dropped; r.generated = s.generated; r.lastPulseAt = s.lastPulseAt; r.last = s.last; return r; }
 
   write(kind: LogKind, text: string, at: number, ref = '', data?: unknown): LogEntry {
     const last = this.log.at(-1), e = { seq: (last?.seq ?? 0) + 1, at, kind, ref, text, ...(data === undefined ? {} : { data }), prev: last?.hash ?? '' }, entry = { ...e, hash: digest(e) };
@@ -95,7 +100,7 @@ export class Reporter {
     add(blind ? 'unsupported' : 'ok', blind ? 'Severity unknown. There was nothing to analyse.' : `Severity ${triage.severity}, consensus ${two(triage.consensus_score)}, conflict ${two(triage.conflict_score)}. Same-alert key ${this.keyFor(input)}, kept ${this.ttlMs / 1000} seconds after the last sighting.`);
     add(found.length ? 'ok' : 'idle', found.length ? `${sop.title}. ${sop.recommended_actions[0]}` : blind ? 'None. Check the cameras.' : 'None needed. Keep watching.', found.length ? [...sop.recommended_actions, ...sop.blocked_misuse] : undefined);
 
-    const { alert, text } = this.track(input, at, { severity, found, active, triage, outputs, title: sop.title, procedure: sop.recommended_actions, helplines: sop.helplines_in }), waiting = this.alerts.filter((a) => a.state === 'awaiting_human_review'), open = alert ?? waiting.at(-1);
+    const { alert, text } = this.track(input, at, { severity, found, active, unsupported, triage, outputs, title: sop.title, procedure: sop.recommended_actions, helplines: sop.helplines_in }), waiting = this.alerts.filter((a) => a.state === 'awaiting_human_review'), open = alert ?? waiting.at(-1);
     add(alert ? 'ok' : 'idle', text, alert ? [`${alert.id}, version ${alert.version}, ${words(alert.state)}`] : undefined);
     add(waiting.length ? 'waiting' : 'idle', waiting.length ? `${waiting.length} waiting for a person: ${waiting.map((a) => a.id).join(', ')}.` : 'Nobody is being waited for.');
     add(waiting.length ? 'waiting' : open?.decision ? 'ok' : 'idle', open?.decision && open.state !== 'awaiting_human_review' ? `${open.decision.outcome} by ${open.decision.by}${open.decision.verified ? '' : ' (practice, identity not checked)'}.` : waiting.length ? 'No decision yet. Nothing goes further without one.' : 'None needed.');
@@ -103,23 +108,26 @@ export class Reporter {
     const prev = this.log.at(-1); add('ok', `Record ${(prev?.seq ?? 0) + 1} follows ${prev ? prev.hash.slice(0, 12) : 'nothing'}. The hash shows a record was not changed, not that it is true.`);
     const report: PulseReport = { n: this.pulses, at, source: input.source, place: input.place, camerasActive: active, camerasSilent: silent, framesAnalysed: input.frames.length, micro: { firing: firing.size, total: MICRO_AGENT_NETWORK.length, silent: quiet.map((m) => m.id) }, syncQuality: nervous.syncQuality, heartbeat, severity, consensus: triage.consensus_score, conflict: triage.conflict_score, unsupportedAgents: unsupported, stages };
     if (alert && alert.updatedAt === at) alert.stages = stages.map(({ detail: _d, ...s }) => s);
-    this.write('pulse', `Pulse ${report.n}: ${severity}, ${active.length} cameras, ${input.frames.length} frames, ${firing.size} micro-agents, sync quality ${two(nervous.syncQuality)}, heartbeat ${heartbeat}.`, at, `pulse-${report.n}`, { source: input.source, stages: stages.map((s) => `${s.n} ${s.name} [${s.status}] ${s.output}`) });
+    // Every pulse is written. Its eleven stages are written out when something changed, and once a minute.
+    const key = JSON.stringify([input.source, severity, found, stages.map((s) => s.status)]), full = key !== this.detailed.key || report.n - this.detailed.n >= DETAIL_EVERY; if (full) this.detailed = { key, n: report.n };
+    this.write('pulse', `Pulse ${report.n}: ${severity}, ${active.length} cameras, ${input.frames.length} frames, ${firing.size} micro-agents, sync quality ${two(nervous.syncQuality)}, heartbeat ${heartbeat}.`, at, `pulse-${report.n}`, full ? { source: input.source, stages: stages.map((s) => `${s.n} ${s.name} [${s.status}] ${s.output}`) } : { source: input.source, noChangeSince: `pulse-${this.detailed.n}` });
     return (this.last = report);
   }
 
   /** One paired rig at one place is one key. Severity and triggers are left out on purpose, or every change would look like a new alert. */
   private keyFor(i: PulseInput) { return `IN:${i.source}:${i.place}`; }
   private move(a: SafetyAlert, state: AlertState, at: number) { a.state = state; a.history.push({ state, at }); }
-  private update(a: SafetyAlert, kind: UpdateKind, text: string, at: number, log: LogKind = 'update') { a.version++; a.updatedAt = at; a.updates.push({ at, kind, text, severity: a.severity }); this.write(log, `${a.id}: ${text}`, at, a.id, { kind, severity: a.severity, state: a.state, version: a.version }); }
+  private update(a: SafetyAlert, kind: UpdateKind, text: string, at: number, log: LogKind = 'update') { a.version++; a.updatedAt = at; a.updates.push({ at, kind, text, severity: a.severity }); if (a.updates.length > MAX_UPDATES) a.updates.splice(1, 1); this.write(log, `${a.id}: ${text}`, at, a.id, { kind, severity: a.severity, state: a.state, version: a.version }); }
 
-  private track(input: PulseInput, at: number, s: { severity: TriageSeverity | 'UNKNOWN'; found: string[]; active: CameraId[]; triage: ReturnType<typeof triageCoordinator>; outputs: AgentOutput[]; title: string; procedure: string[]; helplines: string[] }): { alert: SafetyAlert | null; text: string } {
-    for (const a of this.alerts) if (OPEN.includes(a.state) && at >= a.expiresAt) { const unread = a.state === 'awaiting_human_review'; this.move(a, 'expired', at); this.update(a, 'expired', unread ? 'Expired before anyone looked at it. The signal had not been seen for its whole waiting time.' : 'Closed after its waiting time.', at); if (unread) this.write('failure', `${a.id} expired and no person decided on it.`, at, a.id); }
-    const key = this.keyFor(input), hit = s.severity !== 'LOW' && s.severity !== 'UNKNOWN' && s.found.length > 0, sev = (hit ? s.severity : 'LOW') as TriageSeverity;
-    let a = this.alerts.findLast((x) => x.key === key && OPEN.includes(x.state)) ?? null;
+  private track(input: PulseInput, at: number, s: { severity: TriageSeverity | 'UNKNOWN'; found: string[]; active: CameraId[]; unsupported: AgentId[]; triage: ReturnType<typeof triageCoordinator>; outputs: AgentOutput[]; title: string; procedure: string[]; helplines: string[] }): { alert: SafetyAlert | null; text: string } {
+    for (const a of this.alerts) if (OPEN.includes(a.state) && at >= a.expiresAt) { const unread = a.state === 'awaiting_human_review'; this.move(a, 'expired', at); this.update(a, 'expired', unread ? 'Expired before anyone looked at it. The signal had not been seen for its whole waiting time.' : 'Closed after its waiting time.', at); if (unread) this.write('failure', `${a.id} expired and no person decided on it.`, at, a.id);
+      if (a.signal === 'present' && this.lost(a, s)) this.write('failure', `${a.id} closed while ${this.lost(a, s)} could not be heard. Do not read this as all clear.`, at, a.id); }
+    const key = this.keyFor(input), hit = s.severity !== 'LOW' && s.severity !== 'UNKNOWN' && s.found.length > 0;
+    let a = this.alerts.findLast((x) => x.key === key && OPEN.includes(x.state)) ?? null; const lost = a ? this.lost(a, s) : ''; let sev = (hit ? s.severity : 'LOW') as TriageSeverity;
     if (!hit) {
       if (!a) return { alert: null, text: s.severity === 'UNKNOWN' ? 'No alert could be judged, because nothing was seen.' : 'No alert needed.' };
       if (a.signal === 'cleared') return { alert: a, text: `${a.id}: the signal is still clear.` };
-      if (!a.cameras.every((c) => s.active.includes(c))) return { alert: a, text: `${a.id} stays open. A camera that saw it is silent, so it cannot be called clear.` };
+      if (lost) { a.clearPulses = 0; return { alert: a, text: `${a.id} stays open. It rests on ${lost}, which cannot be heard now, so it cannot be called clear.` }; }
       if (++a.clearPulses < 2) return { alert: a, text: `${a.id}: not seen in this pulse. One more is needed before it is called clear.` };
       a.signal = 'cleared'; a.severity = 'LOW'; this.update(a, 'signal_cleared', `The signal has not been seen for ${a.clearPulses} pulses.${a.state === 'awaiting_human_review' ? ' A person still needs to look at it.' : ''}`, at);
       if (a.state === 'approved' || a.state === 'published' || a.state === 'rejected') { this.move(a, 'resolved', at); this.update(a, 'resolved', 'Resolved: a person decided, and the signal is gone.', at); }
@@ -127,24 +135,27 @@ export class Reporter {
     }
     const agents = s.outputs.filter((o) => s.triage.corroborating_agents.includes(o.agent)).map((o) => ({ name: AGENT_REGISTRY[o.agent].short_name, score: o.score, uncertainty: o.uncertainty })), two2 = s.triage.corroborating_agents.length >= 2, seen = CAMERAS.filter((c) => s.outputs.some((o) => o.camera === c && o.triggers.length));
     const evidence = { found: s.found, agents, consensus: s.triage.consensus_score, conflict: s.triage.conflict_score, title: s.title, procedure: s.procedure, helplines: s.helplines };
+    const held = a !== null && lost !== '' && RANK[sev] < RANK[a.severity]; if (held) sev = a!.severity; const raisers = s.outputs.filter((o) => o.triggers.length).map((o) => o.agent);
     const worse = a && (RANK[sev] > RANK[a.reviewedSeverity ?? 'CRITICAL']);
     if (a && worse && (a.state === 'rejected' || a.state === 'published')) { this.move(a, 'resolved', at); this.update(a, 'resolved', 'Closed, because a worse signal needs a new alert and a new decision.', at); a = null; }
     if (!a) {
       this.generated++; const id = `ALERT-${new Date(at).toISOString().slice(0, 10).replaceAll('-', '')}-${sha256Hex(`${key}:${at}:${this.generated}`).slice(0, 8).toUpperCase()}`;
-      a = { id, key, version: 0, createdAt: at, updatedAt: at, lastSeenAt: at, expiresAt: at + this.ttlMs, source: input.source, place: input.place, cameras: seen, severity: sev, peak: sev, reviewedSeverity: null, ...evidence, state: 'detected', signal: 'present', clearPulses: 0, history: [], updates: [], stages: [], decision: null, publication: 'none', externalAcknowledgement: null };
+      a = { id, key, version: 0, createdAt: at, updatedAt: at, lastSeenAt: at, expiresAt: at + this.ttlMs, source: input.source, place: input.place, cameras: seen, severity: sev, peak: sev, reviewedSeverity: null, watchers: [...new Set(raisers)], ...evidence, state: 'detected', signal: 'present', clearPulses: 0, history: [], updates: [], stages: [], decision: null, publication: 'none', externalAcknowledgement: null };
       this.alerts.push(a); if (this.alerts.length > 50) this.alerts.shift(); this.move(a, 'detected', at); this.update(a, 'detected', `${sev}: ${s.title}. Found ${s.found.map(words).join(', ')}.`, at, 'alert');
       if (two2) { this.move(a, 'corroborated', at); this.update(a, 'corroborated', `${agents.length} agents agree: ${agents.map((x) => x.name).join(', ')}.`, at); }
       this.move(a, 'queued', at); this.move(a, 'awaiting_human_review', at); return { alert: a, text: `New alert ${id}: ${sev}. ${s.title}.` };
     }
     const was = { severity: a.severity, signal: a.signal, found: a.found, agreed: a.updates.some((u) => u.kind === 'corroborated'), conflict: a.conflict }, n = a.version;
-    Object.assign(a, evidence, { severity: sev, signal: 'present', clearPulses: 0, lastSeenAt: at, expiresAt: at + this.ttlMs, cameras: [...new Set([...a.cameras, ...seen])] }); if (RANK[sev] > RANK[a.peak]) a.peak = sev;
+    Object.assign(a, evidence, { severity: sev, signal: 'present', clearPulses: 0, lastSeenAt: at, expiresAt: at + this.ttlMs, cameras: [...new Set([...a.cameras, ...seen])], watchers: [...new Set([...a.watchers.filter((w) => s.unsupported.includes(w)), ...raisers])] }); if (RANK[sev] > RANK[a.peak]) a.peak = sev;
     if (was.signal === 'cleared') this.update(a, 'signal_returned', `The signal is back at ${sev}.`, at); else if (RANK[sev] > RANK[was.severity]) this.update(a, 'escalated', `Went up from ${was.severity} to ${sev}.`, at); else if (RANK[sev] < RANK[was.severity]) this.update(a, 'de_escalated', `Came down from ${was.severity} to ${sev}.`, at);
     if (two2 && !was.agreed) { this.history(a, 'corroborated', at); this.update(a, 'corroborated', `${agents.length} agents agree: ${agents.map((x) => x.name).join(', ')}.`, at); }
     if (a.conflict > 0.4 && was.conflict <= 0.4) this.update(a, 'conflict', `The agents disagree (conflict ${two(a.conflict)}). Look closely before deciding.`, at);
     if (n === a.version && s.found.some((f) => !was.found.includes(f))) this.update(a, 'evidence_changed', `Also found ${s.found.filter((f) => !was.found.includes(f)).map(words).join(', ')}.`, at);
     if (worse && a.state === 'approved') { a.decision = null; a.reviewedSeverity = null; this.move(a, 'awaiting_human_review', at); this.update(a, 'review_again', 'It got worse after it was approved, so a person has to look again.', at); }
-    return { alert: a, text: a.version === n ? `${a.id}: no change, so no new alert.` : `${a.id} updated: ${a.updates.at(-1)!.text}` };
+    return { alert: a, text: held ? `${a.id} stays at ${sev}. It rests on ${lost}, which cannot be heard now.` : a.version === n ? `${a.id}: no change, so no new alert.` : `${a.id} updated: ${a.updates.at(-1)!.text}` };
   }
+  /** What this alert rests on and cannot be heard now. Empty when everything can. */
+  private lost(a: SafetyAlert, s: { active: CameraId[]; unsupported: AgentId[] }) { return [...a.cameras.filter((c) => !s.active.includes(c)), ...a.watchers.filter((w) => s.unsupported.includes(w)).map((w) => AGENT_REGISTRY[w].short_name)].join(' and '); }
   /** Adds a step to the history without leaving the queue. */
   private history(a: SafetyAlert, state: AlertState, at: number) { a.history.splice(a.history.findIndex((h) => h.state === 'detected') + 1, 0, { state, at }); }
 
@@ -153,13 +164,15 @@ export class Reporter {
     if (o.actor.kind !== 'human' || !DECIDERS.includes(o.actor.role)) return { ok: false, status: 403, reason: 'Only a person with a control room role can do this.' };
     if (a.version !== o.version) return { ok: false, status: 409, reason: 'This alert changed while you were looking at it. Read it again before you decide.' }; return { ok: true, alert: a };
   }
-  decide(id: string, outcome: 'approved' | 'rejected', o: { version: number; actor: Actor; note?: string }, at: number): Outcome {
+  /** `severity` is what the person was looking at, if that differs from what is here now. */
+  decide(id: string, outcome: 'approved' | 'rejected', o: { version: number; actor: Actor; note?: string; severity?: TriageSeverity }, at: number): Outcome {
     const c = this.check(id, o); if (!c.ok) return c; const a = c.alert; if (a.state !== 'awaiting_human_review') return { ok: false, status: 409, reason: `This alert is already ${words(a.state)}.` };
-    a.decision = { by: o.actor.id, verified: o.actor.verified, outcome, note: o.note ?? '', at }; a.reviewedSeverity = a.peak; this.move(a, outcome, at); this.update(a, outcome, `${outcome === 'approved' ? 'Approved' : 'Rejected'} by ${o.actor.id}${o.actor.verified ? '' : ' (practice, identity not checked)'}. This is a decision inside this platform. No authority has been told.`, at, 'decision');
+    a.decision = { by: o.actor.id, verified: o.actor.verified, outcome, note: o.note ?? '', at }; a.reviewedSeverity = o.severity ?? a.severity; this.move(a, outcome, at); this.update(a, outcome, `${outcome === 'approved' ? 'Approved' : 'Rejected'} by ${o.actor.id}${o.actor.verified ? '' : ' (practice, identity not checked)'}. This is a decision inside this platform. No authority has been told.`, at, 'decision');
     if (a.signal === 'cleared') { this.move(a, 'resolved', at); this.update(a, 'resolved', 'Resolved: a person decided, and the signal is gone.', at); } return c;
   }
-  publish(id: string, o: { version: number; actor: Actor; confirmed: boolean }, at: number): Outcome {
-    const c = this.check(id, o); if (!c.ok) return c; const a = c.alert; if (a.state !== 'approved') return { ok: false, status: 409, reason: 'Only an approved alert can be published.' };
+  /** `done` means the server has already published it, so it is recorded even if the alert has changed since. */
+  publish(id: string, o: { version: number; actor: Actor; confirmed: boolean; done?: true }, at: number): Outcome {
+    const c = this.check(id, o.done ? { ...o, version: this.alerts.find((x) => x.id === id)?.version ?? 0 } : o); if (!c.ok) return c; const a = c.alert; if (a.state !== 'approved' && !o.done) return { ok: false, status: 409, reason: 'Only an approved alert can be published.' };
     if (!o.confirmed) return { ok: false, status: 428, reason: 'Publishing cannot be undone, so it needs a clear yes.' };
     a.publication = a.source === 'sample' || !o.actor.verified ? 'practice, on this device only' : 'public feed'; this.move(a, 'published', at); this.update(a, 'published', `Published: ${a.publication}.`, at, 'decision'); return c;
   }

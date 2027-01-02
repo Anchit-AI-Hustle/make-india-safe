@@ -33,7 +33,7 @@ export function WorkflowsPage() {
   const [at, setAt] = useState(FLAGSHIP), w = WORKFLOWS[at]!, [inputs, setInputs] = useState<Record<string, Input>>({}), input = inputs[w.id] ?? (w.sample as Input);
   const [run, setRun] = useState<{ id: string; result: WorkflowRun; shown: number; took: number | null; from: number } | null>(null), [all, setAll] = useState<{ name: string; steps: number; state: string }[] | null>(null), [error, setError] = useState(''), timer = useRef<ReturnType<typeof setInterval>>(undefined), list = useActions();
   useEffect(() => () => clearInterval(timer.current), []);
-  const request = async (result: WorkflowRun) => { if (!result.action) return null; const r = await actions.ask({ ...result.action, key: `wf-${crypto.randomUUID()}` }); if (!r.ok) setError(r.reason); return r; };
+  const request = async (result: WorkflowRun) => { if (!result.action) return null; const r = await actions.ask({ ...result.action, key: `wf-${crypto.randomUUID()}` }, true); if (!r.ok) setError(r.reason); return r; };
   const start = () => {
     clearInterval(timer.current); setError(''); setAll(null); const result = w.run(input, Date.now()), from = Date.now(); let n = 0;
     setRun({ id: w.id, result, shown: 0, took: null, from });
@@ -42,7 +42,7 @@ export function WorkflowsPage() {
   const runAll = async () => { clearInterval(timer.current); setRun(null); setError(''); const rows = []; for (const x of WORKFLOWS) { const r = x.run(x.sample, Date.now()), a = await request(r); rows.push({ name: x.name, steps: r.steps.length, state: a?.ok ? a.action.state : a ? 'failed' : 'no action needed' }); setAll([...rows]); } };
   const pick = (i: number) => { clearInterval(timer.current); setRun(null); setAt(i); };
   return <Page title="Six workflows" lead="Pick one, change what was seen if you like, and run it. Every run is worked out from its inputs, and stops where a person has to decide." actions={<button className="btn" onClick={() => void runAll()}>Run all six samples</button>}>
-    <p className="note warn">Everything here is made up. Nobody is called, sent, fined or identified.</p>
+    <p className="note warn">Everything here is made up, and stays on this device. Nobody is called, sent, fined or identified.</p>
     {all && <section className="card" aria-labelledby="six"><h2 id="six">All six samples</h2><ul className="lines" data-all={all.length}>{all.map((r) => <li key={r.name}><div><strong>{r.name}</strong><p>{r.steps} steps. {first(words(r.state))}.</p></div></li>)}</ul></section>}
     <div className="two">
       <section className="card" aria-labelledby="pick"><h2 id="pick">Workflow</h2>

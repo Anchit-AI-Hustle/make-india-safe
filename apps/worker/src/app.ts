@@ -757,9 +757,11 @@ export function buildApp(db: Core) {
   app.get('/spoc/cases', need(ANY), async (c) => {
     const u = c.get('user');
     const [w, a] = u.role === 'admin' ? ['1 = 1', []] : ['(org_id = ? OR org_id IS NULL)', [u.org_id!]];
-    const rows = await db.all<Row>(`SELECT * FROM spoc_cases WHERE ${w} ORDER BY updated_at DESC LIMIT 100`, ...a);
+    const rows = await db.all<Row>(`SELECT * FROM spoc_cases WHERE ${w} ORDER BY synthetic, state != 'pending_spoc', updated_at DESC LIMIT 200`, ...a);
+    const waiting = await db.one<{ n: number }>(`SELECT COUNT(*) AS n FROM spoc_cases WHERE ${w} AND state = 'pending_spoc' AND synthetic = 0`, ...a);
     return c.json({
       region: 'IN',
+      waiting: waiting?.n ?? 0,
       cases: rows.map((r) => ({
         id: r['id'],
         orgId: r['org_id'],
@@ -864,14 +866,16 @@ export function buildApp(db: Core) {
     return c.json({ ok: true, id: cid, state: 'published', stateVersion: nextVersion, publishedAt: now });
   });
 
-  /** A change in the signal behind a case. If it gets worse after approval, a person has to look again. */
+  /** A change in the signal behind a case. After approval only a worse signal counts, and it goes back to a person. Anything milder is
+   *  left out, so what gets published is always what was approved. */
   app.post('/spoc/cases/:id/signal', need(DESK), async (c) => {
     const u = c.get('user'), cid = c.req.param('id')!, b = await body(c, z.object({ stateVersion: z.number().int().min(1), severity: z.enum(['LOW', 'ELEVATED', 'CRITICAL']), summary: text(1000, 5), consensusScore: z.number().min(0).max(1), conflictScore: z.number().min(0).max(1) }));
     const row = (await db.one<Row>('SELECT * FROM spoc_cases WHERE id = ?', cid)) ?? no(404, 'SPOC case not found.');
     if (u.role !== 'admin' && row['org_id'] !== u.org_id) no(403, 'You can only change SPOC cases inside your organisation.');
     if (!['pending_spoc', 'approved'].includes(String(row['state']))) no(409, `Case is already ${String(row['state'])}.`);
     if (Number(row['state_version']) !== b.stateVersion) no(409, 'State version conflict. Refresh the SPOC queue.');
-    const rank = ['LOW', 'ELEVATED', 'CRITICAL'], state = rank.indexOf(b.severity) > rank.indexOf(String(row['severity'])) ? 'pending_spoc' : String(row['state']), next = b.stateVersion + 1;
+    const rank = ['LOW', 'ELEVATED', 'CRITICAL'], state = 'pending_spoc', next = b.stateVersion + 1;
+    if (row['state'] === 'approved' && rank.indexOf(b.severity) <= rank.indexOf(String(row['severity']))) return c.json({ ok: true, id: cid, state: 'approved', stateVersion: b.stateVersion });
     await db.tx(async () => {
       await db.run('UPDATE spoc_cases SET severity = ?, summary = ?, consensus_score = ?, conflict_score = ?, state = ?, state_version = ?, updated_at = ? WHERE id = ?', b.severity, b.summary, b.consensusScore, b.conflictScore, state, next, Date.now(), cid);
       await db.audit(u.id, row['org_id'] ? String(row['org_id']) : null, 'spoc.signal', cid, { from: row['severity'], to: b.severity, state, toVersion: next });
@@ -908,8 +912,8 @@ export function buildApp(db: Core) {
     });
   };
   app.post('/actions', async (c) => {
-    const u = await session(c); if (!u && !(await db.allow(`action:${ip(c)}`, 60, MIN))) no(429, 'Too many requests. Try again in a minute.'); if (u?.role === 'auditor') no(403, 'Your role does not allow this.');
-    const b = await body(c, z.object({ capability: text(60, 1), agent: text(60, 1), key: text(80, 6), args: z.record(z.string(), z.unknown()).default({}) })), a = settle(propose(b, u && asActor(u), Date.now())); if (!u) return c.json(a);
+    const u = await session(c); if (!(await db.allow(`action:${u ? u.id : ip(c)}`, 60, MIN))) no(429, 'Too many requests. Try again in a minute.'); if (u?.role === 'auditor') no(403, 'Your role does not allow this.');
+    const b = await body(c, z.object({ capability: text(60, 1), agent: text(60, 1), key: text(80, 6), args: z.record(z.string(), z.unknown()).default({}) })), a = settle(propose(b, u && asActor(u), Date.now())); if (!u || a.cls === 'READ') return c.json(a);
     const old = await db.one<{ body: string }>('SELECT body FROM safety_actions WHERE id = ?', a.id);
     if (old) { const o = JSON.parse(old.body) as SafetyAction; if (o.argsHash !== a.argsHash || o.capability !== a.capability || o.agent !== a.agent) no(409, 'This key was already used for a different request.'); return c.json(o); }
     await keep(a, u, 'new'); return c.json(a, 201);

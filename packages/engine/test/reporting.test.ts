@@ -99,3 +99,43 @@ describe('B. the log', () => {
     for (const k of ['detected', 'escalated', 'de_escalated', 'signal_cleared', 'expired'] as const) expect(kinds.has(k)).toBe(true); expect(r.log.some((l) => l.kind === 'failure' && l.text.includes('cam_front_facing'))).toBe(true); expect(r.alerts).toHaveLength(1);
   });
 });
+
+describe('B. an alert is never lowered or cleared by silence', () => {
+  const slump = (f: DualCamFrame[]) => f.map((x) => (x.pose ? { ...x, pose: { ...x.pose, slump_ratio: 0.85 } } : x)), noPose = (f: DualCamFrame[]) => f.map(({ pose: _p, ...x }) => x as DualCamFrame);
+  it('an agent that goes silent keeps its alert open, even after approval', () => {
+    const r = new Reporter(); r.pulse(feed('calm', at(0), slump), at(0)); const a = r.alerts[0]!; r.decide(a.id, 'approved', { version: a.version, actor: human }, at(0));
+    for (let i = 1; i < 6; i++) r.pulse(feed('calm', at(i), noPose), at(i)); expect([a.state, a.signal]).toEqual(['approved', 'present']); expect(r.last!.stages[6]!.output).toMatch(/stays open.*cannot be called clear/);
+    r.pulse(feed('calm', at(6)), at(6)); expect(a.state).toBe('approved'); r.pulse(feed('calm', at(7)), at(7)); expect(a.state).toBe('resolved');
+  });
+  it('an agent that goes silent does not lower the severity', () => {
+    const r = new Reporter(); r.pulse(feed('alert', at(0)), at(0)); const a = r.alerts[0]!; expect(a.severity).toBe('CRITICAL');
+    const only = (f: DualCamFrame[]) => slump(f).map(({ vehicle: _v, perimeter: _p, ...x }) => x as DualCamFrame); r.pulse(feed('calm', at(1), only), at(1)); expect(a.severity).toBe('CRITICAL'); expect(a.updates.some((u) => u.kind === 'de_escalated')).toBe(false);
+    r.pulse(feed('calm', at(2), slump), at(2)); expect(a.severity).toBe('ELEVATED');
+  });
+  it('closing by time while an agent is silent is written down as a failure', () => {
+    const r = new Reporter(); r.pulse(feed('calm', at(0), slump), at(0)); for (let i = 1; i < 45; i++) r.pulse(feed('calm', at(i), noPose), at(i));
+    expect(r.alerts[0]!.state).toBe('expired'); expect(r.log.some((l) => l.kind === 'failure' && /not read this as all clear/i.test(l.text) && l.ref === r.alerts[0]!.id)).toBe(true);
+  });
+});
+
+describe('B. a decision covers only what the person saw', () => {
+  const slump = (f: DualCamFrame[]) => f.map((x) => (x.pose ? { ...x, pose: { ...x.pose, slump_ratio: 0.85 } } : x));
+  it('an approval of the milder alert does not cover the worse one', () => {
+    const r = new Reporter(); r.pulse(feed('calm', at(0), slump), at(0)); r.pulse(feed('alert', at(1)), at(1)); const a = r.alerts[0]!; expect(a.severity).toBe('CRITICAL');
+    r.decide(a.id, 'approved', { version: a.version, actor: human, severity: 'ELEVATED' }, at(1)); expect(a.reviewedSeverity).toBe('ELEVATED'); r.pulse(feed('alert', at(2)), at(2)); expect(a.state).toBe('awaiting_human_review');
+  });
+  it('what the server already published is recorded, even if the alert changed meanwhile', () => {
+    const r = new Reporter(); r.pulse(feed('alert', at(0)), at(0)); const a = r.alerts[0]!; r.decide(a.id, 'approved', { version: a.version, actor: human }, at(0)); const seen = a.version; r.pulse(feed('calm', at(1), slump), at(1)); expect(a.version).toBeGreaterThan(seen);
+    expect(r.publish(a.id, { version: seen, actor: human, confirmed: true }, at(1))).toMatchObject({ ok: false, status: 409 }); expect(r.publish(a.id, { version: seen, actor: human, confirmed: true, done: true }, at(1)).ok).toBe(true); expect(a.state).toBe('published');
+  });
+});
+
+describe('F. the log stays small', () => {
+  it('writes every pulse, and the stages only when something changed or a minute has passed', () => {
+    const r = new Reporter(); for (let i = 0; i < 41; i++) r.pulse(feed('calm', at(i)), at(i)); const p = r.log.filter((l) => l.kind === 'pulse'); expect(p).toHaveLength(41);
+    expect(p.filter((l) => 'stages' in (l.data as object)).map((l) => l.ref)).toEqual(['pulse-1', 'pulse-21', 'pulse-41']); expect(p[5]!.data).toEqual({ source: 'sample', noChangeSince: 'pulse-1' });
+  });
+  it('an alert that flips back and forth keeps at most 60 updates, and its first one', () => {
+    const r = new Reporter(), slump = (f: DualCamFrame[]) => f.map((x) => (x.pose ? { ...x, pose: { ...x.pose, slump_ratio: 0.85 } } : x)); for (let i = 0; i < 200; i++) r.pulse(i % 2 ? feed('alert', at(i)) : feed('calm', at(i), slump), at(i)); expect(r.alerts[0]!.updates).toHaveLength(60); expect(r.alerts[0]!.updates[0]!.kind).toBe('detected');
+  });
+});

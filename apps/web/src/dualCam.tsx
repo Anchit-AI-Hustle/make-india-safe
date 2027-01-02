@@ -265,6 +265,7 @@ function liveFrames(stats: Partial<Record<CameraId, LiveStats>>): DualCamFrame[]
 function LiveCameras() {
   const [live, setLive] = useState(false);
   const [error, setError] = useState('');
+  const [lost, setLost] = useState(false);
   const [stats, setStats] = useState<Partial<Record<CameraId, LiveStats>>>({});
   const [signals, setSignals] = useState<MicroSignal[]>([]);
   const [syncQuality, setSyncQuality] = useState(0);
@@ -276,7 +277,7 @@ function LiveCameras() {
 
   const stop = () => {
     streamsRef.current.forEach((stream) => stream.getTracks().forEach((track) => track.stop()));
-    streamsRef.current = []; reporting.liveEnd(); setLive(false); setStats({}); setSignals([]);
+    streamsRef.current = []; reporting.liveEnd(); setLive(false); setLost(false); setStats({}); setSignals([]);
   };
 
   const start = async () => {
@@ -306,11 +307,12 @@ function LiveCameras() {
       const next: Partial<Record<CameraId, LiveStats>> = {};
       (Object.keys(videoRefs.current) as CameraId[]).forEach((id) => {
         const video = videoRefs.current[id];
-        if (video && video.readyState >= 2 && video.srcObject) next[id] = analyseLiveFrame(video, prevRef.current[id]);
+        // An unplugged camera leaves its last picture on the screen, which would look like a calm scene.
+        const track = (video?.srcObject as MediaStream | null)?.getVideoTracks()[0];
+        if (video && video.readyState >= 2 && track?.readyState === 'live' && !track.muted) next[id] = analyseLiveFrame(video, prevRef.current[id]);
       });
-      if (!Object.keys(next).length) return;
-      setStats(next);
-      const frames = liveFrames(next); reporting.live(frames, next);
+      const frames = liveFrames(next); setStats(next); reporting.live(frames, next); setLost(frames.length < streamsRef.current.length);
+      if (!frames.length) { setSignals([]); setSyncQuality(0); return; }
       const result = nervousSyncPulse(syncRef.current, frames, next);
       syncRef.current = result.state;
       setSignals(result.signals);
@@ -347,6 +349,7 @@ function LiveCameras() {
         {live && <span role="status">Sync pulse {pulse}, sync quality {syncQuality.toFixed(2)}, {signals.length} micro-agents firing</span>}
       </div>
       {error && <p className="note bad" role="alert">{error}</p>}
+      {live && lost && <p className="note bad" role="alert">A camera has stopped sending pictures. Its view is not being watched. Do not read this as all clear.</p>}
       <div className="row">
         {(['cam_user_facing', 'cam_front_facing'] as CameraId[]).map((id) => (
           <figure key={id}>

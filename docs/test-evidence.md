@@ -14,6 +14,14 @@ Run: `npm run check`, `npm run e2e`, `npm run e2e:live`, `node e2e/peer.mjs`.
 | B | Open `/alerts`, press nothing | Alert within 12 s, 11 stages | 3.7 s, 11 stages in order | Pass |
 | B | Signal gets worse, eases, then clears | Updates on one alert | Same alert ID throughout | Pass |
 | B | Audio and vital signs stop | Failure recorded | Recorded, and the return too | Pass |
+| B | The agent or camera that raised an alert goes silent | Alert stays open, and its severity is not lowered | Stays open. Closing by time is written as a failure | Pass |
+| B | A live camera is unplugged | Severity unknown, never calm | UNKNOWN, and the page says so | Pass |
+| B | Publish from a screen that is out of date | Refused before anything is sent | 409, nothing published | Pass |
+| B | A colleague approved the milder alert, then it gets worse | Goes back to a person | Waiting for review again, at CRITICAL | Pass |
+| B | The server refuses the log | Says "This device only", and the alert still reaches the control room | As expected | Pass |
+| B | Signed in, with made-up alerts and workflows | Nothing made up reaches the control room | 0 cases, 0 actions | Pass |
+| B | A second tab opens while live cameras are read, or after a pause | The cameras keep the loop, and a pause stays | As expected | Pass |
+| B | The signal changes after approval | What was approved is what gets published | Same words and severity | Pass |
 | B | Nobody reviews for the time limit | Expired, and recorded as a failure | Expired at 150 s in the sample | Pass |
 | B | Pause, resume, reload, export | Shown as an alert, continues, log kept, JSON | All as expected | Pass |
 | B | Notifications allowed, then refused | Shown, then recorded as refused | As expected, with the browser's answer simulated | Pass |
@@ -23,6 +31,8 @@ Run: `npm run check`, `npm run e2e`, `npm run e2e:live`, `node e2e/peer.mjs`.
 | D | Near me from Greater Kailash 2 | Accident with a distance, then over | 1.2 km, then over | Pass |
 | D | Saved route to Cyber City at 08:30 | Delay and another way | Both shown | Pass |
 | D | Location allowed, refused, abroad | Used, sample used, sample used | As expected, no coordinates stored | Pass |
+| D | A real position, or a saved route | Never written in the log | Not in the log | Pass |
+| D | 28.533512, 77.243423 sent with an action | Rounded before it is stored | 28.53, 77.24 | Pass |
 | E | Irreversible action without a clear yes | 428 | 428 | Pass |
 | E | Old version | 409 | 409 | Pass |
 | E | Same key again, then with other content | Same action, then 409 | As expected | Pass |
@@ -39,5 +49,6 @@ Run: `npm run check`, `npm run e2e`, `npm run e2e:live`, `node e2e/peer.mjs`.
 | F | Live camera proxy asked for another host | 403 | 403 | Pass |
 | F | Live `/api/v1/health` | Storage connected | 503, not connected | **Blocked** |
 | F | Accessibility at 390, 820 and 1440 pixels | No WCAG A or AA findings by axe | None on the pages checked | Pass |
+| F | Pitch deck dots at all three sizes | At least 24 pixels | 24 pixels | Pass |
 | G | Crash demo with approval | Under 2 minutes | 8.4 s | Pass |
 | G | Six workflows | Under 1 minute | Under 1 s | Pass |

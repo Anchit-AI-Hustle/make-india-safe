@@ -102,16 +102,18 @@ test('the agentic web page passes the accessibility check', async ({ page }) => 
 
 test('the pitch deck passes the accessibility check', async ({ page }) => { const bad = watch(page); await page.goto('/pitch-deck'); await page.getByRole('button', { name: /^Go to slide 2/ }).click(); await inspect(page, 'pitch-deck'); expect(bad).toEqual([]); });
 
-test('B. F. with a signed-in person the server keeps the log, the case and the decision', async ({ page }) => {
+test('B. F. with a signed-in person the server keeps the log and real requests, and nothing made up', async ({ page }) => {
   await page.goto('/setup'); const code = page.getByLabel('Setup code'); await page.waitForTimeout(1500);
   if (await code.isVisible()) { await code.fill('TEST-ONLY-SETUP-CODE'); await page.getByLabel('Your name').fill('Test Admin'); await page.getByLabel('Email').fill('admin@example.test'); await page.getByLabel('New password').fill(PASS); await page.getByLabel('Type it again').fill(PASS); await page.locator('form button').last().click(); }
   else { await page.goto('/control'); await page.getByLabel('Email').fill('admin@example.test'); await page.getByLabel('Password').fill(PASS); await page.getByRole('button', { name: 'Sign in' }).click(); }
   await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible(); await page.goto('/alerts'); await expect(stat(page, 'storage')).toHaveText('On the server'); await expect(page.locator('[data-alert]')).toHaveCount(1, { timeout: 12_000 });
-  const id = (await page.locator('[data-alert]').getAttribute('data-alert'))!, get = async (p: string) => (await page.request.get(`/api/v1${p}`, { headers: { 'x-mis': '1' } })).json() as Promise<any>;
-  await expect.poll(async () => ((await get('/reporting/log')) as Row[]).some((r) => r.kind === 'alert'), { timeout: 10_000 }).toBe(true); await expect.poll(async () => ((await get('/spoc/cases')).cases as { summary: string }[]).some((c) => c.summary.startsWith('Made-up example.'))).toBe(true);
-  await page.waitForTimeout(9000); const card = page.locator(`[data-alert=${id}]`); for (let i = 0; i < 5 && (await card.getAttribute('data-state')) !== 'approved'; i++) { await card.getByRole('button', { name: 'Approve' }).click(); await page.getByRole('button', { name: 'Yes, approve' }).click(); await page.waitForTimeout(800); }
-  await expect(card).toHaveAttribute('data-state', 'approved'); await expect(card).toContainText('Approved by Test Admin'); await expect.poll(async () => ((await get('/spoc/cases')).cases as { summary: string; state: string }[]).filter((c) => c.summary.startsWith('Made-up example.')).map((c) => c.state)).toEqual(['approved']);
-  await page.goto('/workflows'); await page.getByRole('button', { name: 'Run all six samples' }).click(); await expect(page.locator('[data-all="6"]')).toBeVisible(); expect(((await get('/actions')) as unknown[]).length).toBe(6); expect((await get('/audit/verify')).ok).toBe(true);
+  const get = async (p: string) => (await page.request.get(`/api/v1${p}`, { headers: { 'x-mis': '1' } })).json() as Promise<any>;
+  await expect.poll(async () => ((await get('/reporting/log')) as Row[]).some((r) => r.kind === 'alert'), { timeout: 10_000 }).toBe(true);
+  // The sample alert is practice. It is decided here, and the control room never sees it.
+  const card = page.locator('[data-alert]').first(); await page.waitForTimeout(6000); for (let i = 0; i < 5 && (await card.getAttribute('data-state')) !== 'approved'; i++) { await card.getByRole('button', { name: 'Approve' }).click(); await page.getByRole('button', { name: 'Yes, approve' }).click(); await page.waitForTimeout(800); }
+  await expect(card).toHaveAttribute('data-state', 'approved'); await expect(card).toContainText('practice, identity not checked'); expect(((await get('/spoc/cases')).cases as { summary: string }[]).filter((c) => c.summary.startsWith('Made-up'))).toEqual([]);
+  await page.goto('/workflows'); await page.getByRole('button', { name: 'Run all six samples' }).click(); await expect(page.locator('[data-all="6"]')).toBeVisible(); expect(await get('/actions')).toEqual([]);
+  const r = await page.evaluate(() => (globalThis as any).MIS_NETWORK.propose({ capability: 'publish_advisory', agent: 'public_advisory_agent', key: 'signed-in-0001', args: { title: 'Road blocked ahead', message: 'Slow down and keep left near the flyover.', level: 'caution', area: 'Ring Road' } })); expect(r.state).toBe('awaiting_human_review'); expect(((await get('/actions')) as { state: string }[]).map((a) => a.state)).toEqual(['awaiting_human_review']); expect((await get('/audit/verify')).ok).toBe(true);
 });
 
 test('F. the app files are what they say they are', async ({ request }) => {
