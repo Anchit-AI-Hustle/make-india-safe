@@ -258,7 +258,7 @@ export function CctvWallPage() {
 
   return (
     <Page
-      title="Live CCTV Network & Corridor Wall"
+      title="India CCTV and Map Corridor Wall"
       lead={`${liveItems.length} authorised India CCTV streams plus 12 Indian ICCC map corridors. India only.`}
       actions={
         <div className="row">

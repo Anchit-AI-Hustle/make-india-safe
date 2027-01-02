@@ -34,8 +34,8 @@ const SLIDES: Slide[] = [
     cards: [
       { title: 'The need', text: 'Slides 3 to 4: the human cost of reacting late, and the fragmentation that causes it.' },
       { title: 'The vision and product', text: 'Slides 5 to 10: order, discipline and peace; detect, verify, respond, learn; what is built and where it fits, including the superpower lens.' },
-      { title: 'Trust and evidence', text: 'Slides 11 to 12: privacy guardrails and honest measured accuracy, including the weak numbers.' },
-      { title: 'Pilot and ask', text: 'Slides 13 to 14: one corridor, 90 days, judged on evidence, and what we need from partners.' },
+      { title: 'Trust and evidence', text: 'Slides 11 to 14: privacy guardrails, concerns, created and left and honest measured accuracy, including the weak numbers.' },
+      { title: 'Pilot and ask', text: 'Slides 15 to 17: one corridor, 90 days, judged on evidence, and what we need from partners.' },
     ],
     note: 'Prototype: make-india-safe.anchit-tandon.com. Mobile apps: /get. X-Ray Scan Lens: /sensors.',
   },
