@@ -108,6 +108,9 @@ test('G. the pitch deck gives every concern a reason, a solution, a person who d
   // The agenda promises slide numbers. They have to be the real ones.
   const kick = await slides.locator('.pitch-kicker').allTextContents(); expect([kick[4], kick[15], kick[17], kick[22], kick[23], kick[25]]).toEqual(['Ten concerns at a glance', 'The vision', 'What is already built', 'Honest evidence', 'What is left, honestly', 'The ask']);
   expect(await page.locator('.pitch-stage').textContent()).not.toMatch(/live public camera feeds|fires alerts automatically every pulse|misses nothing/);
+  // On a laptop the whole slide menu shows without scrolling, and no slide runs under the bar at the bottom.
+  await page.setViewportSize({ width: 1440, height: 900 }); expect(await page.locator('.pitch-lhs').evaluate((m) => m.scrollHeight - m.clientHeight)).toBeLessThanOrEqual(0);
+  for (let i = 0; i < 26; i++) { await page.locator('.pitch-dots button').nth(i).click(); expect(await page.evaluate(() => document.querySelector('.pitch-slide.active')!.getBoundingClientRect().bottom - document.querySelector('.pitch-nav')!.getBoundingClientRect().top), `slide ${i + 1}`).toBeLessThanOrEqual(8); }
   for (const n of [1, 2, 5, 7, 18, 24]) { await page.goto(`/pitch-deck#slide-${n}`); await page.reload(); await page.waitForTimeout(600); await inspect(page, `pitch-deck-${n}`); }
   for (const to of new Set(concerns.map((c) => c.to))) { await page.goto(to); await expect(page.locator('h1')).toBeVisible(); await expect(page.getByText(/page (was )?not found|does not exist/i)).toHaveCount(0); }
   expect(bad).toEqual([]);

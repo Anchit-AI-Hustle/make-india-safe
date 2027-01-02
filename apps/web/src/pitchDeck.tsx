@@ -392,7 +392,7 @@ export function PitchDeckPage() {
             <button key={item.title} type="button" className={i === index ? 'on' : ''} aria-current={i === index ? 'true' : undefined}
               onClick={() => { go(i); setOverview(false); }}>
               <span>{String(i + 1).padStart(2, '0')}</span>
-              <strong>{item.kicker}</strong>
+              <strong>{item.kicker.replace(/^Concern \d+: /, '')}</strong>
             </button>
           ))}
           <div className="pitch-lhs-links">
