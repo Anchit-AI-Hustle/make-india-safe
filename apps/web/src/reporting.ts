@@ -74,7 +74,10 @@ function lead() {
 
 export const reporting = {
   start() {
-    if (started) return; started = true; route = read<Route>(ROUTE) ?? SAMPLE_ROUTE; lead(); setInterval(pulse, PULSE_MS); setInterval(() => { if (leading) reporter.watchdog(Date.now()); changed(); }, 1000); void look(); setInterval(() => void look(), 30_000);
+    if (started) return; started = true; 
+    // Earlier versions of this page wrote the person's position into their log, so what they left behind is removed.
+    for (const k of ['mis_reporting_log_v1', 'mis_alert_spoc_queue_v1', 'mis_my_route_v1']) try { localStorage.removeItem(k); } catch { /* nothing was stored */ }
+    route = read<Route>(ROUTE) ?? SAMPLE_ROUTE; lead(); setInterval(pulse, PULSE_MS); setInterval(() => { if (leading) reporter.watchdog(Date.now()); changed(); }, 1000); void look(); setInterval(() => void look(), 30_000);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) lead(); }); addEventListener('focus', lead); addEventListener('storage', (e) => { if (e.key === KEY && !leading) { load(); changed(); } });
   },
   pause() { reporter.pause(Date.now()); put(KEY, { ...reporter.save(), cases, synced }); changed(); }, resume() { reporter.resume(Date.now()); pulse(); },

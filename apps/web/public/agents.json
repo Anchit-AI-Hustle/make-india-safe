@@ -671,7 +671,7 @@
     },
     {
       "id": "emergency_guidance_agent",
-      "name": "Emergency guidance",
+      "name": "Aapatkal Margdarshak",
       "purpose": "The right number to call, and what to say. A person makes the call.",
       "capabilities": [
         "get_helplines",
@@ -737,7 +737,7 @@
     },
     {
       "id": "location_and_routing_agent",
-      "name": "Location and routes",
+      "name": "Marg Nirdeshak",
       "purpose": "Checks that a place is in India, and finds what is near a person or on their route.",
       "capabilities": [
         "check_location"
@@ -802,7 +802,7 @@
     },
     {
       "id": "evidence_integrity_agent",
-      "name": "Evidence integrity",
+      "name": "Sakshya Rakshak",
       "purpose": "Seals records, so that a later change can be seen.",
       "capabilities": [
         "seal_evidence"
@@ -867,7 +867,7 @@
     },
     {
       "id": "public_advisory_agent",
-      "name": "Public notices",
+      "name": "Jan Soochna Prabandhak",
       "purpose": "Drafts calm notices for the public. A human approves every one.",
       "capabilities": [
         "publish_advisory"

@@ -244,7 +244,7 @@ export function AgenticWebPage() {
           <div>
             <h2>1. Suraksha Sahayak Multi-Agent Runtime (Neuro SAN / BYOK)</h2>
             <p className="hint" role="status">{runtimeStatus}</p>
-            <p className="hint">Specialists: <strong>Sakhi Suraksha</strong> (Women), <strong>Sadak Agni Rakshak</strong> (Road &amp; Fire), <strong>Parivar Mitra</strong> (Family), <strong>Nagrik Setu</strong> (Civic), and <strong>Suraksha Samanvayak</strong> (Dual-Cam SPOC Triage).</p>
+            <p className="hint">Nine specialists work with the coordinator: <strong>Sakhi Suraksha</strong>, <strong>Sadak Agni Rakshak</strong>, <strong>Parivar Mitra</strong>, <strong>Nagrik Setu</strong>, <strong>Suraksha Samanvayak</strong>, <strong>Aapatkal Margdarshak</strong>, <strong>Marg Nirdeshak</strong>, <strong>Sakshya Rakshak</strong> and <strong>Jan Soochna Prabandhak</strong>.</p>
           </div>
           <span className="tag st-resolved">10 agents, 17 site actions, India only</span>
         </div>
