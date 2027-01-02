@@ -119,3 +119,11 @@ test('B. F. with a signed-in person the server keeps the log and real requests, 
 test('F. the app files are what they say they are', async ({ request }) => {
   const a = await request.get('/downloads/make-india-safe.apk'), b = await a.body(); console.log(`apk ${a.status()} ${b.length} bytes sha256 ${createHash('sha256').update(b).digest('hex')}`); expect(a.status()).toBe(200); expect(b.subarray(0, 2).toString()).toBe('PK');
 });
+
+test('F. nobody may add scripts to our pages, and big files are still compressed', async ({ request }) => {
+  const cache = async (p: string) => (await request.get(p)).headers()['cache-control'];
+  for (const p of ['/', '/alerts', '/bridge/action-bridge.html']) expect(await cache(p), p).toBe('public, max-age=0, must-revalidate, no-transform');
+  const script = (await (await request.get('/')).text()).match(/src="(\/assets\/[^"]+\.js)"/)![1]!;
+  expect(await cache(script)).toBe('public, max-age=31536000, immutable'); expect(await cache('/engine/v1/ort.wasm.min.mjs')).toBe('public, max-age=86400');
+  for (const p of ['/runtime/ui.js', '/site-actions.js', '/agents.json', '/make_india_safe.network.json', '/make_india_safe.hocon']) expect(await cache(p), p).toBe('public, max-age=0, must-revalidate');
+});

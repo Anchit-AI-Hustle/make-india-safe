@@ -1,4 +1,7 @@
+# Without no-transform, Cloudflare adds its own analytics and bot-check scripts to every page on the domain.
+# It also switches compression off, so the larger files below opt out again.
 /*
+  Cache-Control: public, max-age=0, must-revalidate, no-transform
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
   Referrer-Policy: strict-origin-when-cross-origin
@@ -9,9 +12,11 @@
   Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: https://tile.openstreetmap.org https://*.basemaps.cartocdn.com https://server.arcgisonline.com https://mt0.google.com https://mt1.google.com https://mt2.google.com https://mt3.google.com; media-src 'self' blob:; connect-src 'self' https:; frame-src 'self' https://maps.google.com https://www.google.com https://ngominhtam1998.github.io; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
 
 /assets/*
+  ! Cache-Control
   Cache-Control: public, max-age=31536000, immutable
 
 /engine/v1/*
+  ! Cache-Control
   Cache-Control: public, max-age=86400
 
 /install/*
@@ -23,16 +28,22 @@
   Cross-Origin-Resource-Policy: cross-origin
 
 /make_india_safe.network.json
+  ! Cache-Control
+  Cache-Control: public, max-age=0, must-revalidate
   ! Cross-Origin-Resource-Policy
   Access-Control-Allow-Origin: *
   Cross-Origin-Resource-Policy: cross-origin
 
 /agents.json
+  ! Cache-Control
+  Cache-Control: public, max-age=0, must-revalidate
   ! Cross-Origin-Resource-Policy
   Access-Control-Allow-Origin: *
   Cross-Origin-Resource-Policy: cross-origin
 
 /make_india_safe.hocon
+  ! Cache-Control
+  Cache-Control: public, max-age=0, must-revalidate
   ! Cross-Origin-Resource-Policy
   Access-Control-Allow-Origin: *
   Cross-Origin-Resource-Policy: cross-origin
@@ -48,6 +59,8 @@
   Cross-Origin-Resource-Policy: cross-origin
 
 /site-actions.js
+  ! Cache-Control
+  Cache-Control: public, max-age=0, must-revalidate
   ! Cross-Origin-Resource-Policy
   Access-Control-Allow-Origin: *
   Cross-Origin-Resource-Policy: cross-origin
@@ -58,6 +71,8 @@
   Cross-Origin-Resource-Policy: cross-origin
 
 /runtime/*
+  ! Cache-Control
+  Cache-Control: public, max-age=0, must-revalidate
   ! Cross-Origin-Resource-Policy
   Access-Control-Allow-Origin: *
   Cross-Origin-Resource-Policy: cross-origin
