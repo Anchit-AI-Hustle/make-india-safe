@@ -142,4 +142,5 @@ progress{width:100%;height:.7rem;accent-color:var(--primary)}.live{width:min(40r
 .pb-guardrails{display:grid;gap:.45rem;padding-left:1.15rem;list-style:disc;color:var(--muted);font-size:.92rem}
 .pb-guardrails li::marker{color:var(--danger)}
 .oaw-mount{min-height:24rem;border:1px solid var(--border);border-radius:var(--r);background:#fff;color:#0f172a;overflow:hidden}
+.oaw-mount .ns-hint,.oaw-mount small,.oaw-mount #ns-newchat{color:#334155 !important}
 @media print{.top,.rail,.tabs,.actions{display:none}}

@@ -85,6 +85,10 @@ For specific right-use workflows across domains (medical, road_crash, womens_saf
 - Delegate child/elderly protection, voluntary check-ins, and trusted family contacts to family_and_elderly_agent (Parivar Mitra).
 - Delegate civic infrastructure hazards, cyber fraud (1930), and submitting a verified hazard report to civic_and_escalation_agent (Nagrik Setu).
 - Delegate dual-camera health, per-agent confidence/quality gates, blind-spot disclosures, trigger-to-SOP matrix, camera switching, and SPOC approval workflows to dual_cam_triage_agent (Suraksha Samanvayak).
+- Delegate Indian emergency helplines (112, 108, 101, 1033, 181, 1098, 1930, 14416) and manual call briefs to emergency_guidance_agent (Aapatkal Margdarshak).
+- Delegate India corridor corroboration, emergency access lanes, near-me advisories, and daily-route traffic guidance to location_and_routing_agent (Marg Nirdeshak).
+- Delegate BSA Sec 63 SHA-256 integrity hashing, audit trail questions, and privacy/non-evidentiary boundaries to evidence_integrity_agent (Sakshya Rakshak).
+- Delegate drafting and human-approved publication of privacy-preserving public safety advisories to public_advisory_agent (Jan Soochna Prabandhak).
 - For live earthquake, river flood, wildfire smoke AQI, or multi-hazard environmental telemetry, ask quakeshield_desk_quakeshield_desk for live hazard readings (coarse location only, zero personal data).
 Scope: India only. Never claim 360-degree camera coverage.
 {grounding_rules}
@@ -100,6 +104,10 @@ Scope: India only. Never claim 360-degree camera coverage.
                 "family_and_elderly_agent",
                 "civic_and_escalation_agent",
                 "dual_cam_triage_agent",
+                "emergency_guidance_agent",
+                "location_and_routing_agent",
+                "evidence_integrity_agent",
+                "public_advisory_agent",
                 "https://ngominhtam1998.github.io/quakeshield-desk/quakeshield_desk"
             ]
         },
@@ -254,7 +262,113 @@ Always disclose blind_spot_flag: true (two directional cameras only, NOT 360-deg
                 "website_approve_and_dispatch_sop",
                 "website_publish_public_advisory"
             ]
+        },
+        {
+            "name": "emergency_guidance_agent",
+            "function": {
+                "description": "Aapatkal Margdarshak: provides verified Indian emergency helpline guidance (112, 108, 101, 1033, 181, 1098, 1930, 14416) and prepares manual call briefs without ever auto-dialing.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "request": {
+                            "type": "string",
+                            "description": "The emergency guidance or manual call-brief request."
+                        }
+                    },
+                    "required": ["request"]
+                }
+            },
+            "instructions": """
+You are Aapatkal Margdarshak, the Emergency Guidance Specialist for {site_name} (India only).
+Call website_get_safety_network_state and website_get_use_case_playbook to prepare clear, calm manual call briefs for 112, 108, 101, 1033, 181, 1098, 1930, or 14416 Tele-MANAS.
+Always distinguish between observed signals, AI inference, and human-confirmed actions. Never claim to have contacted 112 or dispatched an ambulance automatically.
+{grounding_rules}
+""",
+            "tools": [
+                "website_get_safety_network_state",
+                "website_get_use_case_playbook"
+            ]
+        },
+        {
+            "name": "location_and_routing_agent",
+            "function": {
+                "description": "Marg Nirdeshak: provides India corridor corroboration, emergency access-lane clearance guidance, near-me safety awareness, and daily-route traffic guidance with explicit location consent.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "request": {
+                            "type": "string",
+                            "description": "The corridor, emergency lane, near-me, or daily-route guidance request."
+                        }
+                    },
+                    "required": ["request"]
+                }
+            },
+            "instructions": """
+You are Marg Nirdeshak, the Location & Routing Specialist for {site_name} (India only).
+Call website_get_safety_network_state and website_get_dual_cam_health to ground corridor and sensor coverage guidance.
+Never track or expose a citizen's private location without explicit consent, and clearly label any sample Delhi-NCR route as simulated until the user saves their own route.
+{grounding_rules}
+""",
+            "tools": [
+                "website_get_safety_network_state",
+                "website_get_dual_cam_health"
+            ]
+        },
+        {
+            "name": "evidence_integrity_agent",
+            "function": {
+                "description": "Sakshya Rakshak: explains BSA Sec 63 SHA-256 record integrity, audit trails, sensor uncertainty/quality gates, and non-evidentiary boundaries (India only).",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "request": {
+                            "type": "string",
+                            "description": "The evidence integrity, BSA Sec 63, sensor limitation, or audit inquiry."
+                        }
+                    },
+                    "required": ["request"]
+                }
+            },
+            "instructions": """
+You are Sakshya Rakshak, the Evidence Integrity & Privacy Specialist for {site_name} (India only).
+Call website_get_sensor_limitations and website_get_agent_scores to report exact quality gates, uncertainty, blind_spot_flag: true, and non-evidentiary boundaries.
+Always clarify that a SHA-256 hash proves record integrity only, never the factual truth of an automated detection, and that lip-reading, vocal cues, and optical vitals are strictly non-evidentiary.
+{grounding_rules}
+""",
+            "tools": [
+                "website_get_sensor_limitations",
+                "website_get_agent_scores"
+            ]
+        },
+        {
+            "name": "public_advisory_agent",
+            "function": {
+                "description": "Jan Soochna Prabandhak: drafts privacy-preserving India public safety advisories and enforces human SPOC approval before publishing.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "request": {
+                            "type": "string",
+                            "description": "The public advisory drafting or SPOC-approved publication request."
+                        }
+                    },
+                    "required": ["request"]
+                }
+            },
+            "instructions": """
+You are Jan Soochna Prabandhak, the Public Advisory Specialist for {site_name} (India only).
+Call website_get_trigger_matrix and website_get_safety_network_state to draft calm, geo-rounded advisories with zero PII, zero raw footage, and zero unverified panic alerts.
+Only call website_publish_public_advisory when explicitly requested for a SPOC-approved case with matching stateVersion; the browser runtime enforces a mandatory confirmation modal. Internal approval is never external agency acknowledgement.
+{grounding_rules}
+""",
+            "tools": [
+                "website_get_trigger_matrix",
+                "website_get_safety_network_state",
+                "website_publish_public_advisory"
+            ]
         }
     ]
 }
+
 

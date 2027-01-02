@@ -635,7 +635,7 @@ export function registerActions(actions) {
 
   actions.register({
     name: "queue_spoc_approval",
-    description: "Irreversible action: queues a triaged India dual-cam event into the SPOC approval queue (state: pending_spoc, v1). Requires confirmation modal.",
+    description: "Irreversible action: queues a triaged India dual-cam event into the SPOC approval queue (state: pending_spoc, v1) with idempotency support. Requires confirmation modal.",
     effect: "irreversible",
     inputSchema: {
       type: "object",
@@ -646,13 +646,22 @@ export function registerActions(actions) {
         severity: { type: "string", enum: ["LOW", "ELEVATED", "CRITICAL"] },
         place: { type: "string", minLength: 2, maxLength: 160 },
         summary: { type: "string", minLength: 5, maxLength: 600 },
+        idempotencyKey: { type: "string", minLength: 4, maxLength: 80 },
       },
     },
     execute: (args) => {
       const d = readDual();
+      const queue = Array.isArray(d.spocQueue) ? d.spocQueue : [];
+      if (args.idempotencyKey) {
+        const existing = queue.find((x) => x.idempotencyKey === args.idempotencyKey);
+        if (existing) {
+          return { ok: true, idempotentHit: true, caseId: existing.id, state: existing.state, stateVersion: existing.stateVersion, note: "Idempotent replay returned existing SPOC case." };
+        }
+      }
       const id = "SPOC-" + Math.random().toString(36).slice(2, 8).toUpperCase();
       const entry = {
         id,
+        idempotencyKey: args.idempotencyKey || null,
         triggerKey: args.triggerKey,
         severity: args.severity,
         place: args.place,
@@ -663,9 +672,9 @@ export function registerActions(actions) {
         blindSpotFlag: true,
         createdAt: Date.now(),
       };
-      d.spocQueue = [entry, ...(Array.isArray(d.spocQueue) ? d.spocQueue : []).slice(0, 19)];
+      d.spocQueue = [entry, ...queue.slice(0, 19)];
       writeDual(d);
-      return { ok: true, caseId: id, state: "pending_spoc", stateVersion: 1, note: "Queued for human SPOC review. Does NOT contact 112 automatically." };
+      return { ok: true, idempotentHit: false, caseId: id, state: "pending_spoc", stateVersion: 1, note: "Queued for human SPOC review. Does NOT contact 112 automatically." };
     },
   });
 
