@@ -269,6 +269,24 @@ export function PitchDeckPage() {
         </div>
       </header>
 
+      <div className="pitch-body">
+        <nav className="pitch-lhs" aria-label="Deck slides">
+          <p className="pitch-lhs-title">Slides</p>
+          {SLIDES.map((item, i) => (
+            <button key={item.title} type="button" className={i === index ? 'on' : ''} aria-current={i === index ? 'true' : undefined}
+              onClick={() => { go(i); setOverview(false); }}>
+              <span>{String(i + 1).padStart(2, '0')}</span>
+              <strong>{item.kicker}</strong>
+            </button>
+          ))}
+          <div className="pitch-lhs-links">
+            <a href="https://make-india-safe.anchit-tandon.com/">Live prototype</a>
+            <Link to="/get">Get the app</Link>
+            <Link to="/alerts">Automated alerts</Link>
+            <Link to="/workflows">Six workflows</Link>
+          </div>
+        </nav>
+        <div className="pitch-main">
       {overview ? (
         <main className="pitch-overview" aria-label="All slides">
           <h1>All slides</h1>
@@ -343,6 +361,8 @@ export function PitchDeckPage() {
       </main>
       )}
 
+        </div>
+      </div>
       <nav className="pitch-nav" aria-label="Pitch deck slides">
         <button type="button" onClick={() => go(index - 1)} disabled={index === 0}>Previous{index > 0 ? `: ${SLIDES[index - 1]!.kicker}` : ''}</button>
         <div className="pitch-dots">
