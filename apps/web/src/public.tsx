@@ -4,7 +4,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate, useOutletContext } from 'react-router';
 import { FloatingAgentWidget } from './agent.tsx';
 import { api, type PublicData } from './api.ts';
-import { CORRIDOR_NODES, GodsEyeConsole, haversineKm, proxiedFrameUrl, satelliteTileUrl, StreetView360Card, useLiveCctvNetwork, type CorridorNode, type TargetLock } from './godsEye.tsx';
+import { CameraNote, useCameras } from './cameras.tsx';
+import { GodsEye, PlaceCard, targetFromUrl } from './godsEye.tsx';
+import { PLACES } from './places.ts';
 import { PinMap, PlacePicker, type Pin } from './map.tsx';
 import { ago, Dialog, Empty, Field, Form, HELPLINES, Loaded, Mark, Page, useLoad, when } from './ui.tsx';
 
@@ -108,11 +110,10 @@ export function Notices() {
   const go = useNavigate();
   const [quickQ, setQuickQ] = useState('');
   const [oawStatus, setOawStatus] = useState('Booting Open Agentic Web browser runtime...');
-  const liveNet = useLiveCctvNetwork();
+  const cams = useCameras();
   const ops = useLoad(() => api.get<{ openIncidents: number; verifiedCases: number; challansIssued: number; firDigests: number }>('/public/ops'), [], 60_000);
   const pendingCases = ops.data?.openIncidents ?? 0;
   const challans = ops.data?.challansIssued ?? 0;
-  const indiaCams = CORRIDOR_NODES.filter((n) => n.region === 'india');
   const pins = useMemo(() => (d.data?.advisories ?? []).filter((a) => a.lat !== null).map((a) => ({ id: a.id, lat: a.lat!, lon: a.lon!, tone: ({ danger: 'critical', caution: 'medium', info: 'info' } as const)[a.level], title: a.title, text: a.area })), [d.data]);
 
   useEffect(() => {
@@ -155,24 +156,7 @@ export function Notices() {
     go(q ? `/gods-eye?q=${encodeURIComponent(q)}` : '/gods-eye');
   };
 
-  const homeMapPins = useMemo<Pin[]>(() => [
-    ...liveNet.feeds.map((f): Pin => ({
-      id: `live/${f.id}`, lat: f.lat, lon: f.lon, tone: 'camera',
-      title: `${f.id}: ${f.name}`, text: `${f.city}, ${f.country} (${f.provider.toUpperCase()})`, size: 5,
-    })),
-    ...CORRIDOR_NODES.map((n): Pin => ({
-      id: `cor/${n.id}`, lat: n.lat, lon: n.lon, tone: 'info',
-      title: `${n.id}: ${n.name}`, text: `${n.city}, ${n.country} (${n.auth})`, size: 6, bearing: n.bearing,
-    })),
-  ], [liveNet.feeds]);
-
-  const openHomePin = (id: string) => {
-    const [, raw] = id.split('/');
-    const f = liveNet.feeds.find((x) => x.id === raw);
-    if (f) { go(`/gods-eye?lat=${f.lat}&lon=${f.lon}&label=${encodeURIComponent(`${f.id} - ${f.name}`)}`); return; }
-    const n = CORRIDOR_NODES.find((x) => x.id === raw);
-    if (n) go(`/gods-eye?lat=${n.lat}&lon=${n.lon}&label=${encodeURIComponent(`${n.id} - ${n.name}`)}`);
-  };
+  const homeMapPins = useMemo<Pin[]>(() => PLACES.map((p): Pin => ({ id: p.id, lat: p.lat, lon: p.lon, tone: 'place', title: p.name, text: `${p.city}. A place to look at, no camera.`, size: 6 })), []);
 
   return <Page title="Make India Safe: The Open Agentic Safety Network" lead={d.data?.welcome || "Detect -> Understand -> Verify -> Assist -> Coordinate -> Prevent. Interoperable, privacy-first multi-agent public safety network for India with browser BYOK execution, dual-camera SPOC triage, and human-verified action gates."}>
     <section className="card" aria-labelledby="home-oaw-heading">
@@ -180,7 +164,7 @@ export function Notices() {
         <div>
           <h2 id="home-oaw-heading">Suraksha Sahayak: Open Agentic Safety Network (BYOK)</h2>
           <p className="hint" role="status">{oawStatus}</p>
-          <p className="hint">6 specialist agents, 16 grounded site actions, cross-origin partner linking with QuakeShield Desk after visitor consent, zero facial recognition, and human confirmation on irreversible actions.</p>
+          <p className="hint">Ten agents, cross-origin partner linking with QuakeShield Desk after visitor consent, zero facial recognition, and human confirmation on irreversible actions.</p>
         </div>
         <div className="row">
           <Link className="btn small primary" to="/dual-cam">Dual-Cam SPOC</Link>
@@ -191,8 +175,8 @@ export function Notices() {
     </section>
 
     <dl className="figures">
-      <div><dt>Live CCTV feeds online</dt><dd><Link to="/cameras">{liveNet.loading ? '...' : liveNet.feeds.length}</Link></dd></div>
-      <div><dt>Map viewpoints</dt><dd><Link to="/gods-eye">{indiaCams.length}</Link></dd></div>
+      <div><dt>Cameras connected</dt><dd><Link to="/cameras">{cams.state === 'ready' ? cams.cameras.filter((c) => c.online).length : cams.state === 'no-server' ? 0 : cams.state === 'checking' ? '...' : cams.state === 'failed' ? 'Not known' : 'Staff only'}</Link></dd></div>
+      <div><dt>Places to look at</dt><dd><Link to="/gods-eye">{PLACES.length}</Link></dd></div>
       <div className={pendingCases > 0 ? 'hot' : ''}><dt>Open incidents</dt><dd><Link to="/crime-ops">{pendingCases}</Link></dd></div>
       <div><dt>Draft challans</dt><dd><Link to="/crime-ops">{challans}</Link></dd></div>
     </dl>
@@ -200,64 +184,31 @@ export function Notices() {
     <section className="card">
       <div className="row between">
         <div>
-          <h2>God's Eye Quick Acquire &amp; Live Full Map</h2>
-          <p className="hint">Search any Indian street, Indian shorthand (GK-2, BKC, CP), Camera ID, or zoom straight into the full satellite map below.</p>
+          <h2>Look at a place</h2>
+          <p className="hint">Search a street or city in India, or tap the map, to see it from above and in 360. These are older pictures, not live cameras.</p>
         </div>
-        <Link className="btn primary" to="/gods-eye">Open Full God's Eye</Link>
+        <Link className="btn primary" to="/gods-eye">Open God's Eye</Link>
       </div>
       <form className="row" onSubmit={launchGodsEye}>
         <input
           style={{ flex: '1 1 16rem', width: 'auto' }}
-          aria-label="Quick search God's Eye target"
-          placeholder="Try GK-2, BKC, CP, IND-DEL-01..."
+          aria-label="Search for a place in India"
+          placeholder="Street, landmark or city"
           value={quickQ}
           onChange={(e) => setQuickQ(e.target.value)}
         />
-        <button type="submit" className="btn primary">Acquire Target</button>
+        <button type="submit" className="btn primary">Search</button>
       </form>
       <PinMap
         pins={homeMapPins}
         tall
         keepIndiaView
         satelliteDefault
-        onOpen={openHomePin}
-        onPick={(p) => go(`/gods-eye?lat=${p.lat}&lon=${p.lon}&label=${encodeURIComponent(`Clicked Street (${p.lat.toFixed(4)}, ${p.lon.toFixed(4)})`)}`)}
-        label="Homepage full interactive God's Eye satellite map"
+        onOpen={(id) => go(`/gods-eye?place=${id}`)}
+        onPick={(p) => go(`/gods-eye?lat=${p.lat}&lon=${p.lon}`)}
+        label="Satellite map of India"
       />
-      <div className="ge-grid">
-        {(liveNet.feeds.length >= 3 ? liveNet.feeds.slice(0, 3) : null)?.map((f) => (
-          <div key={f.id} className="ge-cam">
-            <div className="ge-hud">
-              <img className="ge-sat-img" src={proxiedFrameUrl(f.imageUrl, 1)} alt={`Live CCTV feed of ${f.name}`} loading="lazy" crossOrigin="anonymous" />
-              <div className="ge-hud-top">
-                <span className="ge-pill locked">LIVE CCTV</span>
-                <span className="ge-pill">{f.id}</span>
-              </div>
-            </div>
-            <div className="ge-cam-body">
-              <span className="ge-cam-title">{f.name}</span>
-              <p className="hint">{f.city}, {f.country} | {f.provider.toUpperCase()}</p>
-              <Link className="btn small primary" to={`/gods-eye?lat=${f.lat}&lon=${f.lon}&label=${encodeURIComponent(`${f.id} - ${f.name}`)}`}>Inspect Live &amp; Capture</Link>
-            </div>
-          </div>
-        )) ?? indiaCams.slice(0, 3).map((n) => (
-          <div key={n.id} className="ge-cam">
-            <div className="ge-hud">
-              <img className="ge-sat-img" src={satelliteTileUrl(n.lat, n.lon, 17)} alt={`Satellite aerial of ${n.name}`} loading="lazy" crossOrigin="anonymous" />
-              <div className="ge-reticle" aria-hidden="true" />
-              <div className="ge-hud-top">
-                <span className="ge-pill">MAP CORRIDOR</span>
-                <span className="ge-pill">{n.id}</span>
-              </div>
-            </div>
-            <div className="ge-cam-body">
-              <span className="ge-cam-title">{n.name}</span>
-              <p className="hint">{n.city}, {n.country}</p>
-              <Link className="btn small primary" to={`/gods-eye?lat=${n.lat}&lon=${n.lon}&label=${encodeURIComponent(`${n.id} - ${n.name}`)}`}>Inspect 360 &amp; Map</Link>
-            </div>
-          </div>
-        ))}
-      </div>
+      <div className="ge-grid">{PLACES.slice(0, 3).map((p) => <PlaceCard key={p.id} place={p}><Link className="btn small primary" to={`/gods-eye?place=${p.id}`}>Look around in 360</Link></PlaceCard>)}</div>
     </section>
 
     <div className="cards">
@@ -297,8 +248,8 @@ export function Notices() {
         <Link className="btn primary" to="/crime-ops">Open Crime Ops</Link>
       </section>
       <section className="card">
-        <div className="row between"><h2>CCTV &amp; Corridor Wall</h2><span className="tag st-resolved">{liveNet.feeds.length} live + 19 map</span></div>
-        <p className="hint">Live public DOT/ICCC CCTV feeds alongside 19 Indian and international map corridors with instant God's Eye &amp; Street View 360 lock.</p>
+        <div className="row between"><h2>CCTV Wall</h2><span className="tag">{PLACES.length} places</span></div>
+        <p className="hint">Cameras that their owners have connected, this device's own camera, and places to look at. No outside camera is connected yet.</p>
         <Link className="btn primary" to="/cameras">Open CCTV Wall</Link>
       </section>
       <section className="card">
@@ -379,54 +330,12 @@ export const Privacy = () => <Page title="Privacy"><div className="card prose">
 </div></Page>;
 
 export function GodsEyePublic() {
-  const loc = useLocation();
-  const q = new URLSearchParams(loc.search);
-  const initLat = Number(q.get('lat')) || 28.5417;
-  const initLon = Number(q.get('lon')) || 77.2387;
-  const initLabel = q.get('label') || 'Outer Ring Rd / Greater Kailash-2, New Delhi';
-  const initLocked = Boolean(q.get('lat') && q.get('lon'));
-  const initQuery = q.get('q') || '';
-
-  const [target, setTarget] = useState<TargetLock>({ lat: initLat, lon: initLon, zoom: initLocked ? 18 : 5, label: initLabel, heading: 95 });
-  const [hasLocked, setHasLocked] = useState(initLocked);
-  const [mapStatus, setMapStatus] = useState<string | undefined>(initLocked ? `LOCKED: ${initLabel}` : undefined);
-  const [liveNodes, setLiveNodes] = useState<CorridorNode[]>([]);
-  const [layout, setLayout] = useState<'split' | 'full-map' | 'full-360'>('split');
-  const svRef = useRef<HTMLElement>(null);
-
-  const allMapNodes = useMemo(() => [...liveNodes, ...CORRIDOR_NODES], [liveNodes]);
-  const pins = useMemo<Pin[]>(() => allMapNodes.map((n): Pin => ({
-    id: n.id, lat: n.lat, lon: n.lon, tone: n.region === 'cctv-live' ? 'camera' : 'info',
-    title: `${n.id}: ${n.name}`, text: `${n.city}, ${n.country} (${n.auth})`, size: n.region === 'cctv-live' ? 5 : 6, bearing: n.bearing || undefined,
-  })), [allMapNodes]);
-
-  const nearbyPeers = useMemo(() => allMapNodes
-    .map((n) => ({ lat: n.lat, lon: n.lon, dist: haversineKm(target.lat, target.lon, n.lat, n.lon) }))
-    .filter((p) => p.dist <= 50 && p.dist > 0.02)
-    .sort((a, b) => a.dist - b.dist)
-    .slice(0, 3)
-    .map(({ lat, lon }) => ({ lat, lon })), [allMapNodes, target.lat, target.lon]);
-
-  return <Page
-    title="God's Eye View"
-    lead="Satellite map and Street View for places in India. Live pictures appear only for cameras whose owners connect them."
-    actions={
-      <div className="seg" role="group" aria-label="God's Eye layout mode">
-        <button aria-pressed={layout === 'split'} onClick={() => setLayout('split')}>Split View</button>
-        <button aria-pressed={layout === 'full-map'} onClick={() => setLayout('full-map')}>Full Map</button>
-        <button aria-pressed={layout === 'full-360'} onClick={() => setLayout('full-360')}>Full 360</button>
-      </div>
-    }
-  >
-    <GodsEyeConsole cameras={[]} target={target} initialQuery={initQuery} externalStatus={mapStatus} onLiveFeedsLoaded={setLiveNodes} onTargetChange={(t) => { setTarget(t); setHasLocked(true); }} onOpenStreetView={() => { if (layout === 'full-map') setLayout('split'); setTimeout(() => svRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 50); }} />
-    <div className={`ge-split ge-mode-${layout}`}>
-      {layout !== 'full-360' && (
-        <PinMap pins={pins} tall keepIndiaView satelliteDefault focus={hasLocked ? { lat: target.lat, lon: target.lon, zoom: target.zoom, label: target.label, peers: nearbyPeers } : null} onPick={(p) => { setTarget((prev) => ({ ...prev, lat: p.lat, lon: p.lon, zoom: 20, label: `Clicked Street (${p.lat.toFixed(4)}, ${p.lon.toFixed(4)})` })); setMapStatus(`LOCKED (MAP CLICK): ${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}`); setHasLocked(true); }} onOpen={(id) => { const n = allMapNodes.find((z) => z.id === id); if (n) { setTarget({ lat: n.lat, lon: n.lon, zoom: 20, label: `${n.id} - ${n.name}`, heading: n.bearing }); setMapStatus(`LOCKED: ${n.id} (${n.city}, ${n.country})`); setHasLocked(true); } }} label="Gods Eye public corridor map" />
-      )}
-      {layout !== 'full-map' && (
-        <StreetView360Card cardRef={svRef} target={target} onRotate={(h) => setTarget((prev) => ({ ...prev, heading: h }))} />
-      )}
-    </div>
-    <ul className="legend"><li><i className="dot camera" />Live CCTV / India Corridor + FoV Cone</li><li><i className="dot info" />Global Hub + FoV Cone</li></ul>
+  const { search } = useLocation(), cams = useCameras();
+  return <Page title="God's Eye View" lead="Look at any place in India from above and at street level. These are older pictures. Live pictures appear only for cameras whose owners connect them.">
+    <GodsEye key={search} cameras={cams.cameras} start={targetFromUrl(search)} query={new URLSearchParams(search).get('q') ?? ''} label="Map of places and cameras">
+      <ul className="legend"><li><i className="dot spot" />Place to look at, no camera</li><li><i className="dot camera" />Connected camera</li><li><i className="dot off" />Camera not connected</li></ul>
+      <CameraNote state={cams.state} count={cams.cameras.length} />
+    </GodsEye>
   </Page>;
 }
+

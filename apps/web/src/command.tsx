@@ -2,7 +2,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { AgentDrawerButton } from './agent.tsx';
 import { api, ApiError, type Incident } from './api.ts';
-import { CORRIDOR_NODES, proxiedFrameUrl, satelliteTileUrl, useLiveCctvNetwork } from './godsEye.tsx';
+import { CameraNote, CameraTile, DeviceCamera, useCameras } from './cameras.tsx';
+import { PlaceCard } from './godsEye.tsx';
+import { PLACES } from './places.ts';
 import { Empty, Page, Sev, St, when } from './ui.tsx';
 
 export interface EnforcementAction {
@@ -222,100 +224,11 @@ export function CrimeOpsPage() {
 }
 
 export function CctvWallPage() {
-  const [filter, setFilter] = useState<'all' | 'live' | 'india'>('all');
-  const [tick, setTick] = useState(0);
-  const [videoId, setVideoId] = useState<string | null>(null);
-  const liveNet = useLiveCctvNetwork();
-  const go = useNavigate();
-
-  const liveItems = useMemo(() => liveNet.feeds.map((f) => ({
-    id: f.id,
-    region: 'live' as const,
-    provider: f.provider,
-    city: f.city,
-    country: f.country,
-    name: f.name,
-    lat: f.lat,
-    lon: f.lon,
-    bearing: 0,
-    auth: f.provider.toUpperCase(),
-    liveImageUrl: f.imageUrl,
-    liveVideoUrl: f.videoUrl,
-  })), [liveNet.feeds]);
-
-  const corridorItems = useMemo(() => CORRIDOR_NODES.map((n) => ({
-    ...n,
-    provider: n.region,
-    liveImageUrl: undefined as string | undefined,
-    liveVideoUrl: null as string | null,
-  })), []);
-
-  const list = useMemo(() => {
-    if (filter === 'india') return corridorItems.filter((n) => n.region === 'india');
-    if (filter === 'live') return liveItems;
-    return [...liveItems.slice(0, 24), ...corridorItems];
-  }, [filter, liveItems, corridorItems]);
-
-  return (
-    <Page
-      title="India CCTV and Map Corridor Wall"
-      lead={`${liveItems.length} authorised India CCTV streams plus 12 Indian ICCC map corridors. India only.`}
-      actions={
-        <div className="row">
-          <button type="button" className="btn small" onClick={() => { setTick((t) => t + 1); void liveNet.refresh(); }}>Refresh Live Feeds</button>
-          <div className="seg" role="group" aria-label="Filter cameras by network">
-            <button aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>All</button>
-            <button aria-pressed={filter === 'live'} onClick={() => setFilter('live')}>Live CCTV ({liveItems.length})</button>
-            <button aria-pressed={filter === 'india'} onClick={() => setFilter('india')}>India Corridors (12)</button>
-          </div>
-        </div>
-      }
-    >
-      <div className="row" style={{ marginBottom: '1rem' }}>
-      </div>
-
-      <div className="ge-grid">
-        {list.map((n) => {
-          const isLive = Boolean(n.liveImageUrl);
-          const isMp4 = Boolean(n.liveVideoUrl && n.liveVideoUrl.endsWith('.mp4'));
-          const showVid = isMp4 && videoId === n.id;
-          return (
-            <div key={n.id} className="ge-cam">
-              <div className="ge-hud">
-                {showVid ? (
-                  <video className="ge-sat-img" src={proxiedFrameUrl(n.liveVideoUrl!, tick)} autoPlay loop muted playsInline controls />
-                ) : (
-                  <img
-                    className="ge-sat-img"
-                    src={isLive ? proxiedFrameUrl(n.liveImageUrl!, tick) : satelliteTileUrl(n.lat, n.lon, 17)}
-                    alt={`${isLive ? 'Live CCTV feed' : 'Satellite map anchor'} of ${n.name}`}
-                    loading="lazy"
-                    crossOrigin="anonymous"
-                  />
-                )}
-                <div className="ge-hud-top">
-                  <span className={`ge-pill${isLive ? ' locked' : ''}`}>{isLive ? 'LIVE CCTV' : 'MAP CORRIDOR (SAT/360)'}</span>
-                  <span className="ge-pill">{n.id}</span>
-                </div>
-              </div>
-              <div className="ge-cam-body">
-                <span className="ge-cam-title">{n.name}</span>
-                <p className="hint">{n.city}, {n.country} | {n.auth}</p>
-                <div className="row">
-                  <button type="button" className="btn small primary" onClick={() => go(`/gods-eye?lat=${n.lat}&lon=${n.lon}&label=${encodeURIComponent(`${n.id} - ${n.name}`)}`)}>
-                    Open in God's Eye
-                  </button>
-                  {isMp4 && (
-                    <button type="button" className="btn small" onClick={() => setVideoId(showVid ? null : n.id)}>
-                      {showVid ? 'Live Photo' : 'Live Video'}
-                    </button>
-                  )}
-                </div>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </Page>
-  );
+  const cams = useCameras(), go = useNavigate(), online = cams.cameras.filter((c) => c.online).length;
+  return <Page title="CCTV Wall" lead="Cameras that their owners have connected, the camera of the device you are using, and places to look at." actions={<button type="button" className="btn" onClick={() => void cams.check()}>Check again</button>}>
+    <section className="card"><h2>Connected cameras</h2><CameraNote state={cams.state} count={cams.cameras.length} />
+      {cams.cameras.length > 0 && <><p className="hint">{online} of {cams.cameras.length} connected now. Each shows a still picture about every ten seconds, not video.</p><div className="ge-grid">{cams.cameras.map((c) => <CameraTile key={c.id} cam={c} onShow={() => go(`/gods-eye?lat=${c.lat}&lon=${c.lon}`)} />)}</div></>}</section>
+    <DeviceCamera staff={cams.state === 'ready'} />
+    <section className="card"><h2>Places to look at</h2><p className="hint">These are not cameras. Each opens a map and a 360 picture taken on an earlier day.</p><div className="ge-grid">{PLACES.map((p) => <PlaceCard key={p.id} place={p}><button type="button" className="btn small primary" onClick={() => go(`/gods-eye?place=${p.id}`)}>Open in God's Eye</button></PlaceCard>)}</div></section>
+  </Page>;
 }

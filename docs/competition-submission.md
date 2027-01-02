@@ -51,6 +51,9 @@ The network is open both ways. Our page calls QuakeShield Desk, a site built and
 | Roles, consent, version check, no double runs, full record | Works on the server code | `apps/worker/test/api.test.ts` |
 | Log, cases and decisions stored on a server | Built and tested, **not live** on the domain | See limits |
 | Alerts near you, and on your daily route | Simulated. No live accident or traffic source is connected | `/alerts` |
+| God's Eye: any place in India on a satellite map, with a 360 picture where Google has one | Works. The pictures are older, not live, and the page says so | `/gods-eye`, `e2e/places.spec.ts` |
+| CCTV wall | Shows this device's camera live. Registered cameras are built and tested, but **none is connected** on the domain | `/cameras`, `e2e/places.spec.ts` |
+| Ten safety concerns, each with a reason, a solution, what works and what is left | Works. Numbers come from MoRTH and NCRB reports | `/pitch-deck` |
 | Android app and iPhone profile | Can be downloaded. Not in any store | `/get` |
 | Referral to an authority | Not connected. It fails and says so | `/workflows` |
 | Face recognition, automatic fines, automatic dispatch, automatic 112 calls | Never, by design | `NEVER` in `packages/engine/src/orchestrator.ts` |
@@ -63,5 +66,6 @@ The network is open both ways. Our page calls QuakeShield Desk, a site built and
 - Reporting runs while a page of the site is open. Browsers slow down hidden tabs, and a long gap is recorded as a stop.
 - Made-up alerts and workflow samples are practice. They stay in the browser, even for staff who are signed in.
 - The live camera path was tested with simulated pictures and a stand-in server, not with a real emergency.
+- 360 pictures come from Google's embedded viewer, which has no uptime promise to us. Map and border lines come from the map providers.
 - Two cameras always leave blind spots. Signals from lips, voice and vital signs are not evidence.
 - A SHA-256 shows that a record was changed or not. It does not show that the record is true.

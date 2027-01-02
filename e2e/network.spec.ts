@@ -100,7 +100,18 @@ test('E. a site on another origin discovers and calls us, and a bad one gets not
 
 test('the agentic web page passes the accessibility check', async ({ page }) => { const bad = watch(page); await page.goto('/agentic-web'); await expect(page.locator('#ns-split')).toHaveAttribute('aria-valuenow', /\d+/); await page.getByRole('button', { name: 'Ask QuakeShield Desk' }).click(); await expect(page.getByRole('dialog')).toContainText('not your location'); await page.getByRole('button', { name: 'Close' }).click(); await inspect(page, 'agentic-web'); expect(bad).toEqual([]); });
 
-test('the pitch deck passes the accessibility check', async ({ page }) => { const bad = watch(page); await page.goto('/pitch-deck'); await page.getByRole('button', { name: /^Go to slide 2/ }).click(); await inspect(page, 'pitch-deck'); expect(bad).toEqual([]); });
+test('G. the pitch deck gives every concern a reason, a solution, a person who decides, something to try and what is left', async ({ page }) => {
+  const bad = watch(page); await page.goto('/pitch-deck'); const slides = page.locator('.pitch-slide'); await expect(slides).toHaveCount(26);
+  const concerns = await page.locator('.pitch-slide:has(.pitch-concern)').evaluateAll((l) => l.map((s) => ({ n: s.querySelector('.pitch-slide-no')!.textContent!.slice(0, 2), name: s.querySelector('.pitch-kicker')!.textContent!, why: s.querySelector('.pitch-lead')!.textContent!, parts: [...s.querySelectorAll('.pitch-concern dt')].map((x) => x.textContent), texts: [...s.querySelectorAll('.pitch-concern dd')].map((x) => x.textContent!), to: s.querySelector('.pitch-concern a')!.getAttribute('href')! })));
+  expect(concerns.map((c) => c.n)).toEqual(['06', '07', '08', '09', '10', '11', '12', '13', '14', '15']);
+  for (const c of concerns) { expect(c.why.length, c.name).toBeGreaterThan(50); expect(c.parts, c.name).toEqual(['How it is solved', 'Who decides', 'What works today', 'What is left']); for (const t of c.texts) expect(t.length, c.name).toBeGreaterThan(20); }
+  // The agenda promises slide numbers. They have to be the real ones.
+  const kick = await slides.locator('.pitch-kicker').allTextContents(); expect([kick[4], kick[15], kick[17], kick[22], kick[23], kick[25]]).toEqual(['Ten concerns at a glance', 'The vision', 'What is already built', 'Honest evidence', 'What is left, honestly', 'The ask']);
+  expect(await page.locator('.pitch-stage').textContent()).not.toMatch(/live public camera feeds|fires alerts automatically every pulse|misses nothing/);
+  for (const n of [1, 2, 5, 7, 18, 24]) { await page.goto(`/pitch-deck#slide-${n}`); await page.reload(); await page.waitForTimeout(600); await inspect(page, `pitch-deck-${n}`); }
+  for (const to of new Set(concerns.map((c) => c.to))) { await page.goto(to); await expect(page.locator('h1')).toBeVisible(); await expect(page.getByText(/page (was )?not found|does not exist/i)).toHaveCount(0); }
+  expect(bad).toEqual([]);
+});
 
 test('B. F. with a signed-in person the server keeps the log and real requests, and nothing made up', async ({ page }) => {
   await page.goto('/setup'); const code = page.getByLabel('Setup code'); await page.waitForTimeout(1500);

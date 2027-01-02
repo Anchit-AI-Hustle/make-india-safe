@@ -1,22 +1,12 @@
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { useEffect, useRef, useState } from 'react';
-import { geocodeUniversal } from './godsEye.tsx';
+import { inIndia } from '@mis/engine/safety';
+import { findPlace } from './places.ts';
 
-export interface Pin { id: string; lat: number; lon: number; tone: 'critical' | 'high' | 'medium' | 'low' | 'info' | 'camera' | 'off'; title: string; text?: string; size?: number; bearing?: number }
-export interface MapFocus { lat: number; lon: number; zoom?: number; label?: string; peers?: { lat: number; lon: number }[] }
+export interface Pin { id: string; lat: number; lon: number; tone: 'critical' | 'high' | 'medium' | 'low' | 'info' | 'camera' | 'off' | 'place'; title: string; text?: string; size?: number }
+export interface MapFocus { lat: number; lon: number; zoom?: number }
 const INDIA: L.LatLngBoundsLiteral = [[7.5, 68.2], [35.6, 97.3]];
-
-function fovCone(lat: number, lon: number, bearing: number, distKm = 0.32, halfAngle = 28): L.LatLngTuple[] {
-  const rad = Math.PI / 180;
-  const pt = (deg: number): L.LatLngTuple => {
-    const a = deg * rad;
-    const dLat = (distKm / 111.32) * Math.cos(a);
-    const dLon = (distKm / (111.32 * Math.max(0.2, Math.cos(lat * rad)))) * Math.sin(a);
-    return [lat + dLat, lon + dLon];
-  };
-  return [[lat, lon], pt(bearing - halfAngle), pt(bearing), pt(bearing + halfAngle)];
-}
 
 /** Every pin is also listed as text by the page that shows the map, so nothing depends on seeing it. */
 export function PinMap({
@@ -45,51 +35,24 @@ export function PinMap({
   open.current = onOpen;
   const [tilesDown, setTilesDown] = useState(false);
   const [noInvert, setNoInvert] = useState(Boolean(satelliteDefault));
-  const [zoomLevel, setZoomLevel] = useState(5);
+  const [far, setFar] = useState(false);
 
   useEffect(() => {
-    const m = L.map(box.current!, { minZoom: 2, maxZoom: 22, zoomSnap: 0.5, scrollWheelZoom: true, worldCopyJump: true }).fitBounds(INDIA);
+    const m = L.map(box.current!, { minZoom: 3.5, maxZoom: 19, zoomSnap: 0.5, maxBounds: L.latLngBounds(INDIA).pad(0.35) }).fitBounds(INDIA);
     m.attributionControl.setPrefix(false);
     L.control.scale({ imperial: false }).addTo(m);
-    const hybrid = L.tileLayer('https://mt{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', { subdomains: ['0', '1', '2', '3'], maxNativeZoom: 21, maxZoom: 22, crossOrigin: 'anonymous', attribution: 'Satellite &copy; Google' });
-    const pureSat = L.tileLayer('https://mt{s}.google.com/vt/lyrs=s&x={x}&y={y}&z={z}', { subdomains: ['0', '1', '2', '3'], maxNativeZoom: 21, maxZoom: 22, crossOrigin: 'anonymous', attribution: 'Satellite &copy; Google' });
-    const esri = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxNativeZoom: 18, maxZoom: 22, crossOrigin: 'anonymous', attribution: 'Tiles &copy; Esri' });
-    const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxNativeZoom: 19, maxZoom: 22, crossOrigin: 'anonymous', attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' });
-    const dark = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { maxNativeZoom: 20, maxZoom: 22, subdomains: 'abcd', crossOrigin: 'anonymous', attribution: '&copy; OpenStreetMap &copy; CARTO' });
+    const opt = { maxZoom: 19, crossOrigin: 'anonymous' as const }, esri = 'https://server.arcgisonline.com/ArcGIS/rest/services/';
+    const satellite = L.tileLayer(`${esri}World_Imagery/MapServer/tile/{z}/{y}/{x}`, { ...opt, maxNativeZoom: 18, attribution: 'Pictures &copy; Esri, Maxar, Earthstar Geographics' });
+    const streets = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { ...opt, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' });
+    const dark = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { ...opt, subdomains: 'abcd', attribution: '&copy; OpenStreetMap &copy; CARTO' });
+    const names = L.layerGroup(['World_Boundaries_and_Places', 'World_Transportation'].map((n) => L.tileLayer(`${esri}Reference/${n}/MapServer/tile/{z}/{y}/{x}`, { ...opt, maxNativeZoom: 18 })));
+    (satelliteDefault ? satellite : streets).addTo(m); if (satelliteDefault) names.addTo(m);
+    const layers = { Satellite: satellite, Streets: streets, Dark: dark };
+    L.control.layers(layers, { 'Names on the satellite picture': names }, { position: 'topright' }).addTo(m);
+    for (const l of Object.values(layers)) { l.on('tileerror', () => setTilesDown(true)); l.on('tileload', () => setTilesDown(false)); }
 
-    const initial = satelliteDefault ? hybrid : osm;
-    initial.addTo(m);
-    const layers = {
-      'Satellite Hybrid HD (z2-22)': hybrid,
-      'Pure Satellite Ultra-HD (z2-22)': pureSat,
-      'Esri World Imagery (z2-22)': esri,
-      'Streets, Houses & Shops (OSM 2-22)': osm,
-      'Tactical Dark (CARTO 2-22)': dark,
-    };
-    L.control.layers(layers, undefined, { position: 'topright' }).addTo(m);
-
-    let googleErrs = 0;
-    let fellBack = false;
-    for (const [name, lyr] of Object.entries(layers)) {
-      lyr.on('tileerror', () => {
-        setTilesDown(true);
-        if ((name.includes('Satellite') || name.includes('Hybrid')) && !fellBack) {
-          googleErrs++;
-          if (googleErrs >= 3 && m.hasLayer(lyr)) {
-            fellBack = true;
-            m.removeLayer(lyr);
-            esri.addTo(m);
-            setNoInvert(true);
-          }
-        }
-      });
-      lyr.on('tileload', () => setTilesDown(false));
-    }
-
-    m.on('baselayerchange', (e) => setNoInvert(e.name.includes('Dark') || e.name.includes('Satellite') || e.name.includes('Esri')));
-    m.on('zoomend', () => setZoomLevel(m.getZoom()));
-    setZoomLevel(m.getZoom());
-    m.on('click', (e) => pick.current?.({ lat: +e.latlng.lat.toFixed(6), lon: +e.latlng.wrap().lng.toFixed(6) }));
+    m.on('baselayerchange', (e) => setNoInvert(e.name !== 'Streets'));
+    m.on('click', (e) => { const p = { lat: +e.latlng.lat.toFixed(6), lon: +e.latlng.lng.toFixed(6) }; setFar(!inIndia(p)); if (inIndia(p)) pick.current?.(p); });
     layer.current = L.layerGroup().addTo(m);
     lockLayer.current = L.layerGroup().addTo(m);
     map.current = m;
@@ -103,10 +66,6 @@ export function PinMap({
     if (!g || !m) return;
     g.clearLayers();
     for (const p of pins) {
-      if (typeof p.bearing === 'number') {
-        const col = p.tone === 'camera' ? '#10b981' : '#38bdf8';
-        L.polygon(fovCone(p.lat, p.lon, p.bearing), { color: col, weight: 1, fillColor: col, fillOpacity: 0.16, interactive: false }).addTo(g);
-      }
       const el = document.createElement('div'), b = document.createElement('strong');
       b.textContent = p.title;
       el.append(b);
@@ -123,19 +82,14 @@ export function PinMap({
     }
   }, [pins, picked?.lat, picked?.lon, keepIndiaView]);
 
-  const peerKey = (focus?.peers ?? []).map((p) => `${p.lat.toFixed(4)},${p.lon.toFixed(4)}`).join('|');
   useEffect(() => {
     const m = map.current, lg = lockLayer.current;
     if (!m || !lg) return;
     lg.clearLayers();
     if (!focus) return;
-    m.flyTo([focus.lat, focus.lon], focus.zoom ?? 20, { duration: 0.9 });
-    L.circle([focus.lat, focus.lon], { radius: 220, color: '#10b981', weight: 2, dashArray: '6 4', fillColor: '#10b981', fillOpacity: 0.08 }).addTo(lg);
-    L.circle([focus.lat, focus.lon], { radius: 45, color: '#38bdf8', weight: 2, fillColor: '#38bdf8', fillOpacity: 0.16 }).addTo(lg);
-    (focus.peers ?? []).forEach((peer, idx) => {
-      L.polyline([[peer.lat, peer.lon], [focus.lat, focus.lon]], { color: idx === 0 ? '#10b981' : '#38bdf8', weight: idx === 0 ? 2.5 : 1.8, dashArray: '5 5', opacity: 0.9 }).addTo(lg);
-    });
-  }, [focus?.lat, focus?.lon, focus?.zoom, peerKey]);
+    m.flyTo([focus.lat, focus.lon], focus.zoom ?? 17, { duration: 0.9, animate: !matchMedia('(prefers-reduced-motion: reduce)').matches });
+    L.circleMarker([focus.lat, focus.lon], { radius: 16, color: '#fcd34d', weight: 3, fill: false, interactive: false }).addTo(lg);
+  }, [focus?.lat, focus?.lon, focus?.zoom]);
 
   const wrapRef = useRef<HTMLDivElement>(null);
   const [isFull, setIsFull] = useState(false);
@@ -151,36 +105,30 @@ export function PinMap({
 
   const toggleFull = () => {
     if (!wrapRef.current) return;
-    if (document.fullscreenElement === wrapRef.current) void document.exitFullscreen();
-    else void wrapRef.current.requestFullscreen?.().catch(() => {});
+    if (document.fullscreenElement === wrapRef.current) return void document.exitFullscreen();
+    // An iPhone cannot make part of a page full screen, so there the map covers the page instead.
+    const cover = () => { setIsFull((v) => !v); setTimeout(() => map.current?.invalidateSize(), 120); };
+    if (isFull || !wrapRef.current.requestFullscreen) cover(); else wrapRef.current.requestFullscreen().catch(cover);
   };
 
   const setZoom = (z: number) => {
     const m = map.current;
     if (!m) return;
-    if (focus) m.flyTo([focus.lat, focus.lon], z, { duration: 0.6 });
+    if (z < 6) m.fitBounds(INDIA);
+    else if (focus) m.flyTo([focus.lat, focus.lon], z, { duration: 0.6 });
     else m.setZoom(z);
   };
-
-  const depthLabel = zoomLevel >= 20 ? 'MAX ROOFTOP / SHOPS' : zoomLevel >= 17 ? 'STREET / INTERSECTION' : zoomLevel >= 12 ? 'METRO SECTOR' : zoomLevel >= 5 ? 'NATIONAL GRID' : 'ORBITAL VIEW';
 
   return (
     <div ref={wrapRef} className={`map-wrap${isFull ? ' map-fs' : ''}`}>
       {satelliteDefault && (
-        <div className="row between" style={{ gap: '.35rem' }}>
-          <span className="tag st-resolved">OPTICAL ZOOM {zoomLevel.toFixed(1)} | {depthLabel}</span>
-          <div className="row" style={{ gap: '.25rem' }}>
-            <button type="button" className="btn small" onClick={() => setZoom(3)}>Orbital</button>
-            <button type="button" className="btn small" onClick={() => setZoom(5)}>India</button>
-            <button type="button" className="btn small" onClick={() => setZoom(13)}>City</button>
-            <button type="button" className="btn small" onClick={() => setZoom(17)}>Street</button>
-            <button type="button" className="btn small" onClick={() => setZoom(20)}>Rooftop (z20)</button>
-            <button type="button" className="btn small primary" onClick={() => setZoom(22)}>Max Detail (z22)</button>
-            <button type="button" className="btn small" onClick={toggleFull}>{isFull ? 'Exit Fullscreen' : 'Fullscreen'}</button>
-          </div>
+        <div className="row" role="group" aria-label="How close to look">
+          {([['All India', 5], ['City', 12], ['Street', 16], ['Closest', 18]] as const).map(([name, z]) => <button key={name} type="button" className="btn small" onClick={() => setZoom(z)}>{name}</button>)}
+          <button type="button" className="btn small" aria-pressed={isFull} onClick={toggleFull}>{isFull ? 'Leave full screen' : 'Full screen map'}</button>
         </div>
       )}
       <div ref={box} className={`map ${tall ? 'tall' : ''} ${noInvert ? 'no-invert' : ''}`} role="region" aria-label={label} />
+      {far && <p className="note warn" role="status">Only places in India can be chosen.</p>}
       {tilesDown && <p className="note warn">The background map could not be loaded. Positions are still correct.</p>}
     </div>
   );
@@ -189,22 +137,21 @@ export function PinMap({
 export function PlacePicker({ value, onChange }: { value: { lat: number; lon: number } | null; onChange: (p: { lat: number; lon: number } | null) => void }) {
   const [q, setQ] = useState(''), [say, setSay] = useState('');
   const find = async () => {
-    if (q.trim().length < 2) return setSay('Type at least two letters.');
-    setSay('Searching India & Global...');
-    const hit = await geocodeUniversal(q);
-    if (!hit) return setSay('Location not found. Only places in India are searched. Try adding a city, or tap the map.');
+    setSay('Searching');
+    const hit = await findPlace(q);
+    if ('error' in hit) return setSay(hit.error);
     onChange({ lat: hit.lat, lon: hit.lon });
-    setSay(`${hit.name} (${hit.scope})`);
+    setSay(hit.name);
   };
   const here = () => {
     setSay('Finding your position');
     navigator.geolocation?.getCurrentPosition(
-      (p) => { onChange({ lat: +p.coords.latitude.toFixed(6), lon: +p.coords.longitude.toFixed(6) }); setSay(`Set to within about ${Math.round(p.coords.accuracy)} metres.`); },
+      (p) => { const at = { lat: +p.coords.latitude.toFixed(6), lon: +p.coords.longitude.toFixed(6) }; if (!inIndia(at)) return setSay('You are not in India. Only places in India can be chosen.'); onChange(at); setSay(`Set to within about ${Math.round(p.coords.accuracy)} metres.`); },
       () => setSay('Your position is not available. Tap the map instead.'),
       { enableHighAccuracy: true, timeout: 15000 }
     );
   };
   return <fieldset className="place"><legend>Position on the map</legend>
-    <div className="row"><input aria-label="Search for any place" placeholder="Search any place, street or city (India & Global)" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void find(); } }} /><button type="button" className="btn" onClick={() => void find()}>Search</button><button type="button" className="btn" onClick={here}>Use my position</button></div>
+    <div className="row"><input aria-label="Search for any place" placeholder="Search any place, street or city in India" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void find(); } }} /><button type="button" className="btn" onClick={() => void find()}>Search</button><button type="button" className="btn" onClick={here}>Use my position</button></div>
     <PinMap pins={[]} picked={value} onPick={onChange} label="Tap to set the position" /><p className="hint" role="status">{say || (value ? `${value.lat}, ${value.lon}` : 'Tap the map to set the exact place.')}</p></fieldset>;
 }
