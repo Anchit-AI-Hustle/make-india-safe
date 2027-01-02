@@ -9,7 +9,7 @@ async function outside(page: Page, country = 'in') {
   await page.route('https://www.google.com/maps/embed**', (r) => r.fulfill({ contentType: 'text/html', body: '<!doctype html><title>360</title>' }));
 }
 /** The public site runs without its server for now. This is what it answers there. */
-const noServer = (page: Page) => page.route('**/api/v1/public', async (r) => { const a = await r.fetch(); await r.fulfill({ response: a, json: { ...(await a.json()), connected: false } }); });
+const noServer = (page: Page) => page.route('**/api/v1/public', (r) => r.fulfill({ json: { connected: false, welcome: 'The control room is not connected yet.', show: { advisories: false, map: false, stats: false, reports: false }, advisories: [], stats: null, categories: [], areas: [], needsSetup: false } }));
 const pano = (page: Page) => page.locator('iframe.ge-sv');
 
 test("H. God's Eye finds a place, shows it on the map and opens the 360 picture", async ({ page }) => {
