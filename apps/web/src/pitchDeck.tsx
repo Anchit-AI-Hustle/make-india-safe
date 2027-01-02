@@ -264,6 +264,7 @@ export function PitchDeckPage() {
           <span aria-live="polite">Slide {index + 1} of {SLIDES.length}</span>
           <button type="button" onClick={() => setOverview(true)}>Overview</button>
           <button type="button" onClick={() => void document.documentElement.requestFullscreen?.().catch(() => {})}>Present</button>
+          <a href="/make-india-safe-pitch-deck.html" download="Make-India-Safe-Pitch-Deck.html">Download HTML</a>
           <button type="button" onClick={() => window.print()}>Print or save PDF</button>
           <a href="tel:112" className="pitch-call">Call 112</a>
         </div>
@@ -280,6 +281,7 @@ export function PitchDeckPage() {
             </button>
           ))}
           <div className="pitch-lhs-links">
+            <a href="/make-india-safe-pitch-deck.html" download="Make-India-Safe-Pitch-Deck.html">Download HTML Deck</a>
             <a href="https://make-india-safe.anchit-tandon.com/">Live prototype</a>
             <Link to="/get">Get the app</Link>
             <Link to="/alerts">Automated alerts</Link>
