@@ -37,7 +37,7 @@ Open `/setup` and enter the one-time code. Only its hash is in `wrangler.jsonc`.
 ## Check it
 
 1. `/api/v1/health` answers `{"ok":true,"storage":"sqlite",...}`.
-2. `/gods-eye` loads the God's Eye India-First & Global Triangulation Grid, HD zoom 2-22 map, and embedded Real Street View 360.
+2. `/gods-eye` loads the map and the 360 view, and says that no camera is connected unless one is. `/cameras` shows a live picture from your own device after you allow it.
 3. `/agent` opens Assessment Agent (Chat, Talk, and Call) with grounded Q&A and 112 emergency detection.
 4. `/api/v1/session` answers `{"signedIn":false}`.
 5. Sign in, open Analyse and run a short clip, or inspect `/control/map`, `/crime-ops`, and `/dispatch`.

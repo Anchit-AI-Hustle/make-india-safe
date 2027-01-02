@@ -100,7 +100,21 @@ test('E. a site on another origin discovers and calls us, and a bad one gets not
 
 test('the agentic web page passes the accessibility check', async ({ page }) => { const bad = watch(page); await page.goto('/agentic-web'); await expect(page.locator('#ns-split')).toHaveAttribute('aria-valuenow', /\d+/); await page.getByRole('button', { name: 'Ask QuakeShield Desk' }).click(); await expect(page.getByRole('dialog')).toContainText('not your location'); await page.getByRole('button', { name: 'Close' }).click(); await inspect(page, 'agentic-web'); expect(bad).toEqual([]); });
 
-test('the pitch deck passes the accessibility check', async ({ page }) => { const bad = watch(page); await page.goto('/pitch-deck'); await page.getByRole('button', { name: /^Go to slide 2/ }).click(); await inspect(page, 'pitch-deck'); expect(bad).toEqual([]); });
+test('G. the pitch deck gives every concern a reason, a solution, a person who decides, something to try and what is left', async ({ page }) => {
+  const bad = watch(page); await page.goto('/pitch-deck'); const slides = page.locator('.pitch-slide'); await expect(slides).toHaveCount(26);
+  const concerns = await page.locator('.pitch-slide:has(.pitch-concern)').evaluateAll((l) => l.map((s) => ({ n: s.querySelector('.pitch-slide-no')!.textContent!.slice(0, 2), name: s.querySelector('.pitch-kicker')!.textContent!, why: s.querySelector('.pitch-lead')!.textContent!, parts: [...s.querySelectorAll('.pitch-concern dt')].map((x) => x.textContent), texts: [...s.querySelectorAll('.pitch-concern dd')].map((x) => x.textContent!), to: s.querySelector('.pitch-concern a')!.getAttribute('href')! })));
+  expect(concerns.map((c) => c.n)).toEqual(['06', '07', '08', '09', '10', '11', '12', '13', '14', '15']);
+  for (const c of concerns) { expect(c.why.length, c.name).toBeGreaterThan(50); expect(c.parts, c.name).toEqual(['How it is solved', 'Who decides', 'What works today', 'What is left']); for (const t of c.texts) expect(t.length, c.name).toBeGreaterThan(20); }
+  // The agenda promises slide numbers. They have to be the real ones.
+  const kick = await slides.locator('.pitch-kicker').allTextContents(); expect([kick[4], kick[15], kick[17], kick[22], kick[23], kick[25]]).toEqual(['Ten concerns at a glance', 'The vision', 'What is already built', 'Honest evidence', 'What is left, honestly', 'The ask']);
+  expect(await page.locator('.pitch-stage').textContent()).not.toMatch(/live public camera feeds|fires alerts automatically every pulse|misses nothing/);
+  // On a laptop the whole slide menu shows without scrolling, and no slide runs under the bar at the bottom.
+  await page.setViewportSize({ width: 1440, height: 900 }); expect(await page.locator('.pitch-lhs').evaluate((m) => m.scrollHeight - m.clientHeight)).toBeLessThanOrEqual(0);
+  for (let i = 0; i < 26; i++) { await page.locator('.pitch-dots button').nth(i).click(); expect(await page.evaluate(() => document.querySelector('.pitch-slide.active')!.getBoundingClientRect().bottom - document.querySelector('.pitch-nav')!.getBoundingClientRect().top), `slide ${i + 1}`).toBeLessThanOrEqual(8); }
+  for (const n of [1, 2, 5, 7, 18, 24]) { await page.goto(`/pitch-deck#slide-${n}`); await page.reload(); await page.waitForTimeout(600); await inspect(page, `pitch-deck-${n}`); }
+  for (const to of new Set(concerns.map((c) => c.to))) { await page.goto(to); await expect(page.locator('h1')).toBeVisible(); await expect(page.getByText(/page (was )?not found|does not exist/i)).toHaveCount(0); }
+  expect(bad).toEqual([]);
+});
 
 test('B. F. with a signed-in person the server keeps the log and real requests, and nothing made up', async ({ page }) => {
   await page.goto('/setup'); const code = page.getByLabel('Setup code'); await page.waitForTimeout(1500);
@@ -118,4 +132,12 @@ test('B. F. with a signed-in person the server keeps the log and real requests, 
 
 test('F. the app files are what they say they are', async ({ request }) => {
   const a = await request.get('/downloads/make-india-safe.apk'), b = await a.body(); console.log(`apk ${a.status()} ${b.length} bytes sha256 ${createHash('sha256').update(b).digest('hex')}`); expect(a.status()).toBe(200); expect(b.subarray(0, 2).toString()).toBe('PK');
+});
+
+test('F. nobody may add scripts to our pages, and big files are still compressed', async ({ request }) => {
+  const cache = async (p: string) => (await request.get(p)).headers()['cache-control'];
+  for (const p of ['/', '/alerts', '/bridge/action-bridge.html']) expect(await cache(p), p).toBe('public, max-age=0, must-revalidate, no-transform');
+  const script = (await (await request.get('/')).text()).match(/src="(\/assets\/[^"]+\.js)"/)![1]!;
+  expect(await cache(script)).toBe('public, max-age=31536000, immutable'); expect(await cache('/engine/v1/ort.wasm.min.mjs')).toBe('public, max-age=86400');
+  for (const p of ['/runtime/ui.js', '/site-actions.js', '/agents.json', '/make_india_safe.network.json', '/make_india_safe.hocon']) expect(await cache(p), p).toBe('public, max-age=0, must-revalidate');
 });

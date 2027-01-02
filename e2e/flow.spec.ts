@@ -27,32 +27,11 @@ test('without a server the control room stays closed and nothing pretends to sav
   await inspect(page, 'not-connected');
 });
 
-test('gods eye view triangulates corridors, hands off cameras, and loads street view 360 without CSP errors', async ({ page }) => {
-  const bad = watch(page);
-  await page.goto('/gods-eye');
-  await expect(page.getByRole('heading', { name: "God's Eye View" })).toBeVisible();
-  await expect(page.locator('.ge-cam')).toHaveCount(3);
-  await page.getByRole('button', { name: 'Mumbai BKC' }).click();
-  await expect(page.getByText('JUMPED -> MUMBAI BKC')).toBeVisible();
-  await page.getByRole('textbox', { name: /Acquire any street/ }).fill('DL-3C-AX-4821');
-  await page.getByRole('button', { name: 'Acquire & Triangulate' }).click();
-  await expect(page.getByText('EXAMPLE PLATE, MADE UP: DL-3C-AX-4821')).toBeVisible();
-  await page.getByRole('button', { name: 'Handoff Next Cam ->' }).click();
-  await expect(page.getByText(/HANDOFF \(2\/3\)/)).toBeVisible();
-  await page.getByRole('button', { name: 'Handoff Next Cam ->' }).click();
-  await expect(page.getByText(/HANDOFF \(3\/3\)/)).toBeVisible();
-  await expect(page.getByRole('button', { name: /Dubai|World Grid/ })).toHaveCount(0);
-  await page.getByRole('button', { name: 'East' }).click();
-  await expect(page.locator('iframe[title="Real Street View 360"]')).toHaveAttribute('src', /https:\/\/www\.google\.com\/maps\/embed\?.*!3f90!/);
-  await inspect(page, 'gods-eye');
-  expect(bad).toEqual([]);
-});
-
 test('all national command centre tabs and Agent Mode work interactively with zero errors or accessibility violations', async ({ page }) => {
   const bad = watch(page);
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Make India Safe: The Open Agentic Safety Network' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: /God's Eye Quick Acquire/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Look at a place' })).toBeVisible();
 
   await page.goto('/agent');
   await expect(page.getByRole('heading', { name: 'Suraksha Sahayak (Chat, Talk & Call)' })).toBeVisible();
@@ -104,9 +83,7 @@ test('all national command centre tabs and Agent Mode work interactively with ze
   await inspect(page, 'command-crime-ops');
 
   await page.goto('/cameras');
-  await page.getByRole('button', { name: 'India Corridors (12)' }).click();
-  await expect(page.locator('.ge-cam')).toHaveCount(12);
-  await expect(page.getByRole('button', { name: /Global Hubs/ })).toHaveCount(0);
+  await expect(page.locator('[data-place]')).toHaveCount(12);
   await expect(page.locator('body')).not.toContainText('Singapore');
   await inspect(page, 'command-cameras');
 

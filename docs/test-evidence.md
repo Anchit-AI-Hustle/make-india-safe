@@ -49,6 +49,18 @@ Run: `npm run check`, `npm run e2e`, `npm run e2e:live`, `node e2e/peer.mjs`.
 | F | Live camera proxy asked for another host | 403 | 403 | Pass |
 | F | Live `/api/v1/health` | Storage connected | 503, not connected | **Blocked** |
 | F | Accessibility at 390, 820 and 1440 pixels | No WCAG A or AA findings by axe | None on the pages checked | Pass |
+| F | Pages ask Cloudflare not to add its scripts | `no-transform` on pages, not on large files | As expected | Pass |
 | F | Pitch deck dots at all three sizes | At least 24 pixels | 24 pixels | Pass |
+| G | Pitch deck: each of the ten concerns | A reason, a solution, who decides, what works today with a link that opens, and what is left | 10 of 10 | Pass |
+| H | God's Eye: choose Mumbai, then search Jaipur | The map and the 360 picture move there. An unchecked place says a picture may be missing | As expected | Pass |
+| H | God's Eye: a place outside India, or one that does not exist | Refused, with the reason | As expected | Pass |
+| H | Lahore, Kathmandu, Dhaka, Colombo, Thimphu and Paris, then 12 places across India | Abroad refused, India accepted | 18 of 18. Points within about 10 km outside the border can still pass | Pass |
+| H | Home page without a server, then with a failed answer | "Not connected", then "Not known", never 0 | As expected | Pass |
+| H | The page is left while the browser asks for the camera | The camera is switched off | Off | Pass |
+| H | Map name layers | The satellite picture shows through them | See-through | Pass |
+| H | CCTV wall: this device's camera, then its picture freezes | "Live", then "Picture has stopped" | As expected, with a simulated camera | Pass |
+| H | CCTV wall: a satellite picture | Cannot be checked as evidence or sent | No such button | Pass |
+| H | A registered camera, then a failed request | Its real picture with its age, then a failure | As expected, with a stand-in camera | Pass |
+| H | 12 places, 360 picture opened on 2 January 2027 | An outdoor picture at each | 12 of 12, looked at by hand | Pass |
 | G | Crash demo with approval | Under 2 minutes | 8.4 s | Pass |
 | G | Six workflows | Under 1 minute | Under 1 s | Pass |

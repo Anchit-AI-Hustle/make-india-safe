@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type { Severity } from '@mis/engine/contract';
-import { ApiError, type State } from './api.ts';
+import { api, ApiError, type Me, type Org, type State } from './api.ts';
 
 const T = { timeZone: 'Asia/Kolkata' } as const;
 export const when = (t: number) => new Date(t).toLocaleString('en-IN', { ...T, day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
@@ -52,3 +52,8 @@ export function Dialog({ title, onClose, children }: { title: string; onClose: (
 }
 export const Switch = ({ on, label, hint, onChange, disabled }: { on: boolean; label: string; hint?: string; onChange: (v: boolean) => void; disabled?: boolean }) => <label className="switch"><input type="checkbox" role="switch" checked={on} disabled={disabled} onChange={(e) => onChange(e.target.checked)} /><span><strong>{label}</strong>{hint && <small>{hint}</small>}</span></label>;
 export const Mark = () => <svg className="mark" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" /><circle cx="12" cy="12" r="3" /><path d="M12 1v4M12 19v4M1 12h4M19 12h4" /></svg>;
+
+export function OrgField({ me }: { me: Me }) {
+  const orgs = useLoad(() => api.get<Org[]>('/organisations'), []); if (me.user.role !== 'admin') return null;
+  return <Field label="Organisation">{(a) => <select {...a} name="orgId" required defaultValue=""><option value="" disabled>{orgs.data && !orgs.data.length ? 'Add an organisation first, under People' : 'Choose one'}</option>{orgs.data?.filter((o) => o.active).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select>}</Field>;
+}

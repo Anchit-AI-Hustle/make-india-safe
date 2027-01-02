@@ -268,7 +268,7 @@ export function buildApp(db: Core) {
   });
 
   // ---- Cameras ----
-  const camOut = (r: Row) => { const { scene: s, key_hash: k, frame: _f, ...rest } = r; return { ...rest, scene: JSON.parse(String(s)), hasKey: !!k, online: Number(r['last_seen'] ?? 0) > Date.now() - 3 * MIN }; };
+  const camOut = (r: Row) => { const { scene: s, key_hash: k, frame: _f, ...rest } = r; return { ...rest, scene: JSON.parse(String(s)), hasKey: !!k, frameAge: r['frameAt'] ? Date.now() - Number(r['frameAt']) : null, online: Number(r['last_seen'] ?? 0) > Date.now() - 3 * MIN }; };
   const CAM = 'k.id, k.org_id AS orgId, o.name AS organisation, k.name, k.place, k.lat, k.lon, k.source, k.owner, k.lawful_basis AS lawfulBasis, k.audio_allowed AS audioAllowed, k.scene, k.key_hash, k.last_seen, k.frame_at AS frameAt, k.active';
   const camera = async (u: User, k: string) => { const [w, a] = scope(u, 'k'); return (await db.one<Row & { id: string; org_id: string }>(`SELECT k.* FROM cameras k WHERE k.id = ? AND ${w}`, k, ...a)) ?? no(404, 'That camera does not exist.'); };
   app.get('/cameras', need([...DESK, 'auditor']), async (c) => { const [w, a] = scope(c.get('user'), 'k'); return c.json((await db.all(`SELECT ${CAM} FROM cameras k JOIN organisations o ON o.id = k.org_id WHERE ${w} ORDER BY k.name`, ...a)).map(camOut)); });
