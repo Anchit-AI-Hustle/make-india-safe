@@ -33,9 +33,9 @@ const SLIDES: Slide[] = [
     lead: 'Why India needs this, what we built, why it can be trusted, and the 90-day pilot that proves it. Use Overview any time to jump to a section.',
     cards: [
       { title: 'The need', text: 'Slides 3 to 4: the human cost of reacting late, and the fragmentation that causes it.' },
-      { title: 'The vision and product', text: 'Slides 5 to 10: order, discipline and peace; detect, verify, respond, learn; what is built and where it fits, including the superpower lens.' },
-      { title: 'Trust and evidence', text: 'Slides 11 to 12: privacy guardrails and honest measured accuracy, including the weak numbers.' },
-      { title: 'Pilot and ask', text: 'Slides 13 to 14: one corridor, 90 days, judged on evidence, and what we need from partners.' },
+      { title: 'The vision and product', text: 'Slides 5 to 9: order, discipline and peace; detect, verify, respond, learn; what is built, where it fits and what changes.' },
+      { title: 'Trust and evidence', text: 'Slides 10 to 15: privacy guardrails, the superpower lens, measured accuracy with the weak numbers, what is built and what is left.' },
+      { title: 'Pilot and ask', text: 'Slides 16 to 17: one corridor, 90 days, judged on evidence, and what we need from partners.' },
     ],
     note: 'Prototype: make-india-safe.anchit-tandon.com. Mobile apps: /get. X-Ray Scan Lens: /sensors.',
   },
