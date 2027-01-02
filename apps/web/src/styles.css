@@ -158,3 +158,10 @@ progress{width:100%;height:.7rem;accent-color:var(--primary)}.live{width:min(40r
 .exchange{max-height:22rem;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:.85rem}
 .card,.alert-card,.status-bar,.alert-card>*,.card .stages,.card .log,.card .news,.card .updates,.facts>div{min-width:0}.card .stages,.card .news,.card .updates,.card .log,.card .facts,.alert-card,.stages>li,.news>li{grid-template-columns:minmax(0,1fr)}
 .btn[aria-pressed=true]{border-color:var(--primary);box-shadow:inset 0 0 0 1px var(--primary)}
+
+/* audit fixes */
+.tabs{overflow-x:auto;justify-content:flex-start}
+.tabs>*{flex:0 0 auto;padding:.5rem .8rem;white-space:nowrap}
+main{padding-bottom:6rem}
+@media(max-width:640px){.agent-fab{bottom:4.2rem;right:.7rem;padding:.6rem .8rem;font-size:.82rem}}
+img{background:#0b1626}
